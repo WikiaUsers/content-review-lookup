@@ -1,295 +1,274 @@
 /*
-Name: WhoVoted
-Author: !Davin012613
-Description: An addon for RatingSystem - hovering over either "+1" or "-1" will show a list of people who upvoted or downvoted depending on which number you clicked on.
-*/
+ * Name: WhoVoted
+ * Author: !Davin012613
+ * Description: Hovering over either "+1" or "-1" will show a list of people who upvoted or downvoted depending on which number you clicked on.
+ */
 mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
     'use strict';
 
     if (window.ejtRatingVoterMenuLoaded) {
         return;
     }
-
     window.ejtRatingVoterMenuLoaded = true;
 
-    var config = window.RatingSystemConfig || {};
-    var baseLedgerTitle = config.ledgerTitle || 'Project:Ratings';
-    var useShards = config.shard === true;
-    var allowedNamespaces = config.namespaces || [0];
-    var minWidth = config.minWidth || 768;
-    var pageName = mw.config.get('wgPageName');
-    var namespaceNumber = mw.config.get('wgNamespaceNumber');
-    var api = new mw.Api();
+    const config = $.extend({
+        ledgerTitle: 'Project:Ratings',
+        shard: false
+    }, window.RatingSystemConfig);
 
-    if (
-        allowedNamespaces.indexOf(namespaceNumber) === -1 ||
-        document.documentElement.clientWidth < minWidth ||
-        document.body.classList.contains('is-mobile')
-    ) {
-        window.ejtRatingVoterMenuLoaded = false;
-        return;
-    }
+    const pageName = mw.config.get('wgPageName');
+    const api = new mw.Api();
+
+    const BUTTONS = '.ejt-up-btn, .ejt-down-btn';
+    const MENU_ID = 'ejt-voter-menu';
+    const CACHE_DURATION = 15000;
+    const HIDE_DELAY = 250;
+
+    const STYLES = `
+        .ejt-voter-menu {
+            position: fixed;
+            z-index: 999999;
+            display: none;
+            box-sizing: border-box;
+            width: 300px;
+            max-width: calc(100vw - 20px);
+            max-height: 350px;
+            overflow-y: auto;
+            padding: 12px;
+            border: 1px solid var(--theme-border-color, #aaa);
+            border-radius: 8px;
+            background: var(--theme-page-background-color, #fff);
+            color: var(--theme-page-text-color, #222);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+            font-size: 14px;
+            line-height: 1.45;
+        }
+
+        .ejt-voter-menu-title {
+            margin-bottom: 8px;
+            font-size: 15px;
+            font-weight: bold;
+        }
+
+        .ejt-voter-menu-user {
+            padding: 7px 0;
+            border-top: 1px solid var(--theme-border-color, #e5e5e5);
+            overflow-wrap: anywhere;
+        }
+
+        .ejt-voter-menu-reason {
+            margin-top: 3px;
+            padding-left: 8px;
+            opacity: 0.75;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .ejt-voter-menu-empty {
+            opacity: 0.75;
+        }
+    `;
+
+    // Vote lines:    Page_name | User one:1,User two:-1 | score
+    // Reason lines:  RatingReason | Page_name | User | reason
 
     function normalizePage(name) {
-        return String(name || '')
-            .replace(/^\s+|\s+$/g, '')
-            .replace(/ /g, '_')
-            .replace(/_/g, '_')
-            .toLowerCase();
+        return String(name).trim().replace(/ /g, '_');
     }
 
     function normalizeUser(name) {
-        return String(name || '')
-            .replace(/%2C/gi, ',')
-            .replace(/^\s+|\s+$/g, '')
-            .replace(/_/g, ' ');
+        return String(name).replace(/%2C/gi, ',').trim().replace(/_/g, ' ');
     }
 
-    function normalizeVote(value) {
-        value = String(value || '').trim();
-
-        if (value === '1') {
-            return 1;
-        }
-
-        if (value === '-1') {
-            return -1;
-        }
-
-        return 0;
+    function parseVote(text) {
+        const value = parseInt(text, 10);
+        return value === 1 || value === -1 ? value : 0;
     }
 
-    function getShardTitle(page) {
-        var first = String(page || '')
-            .replace(/ /g, '_')
-            .charAt(0)
-            .toUpperCase();
+    // Must stay identical to RatingSystem's ledgerTitleFor
+    function ledgerTitleFor(page) {
+        if (!config.shard) {
+            return config.ledgerTitle;
+        }
 
-        var bucket = /^[A-Z0-9]$/.test(first) ? first : 'Other';
+        const first = page.charAt(0).toUpperCase();
+        let bucket = 'Other';
 
-        return baseLedgerTitle + '/' + bucket;
+        if (/[A-Z]/.test(first)) {
+            bucket = first;
+        } else if (/[0-9]/.test(first)) {
+            bucket = '0-9';
+        }
+
+        return config.ledgerTitle + '/' + bucket;
     }
 
     function decodeReason(reason) {
-        reason = String(reason || '')
-            .replace(/&#124;|&#x7c;/gi, '|')
-            .replace(/&amp;/g, '&')
-            .replace(/&#10;|&#xA;/gi, '\n')
-            .replace(/&#13;|&#xD;/gi, '\r');
+        return String(reason).replace(/&#(x[0-9a-f]+|\d+);/gi, function (match, code) {
+            const point = code.charAt(0).toLowerCase() === 'x'
+                ? parseInt(code.slice(1), 16)
+                : parseInt(code, 10);
 
-        try {
-            reason = decodeURIComponent(reason);
-        } catch (e) {
-            // Keep the original text if it is not URI-encoded.
-        }
+            const valid = point > 0 && point <= 0x10FFFF && (point < 0xD800 || point > 0xDFFF);
 
-        return reason;
+            return valid ? String.fromCodePoint(point) : match;
+        });
     }
 
-    function getRevisionContent(page) {
-        if (!page || !page.revisions || !page.revisions.length) {
-            return '';
-        }
+    function parseLedger(content) {
+        const data = {
+            votes: Object.create(null),
+            reasons: Object.create(null),
+            hasReasons: false,
+            error: false
+        };
 
-        var revision = page.revisions[0];
+        content.split(/\r?\n/).forEach(function (line) {
+            const parts = line.split('|');
 
-        if (revision.slots && revision.slots.main) {
-            if (typeof revision.slots.main.content === 'string') {
-                return revision.slots.main.content;
-            }
+            if (parts[0].trim() === 'RatingReason' && parts.length >= 4) {
+                data.hasReasons = true;
 
-            if (typeof revision.slots.main['*'] === 'string') {
-                return revision.slots.main['*'];
-            }
-        }
+                if (normalizePage(parts[1]) === pageName) {
+                    const text = decodeReason(parts.slice(3).join('|')).trim();
 
-        if (typeof revision.content === 'string') {
-            return revision.content;
-        }
-
-        if (typeof revision['*'] === 'string') {
-            return revision['*'];
-        }
-
-        return '';
-    }
-
-    function parseLedger(content, data) {
-        String(content || '').split(/\r?\n/).forEach(function (line) {
-            if (!line.trim()) {
-                return;
-            }
-
-            var parts = line.split('|');
-            var firstColumn = (parts[0] || '').trim();
-
-            if (firstColumn === 'RatingReason' && parts.length >= 4) {
-                var reasonPage = normalizePage(parts[1]);
-                var reasonUser = normalizeUser(parts[2]);
-                var reasonText = decodeReason(parts.slice(3).join('|'));
-
-                if (!data.reasons[reasonPage]) {
-                    data.reasons[reasonPage] = {};
-                }
-
-                if (!data.reasons[reasonPage][reasonUser]) {
-                    data.reasons[reasonPage][reasonUser] = [];
-                }
-
-                if (reasonText) {
-                    data.reasons[reasonPage][reasonUser].push(reasonText);
-                }
-
-                return;
-            }
-
-            if (parts.length < 3) {
-                return;
-            }
-
-            var entryPage = normalizePage(parts[0]);
-            var voterText = (parts[1] || '').trim();
-
-            if (!entryPage || !voterText) {
-                return;
-            }
-
-            if (!data.votes[entryPage]) {
-                data.votes[entryPage] = {};
-            }
-
-            var voteMap = data.votes[entryPage];
-
-            if (voterText.indexOf(':') !== -1) {
-                voterText.split(',').forEach(function (token) {
-                    token = token.trim();
-
-                    var separator = token.lastIndexOf(':');
-
-                    if (separator < 1) {
-                        return;
+                    if (text) {
+                        data.reasons[normalizeUser(parts[2])] = text;
                     }
+                }
 
-                    var voter = normalizeUser(token.substring(0, separator));
-                    var vote = normalizeVote(token.substring(separator + 1));
+                return;
+            }
 
-                    if (voter && vote) {
-                        voteMap[voter] = vote;
+            if (parts.length !== 3 || normalizePage(parts[0]) !== pageName) {
+                return;
+            }
+
+            const voters = parts[1].trim();
+
+            if (voters.indexOf(':') !== -1) {
+                voters.split(',').forEach(function (token) {
+                    const separator = token.lastIndexOf(':');
+                    const user = separator > 0 ? normalizeUser(token.slice(0, separator)) : '';
+                    const vote = separator > 0 ? parseVote(token.slice(separator + 1)) : 0;
+
+                    if (user && vote) {
+                        data.votes[user] = vote;
                     }
                 });
             } else {
-                var legacyUser = normalizeUser(voterText);
-                var legacyVote = normalizeVote(parts[2]);
+                // Legacy single-vote format:  Page | User | 1
+                const user = normalizeUser(voters);
+                const vote = parseVote(parts[2]);
 
-                if (legacyUser && legacyVote) {
-                    voteMap[legacyUser] = legacyVote;
+                if (user && vote) {
+                    data.votes[user] = vote;
                 }
             }
         });
+
+        return data;
     }
 
-    var cachedData = null;
-    var cacheTime = 0;
-    var cacheDuration = 15000;
-    var loadingPromise = null;
+    function request(promise) {
+        return new Promise(function (resolve, reject) {
+            promise.then(resolve, function (code, result) {
+                reject({ code: code, result: result });
+            });
+        });
+    }
 
-    function loadLedgerData() {
-        var now = Date.now();
+    let cache = null;
+    let cacheTime = 0;
+    let loading = null;
+    let generation = 0; // changes when the cache is cleared
 
-        if (cachedData && now - cacheTime < cacheDuration) {
-            return Promise.resolve(cachedData);
+    function loadData() {
+        if (cache && Date.now() - cacheTime < CACHE_DURATION) {
+            return Promise.resolve(cache);
         }
 
-        if (loadingPromise) {
-            return loadingPromise;
+        if (loading) {
+            return loading;
         }
 
-        var voteLedgerTitle = useShards
-            ? getShardTitle(pageName)
-            : baseLedgerTitle;
+        const mine = generation;
 
-        var titles = [voteLedgerTitle];
-
-        if (useShards && voteLedgerTitle !== baseLedgerTitle) {
-            titles.push(baseLedgerTitle);
-        }
-
-        loadingPromise = api.get({
+        loading = request(api.get({
             action: 'query',
             prop: 'revisions',
-            titles: titles.join('|'),
+            titles: ledgerTitleFor(pageName),
             rvprop: 'content',
             rvslots: 'main',
-            formatversion: 2
-        }).then(function (response) {
-            var data = {
-                votes: {},
-                reasons: {},
-                error: false
-            };
+            formatversion: 2,
+            cb: Date.now()
+        })).then(function (response) {
+            const page = response.query && response.query.pages && response.query.pages[0];
+            const revision = page && page.revisions && page.revisions[0];
+            const slot = revision && revision.slots && revision.slots.main;
 
-            var pages = response.query && response.query.pages
-                ? response.query.pages
-                : [];
-
-            pages.forEach(function (page) {
-                var content = getRevisionContent(page);
-
-                if (content) {
-                    parseLedger(content, data);
-                }
-            });
-
-            cachedData = data;
-            cacheTime = Date.now();
-            loadingPromise = null;
-
-            return data;
-        }).catch(function (error) {
-            loadingPromise = null;
-
-            if (window.console && console.error) {
-                console.error('[Rating Voter Menu] Ledger request failed:', error);
+            if (page && page.missing) {
+                return parseLedger('');
             }
 
-            return {
-                votes: {},
-                reasons: {},
-                error: true
-            };
+            if (!slot || typeof slot.content !== 'string') {
+                return Promise.reject({ code: 'invalid-response' });
+            }
+
+            return parseLedger(slot.content);
+        }).then(function (data) {
+            if (mine === generation) {
+                cache = data;
+                cacheTime = Date.now();
+            }
+
+            return data;
+        }, function (error) {
+            console.warn('[WhoVoted] Could not load the ledger:', error);
+
+            return { error: true };
+        }).then(function (data) {
+            if (mine === generation) {
+                loading = null;
+            }
+
+            return data;
         });
 
-        return loadingPromise;
+        return loading;
     }
 
-    var style = document.createElement('style');
-    style.id = 'ejt-rating-voter-menu-style';
-    style.textContent =
-        '.ejt-voter-menu{' +
-            'position:fixed;z-index:999999;display:none;box-sizing:border-box;' +
-            'width:300px;max-width:calc(100vw - 20px);max-height:350px;' +
-            'overflow-y:auto;padding:12px;background:#fff;color:#222;' +
-            'border:1px solid #aaa;border-radius:8px;' +
-            'box-shadow:0 4px 14px rgba(0,0,0,.22);font:14px/1.45 sans-serif;' +
-        '}' +
-        '.ejt-voter-menu-title{font-weight:bold;font-size:15px;margin-bottom:8px;}' +
-        '.ejt-voter-menu-user{padding:7px 0;border-top:1px solid #e5e5e5;overflow-wrap:anywhere;}' +
-        '.ejt-voter-menu-reason{margin-top:3px;padding-left:8px;color:#555;white-space:pre-wrap;overflow-wrap:anywhere;}' +
-        '.ejt-voter-menu-empty{color:#666;}';
+    let menu = null;
+    let hideTimer = null;
+    let activeButton = null;
+    let activeRequest = 0;
 
-    if (!document.getElementById(style.id)) {
-        document.head.appendChild(style);
+    function getMenu() {
+        if (!menu) {
+            mw.util.addCSS(STYLES);
+
+            menu = document.createElement('div');
+            menu.id = MENU_ID;
+            menu.className = 'ejt-voter-menu';
+            menu.setAttribute('role', 'tooltip');
+            menu.setAttribute('aria-live', 'polite');
+
+            menu.addEventListener('mouseenter', cancelHide);
+            menu.addEventListener('mouseleave', scheduleHide);
+
+            document.body.appendChild(menu);
+        }
+
+        return menu;
     }
 
-    var menu = document.createElement('div');
-    menu.className = 'ejt-voter-menu';
-    menu.setAttribute('role', 'tooltip');
-    menu.setAttribute('aria-live', 'polite');
-    document.body.appendChild(menu);
+    function isVisible() {
+        return Boolean(menu) && menu.style.display === 'block';
+    }
 
-    var hideTimer = null;
-    var activeButton = null;
-    var activeRequest = 0;
+    function voteOf(button) {
+        return button.classList.contains('ejt-up-btn') ? 1 : -1;
+    }
 
     function cancelHide() {
         if (hideTimer) {
@@ -298,41 +277,52 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
         }
     }
 
-    function scheduleHide() {
+    function hideMenu() {
         cancelHide();
 
-        hideTimer = setTimeout(function () {
+        if (menu) {
             menu.style.display = 'none';
+        }
+
+        if (activeButton) {
+            activeButton.removeAttribute('aria-describedby');
             activeButton = null;
-        }, 250);
+        }
+
+        activeRequest++;
+    }
+
+    function scheduleHide() {
+        cancelHide();
+        hideTimer = setTimeout(hideMenu, HIDE_DELAY);
     }
 
     function positionMenu(button) {
-        var rect = button.getBoundingClientRect();
-        var menuWidth = menu.offsetWidth;
-        var menuHeight = menu.offsetHeight;
-        var left = rect.left;
-        var top = rect.bottom + 6;
-        var margin = 10;
+        const rect = button.getBoundingClientRect();
+        const margin = 10;
+        let left = rect.left;
+        let top = rect.bottom + 6;
 
-        if (left + menuWidth > window.innerWidth - margin) {
-            left = window.innerWidth - menuWidth - margin;
+        if (left + menu.offsetWidth > window.innerWidth - margin) {
+            left = window.innerWidth - menu.offsetWidth - margin;
         }
 
-        if (left < margin) {
-            left = margin;
+        if (top + menu.offsetHeight > window.innerHeight - margin) {
+            top = rect.top - menu.offsetHeight - 6;
         }
 
-        if (top + menuHeight > window.innerHeight - margin) {
-            top = rect.top - menuHeight - 6;
-        }
+        menu.style.left = Math.max(left, margin) + 'px';
+        menu.style.top = Math.max(top, margin) + 'px';
+    }
 
-        if (top < margin) {
-            top = margin;
-        }
+    function addText(parent, className, text) {
+        const element = document.createElement('div');
 
-        menu.style.left = left + 'px';
-        menu.style.top = top + 'px';
+        element.className = className;
+        element.textContent = text;
+        parent.appendChild(element);
+
+        return element;
     }
 
     function clearMenu() {
@@ -341,80 +331,40 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
         }
     }
 
-    function addTextElement(parent, className, text) {
-        var element = document.createElement('div');
-        element.className = className;
-        element.textContent = text;
-        parent.appendChild(element);
-        return element;
-    }
-
-    function renderMenu(button, vote, data, requestId) {
+    function render(button, data, requestId) {
         if (requestId !== activeRequest || activeButton !== button) {
             return;
         }
 
-        clearMenu();
+        const vote = voteOf(button);
 
-        addTextElement(
-            menu,
-            'ejt-voter-menu-title',
-            vote === 1 ? 'Upvoted by' : 'Downvoted by'
-        );
+        clearMenu();
+        addText(menu, 'ejt-voter-menu-title', vote === 1 ? 'Upvoted by' : 'Downvoted by');
 
         if (data.error) {
-            addTextElement(
-                menu,
-                'ejt-voter-menu-empty',
-                'Could not load the rating ledger.'
-            );
-            menu.style.display = 'block';
-            positionMenu(button);
-            return;
-        }
-
-        var pageKey = normalizePage(pageName);
-        var votes = data.votes[pageKey] || {};
-        var reasons = data.reasons[pageKey] || {};
-        var users = Object.keys(votes).filter(function (user) {
-            return votes[user] === vote;
-        });
-
-        users.sort(function (a, b) {
-            return a.localeCompare(b);
-        });
-
-        if (!users.length) {
-            addTextElement(
-                menu,
-                'ejt-voter-menu-empty',
-                'No voters found for this rating.'
-            );
+            addText(menu, 'ejt-voter-menu-empty', 'Could not load the rating ledger.');
         } else {
-            users.forEach(function (voter) {
-                var userBlock = document.createElement('div');
-                var userReasons = reasons[voter] || [];
+            const voters = Object.keys(data.votes).filter(function (user) {
+                return data.votes[user] === vote;
+            }).sort(function (a, b) {
+                return a.localeCompare(b, undefined, { sensitivity: 'base' });
+            });
 
-                userBlock.className = 'ejt-voter-menu-user';
-                addTextElement(userBlock, '', voter);
+            if (!voters.length) {
+                addText(menu, 'ejt-voter-menu-empty', 'No voters found for this rating.');
+            }
 
-                if (userReasons.length) {
-                    userReasons.forEach(function (reason) {
-                        addTextElement(
-                            userBlock,
-                            'ejt-voter-menu-reason',
-                            'Reason: ' + reason
-                        );
-                    });
-                } else {
-                    addTextElement(
-                        userBlock,
-                        'ejt-voter-menu-reason',
-                        'No saved reason.'
-                    );
+            voters.forEach(function (voter) {
+                const block = document.createElement('div');
+
+                block.className = 'ejt-voter-menu-user';
+                addText(block, '', voter);
+
+                if (data.reasons[voter]) {
+                    addText(block, 'ejt-voter-menu-reason', 'Reason: ' + data.reasons[voter]);
                 }
 
-                menu.appendChild(userBlock);
+                menu.appendChild(block);
             });
         }
 
@@ -422,103 +372,94 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
         positionMenu(button);
     }
 
-    function showMenu(button, vote) {
+    function showMenu(button) {
         cancelHide();
 
-        activeButton = button;
-        activeRequest++;
+        if (button === activeButton && isVisible()) {
+            return;
+        }
 
-        var requestId = activeRequest;
+        getMenu();
+
+        if (activeButton) {
+            activeButton.removeAttribute('aria-describedby');
+        }
+
+        activeButton = button;
+        button.setAttribute('aria-describedby', MENU_ID);
+
+        const requestId = ++activeRequest;
 
         clearMenu();
-        addTextElement(menu, 'ejt-voter-menu-title', 'Loading voters…');
+        addText(menu, 'ejt-voter-menu-title', 'Loading voters…');
         menu.style.display = 'block';
         positionMenu(button);
 
-        loadLedgerData().then(function (data) {
-            renderMenu(button, vote, data, requestId);
+        loadData().then(function (data) {
+            render(button, data, requestId);
         });
     }
 
-    function attachButton(button, vote) {
-        if (button.getAttribute('data-ejt-voter-menu-attached') === '1') {
-            return;
-        }
+    function refresh() {
+        generation++;
+        cache = null;
+        cacheTime = 0;
+        loading = null;
 
-        button.setAttribute('data-ejt-voter-menu-attached', '1');
+        if (activeButton && isVisible()) {
+            const button = activeButton;
+            const requestId = ++activeRequest;
 
-        button.addEventListener('mouseenter', function () {
-            showMenu(button, vote);
-        });
-
-        button.addEventListener('mouseleave', scheduleHide);
-
-        button.addEventListener('focus', function () {
-            showMenu(button, vote);
-        });
-
-        button.addEventListener('blur', scheduleHide);
-    }
-
-    menu.addEventListener('mouseenter', cancelHide);
-    menu.addEventListener('mouseleave', scheduleHide);
-
-    function scanButtons(root) {
-        var scope = root || document;
-
-        if (scope.nodeType === 1 && scope.matches) {
-            if (scope.matches('.ejt-up-btn')) {
-                attachButton(scope, 1);
-            }
-
-            if (scope.matches('.ejt-down-btn')) {
-                attachButton(scope, -1);
-            }
-        }
-
-        if (!scope.querySelectorAll) {
-            return;
-        }
-
-        Array.prototype.forEach.call(
-            scope.querySelectorAll('.ejt-up-btn'),
-            function (button) {
-                attachButton(button, 1);
-            }
-        );
-
-        Array.prototype.forEach.call(
-            scope.querySelectorAll('.ejt-down-btn'),
-            function (button) {
-                attachButton(button, -1);
-            }
-        );
-    }
-
-    scanButtons(document);
-
-    if (window.MutationObserver && document.body) {
-        var observer = new MutationObserver(function (mutations) {
-            mutations.forEach(function (mutation) {
-                Array.prototype.forEach.call(mutation.addedNodes, function (node) {
-                    if (node.nodeType === 1) {
-                        scanButtons(node);
-                    }
-                });
+            loadData().then(function (data) {
+                render(button, data, requestId);
             });
-        });
-
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true
-        });
+        }
     }
+
+    function buttonFrom(node) {
+        return node && node.closest ? node.closest(BUTTONS) : null;
+    }
+
+    document.addEventListener('mouseover', function (event) {
+        const button = buttonFrom(event.target);
+
+        if (button) {
+            showMenu(button);
+        }
+    });
+
+    document.addEventListener('mouseout', function (event) {
+        const button = buttonFrom(event.target);
+
+        if (button && buttonFrom(event.relatedTarget) !== button) {
+            scheduleHide();
+        }
+    });
+
+    document.addEventListener('focusin', function (event) {
+        const button = buttonFrom(event.target);
+
+        if (button) {
+            showMenu(button);
+        }
+    });
+
+    document.addEventListener('focusout', function (event) {
+        if (buttonFrom(event.target)) {
+            scheduleHide();
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && activeButton) {
+            hideMenu();
+        }
+    });
+
+    mw.hook('RatingSystem.voted').add(refresh);
+    window.addEventListener('RatedReasonsSaved', refresh);
 
     window.ejtRatingVoterMenu = {
-        refresh: function () {
-            cachedData = null;
-            cacheTime = 0;
-            loadingPromise = null;
-        }
+        refresh: refresh
     };
 });

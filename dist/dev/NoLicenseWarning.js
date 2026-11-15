@@ -41,11 +41,15 @@
     ];
 
     // Don't run for users in excluded groups
-    if (
-        new RegExp( window.NoLicenseWarning.excludedGroups.join('|') ).test( conf.wgUserGroups.join() ) ||
-        new RegExp( mandatoryExcludedGroups.join('|') ).test( conf.wgUserGroups.join() )
-    ) {
-        return;
+    var userGroups = conf.wgUserGroups;
+    var excludedGroups = window.NoLicenseWarning.excludedGroups.concat(
+        mandatoryExcludedGroups
+    );
+
+    for ( var i = 0; i < excludedGroups.length; i++ ) {
+        if ( userGroups.indexOf( excludedGroups[i] ) !== -1 ) {
+            return;
+        }
     }
 
     /**

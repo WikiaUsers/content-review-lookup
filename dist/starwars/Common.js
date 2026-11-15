@@ -748,7 +748,7 @@ $( function lazyLoadTorApp() {
 				includeHtml = data.parse.text['*'];
 				$lazyLoadEl.html( includeHtml );
 				addHideButtons();
-				$editLink = $lazyLoadEl.prev( 'h2' ).find( '.editsection a' );
+				$editLink = $lazyLoadEl.prev( 'h2' ).find( '.mw-editsection a' );
 				if ( $editLink.length ) {
 					$editLink.attr( 'href', '/index.php?title=' + appPageName + '&action=edit' );
 				}

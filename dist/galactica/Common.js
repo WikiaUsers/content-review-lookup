@@ -76,3 +76,22 @@ $(document).ready(function () {
         mediaQuery.addListener(handleMediaChange);
     }
 })();
+
+/* Auto-expand the page content, this is mainly accessibility feature, as the standard Fandom view is just too small for some people, and, to lesser degree, done to make the titles fit better */
+
+mw.loader.using('mediawiki.util').then(function () {
+    $(function () {
+        var tries = 0;
+        var timer = setInterval(function () {
+            var btn = document.querySelector('.content-size-toggle');
+            if (btn) {
+                clearInterval(timer);
+                if (btn.getAttribute('aria-label') === 'Expand') {
+                    btn.click();
+                }
+            } else if (++tries > 20) {
+                clearInterval(timer);
+            }
+        }, 250);
+    });
+});

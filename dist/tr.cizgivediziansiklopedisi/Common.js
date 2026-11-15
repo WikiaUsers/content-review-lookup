@@ -1789,7 +1789,16 @@
   function baslikEkle() {
     var b=gunlukBilgi();
     // Ana Yayın Akışı sayfasında ve sekmeli tarih görünümünde BAŞLIK YOK.
-    if (!b || document.querySelector('.ya-wrap') || document.querySelector('.ya-gunluk-ust')) return;
+    if (!b || document.querySelector('.ya-wrap')) return;
+    // #invoke her Program için bağımsız çağrılır: Lua başlığı her satırın
+    // başına basabilir. Başlıklar farklı ebeveynlerde olabildiğinden CSS'deki
+    // "~" seçicisi onları gizleyemez. Yalnız tekrarları kaldır; kartlar,
+    // resimler, renkler, slaytlar ve ilk başlık aynen kalsın.
+    var gunlukBasliklar = document.querySelectorAll('.mw-parser-output .ya-gunluk-ust.ya-gunluk-ust-v38');
+    for (var t = 1; t < gunlukBasliklar.length; t++) {
+      gunlukBasliklar[t].remove();
+    }
+    if (document.querySelector('.ya-gunluk-ust')) return;
     var ilk=document.querySelector('.mw-parser-output .ya-satir');
     if (!ilk) return;
     var kapsayici=ilk.closest('.mw-parser-output'); if (!kapsayici) return;
@@ -2362,7 +2371,11 @@
         if(!/^\d+[a-z]?$/.test(parca) || parseInt(parca,10)!==parseInt(temel,10))return;
         goruldu[key]=1;
         var etiket=etiketliKanal(dosya);
-        var kanalSirasi=etiket?(kanalGorselUygunMu(etiket,kanal)?0:2):1;
+        // Başka kanalın görseli hiçbir koşulda yedek olamaz.
+        if(etiket&&!kanalGorselUygunMu(etiket,kanal))return;
+        // Tanınmayan kanal eki başka bir kanalın görseli olabilir.
+        if(!etiket&&tekYayinKanali(alan)!==kanal)return;
+        var kanalSirasi=etiket?0:1;
         kayitlar.push({ad:dosya,parca:parca,kanalSirasi:kanalSirasi,sira:kayitlar.length});
       });
     });
@@ -2485,6 +2498,8 @@
     var satir=kayit.satir;
     if(!satir.isConnected||seciliKanal(satir)!==kayit.kanal)return;
     slaytKur(satir,uygunSlaytResimleri(kayit),kayit.kanal);
+    // Lua logosu varsa aynı dosya için tekrar API/DOM işlemi yapma.
+    if(satir.getAttribute('data-ya-lua-simge')==='1')return;
     var simgeBulundu=false;
     for(var j=0;j<kayit.simgeler.length;j++){
       var anahtar=kayit.simgeler[j].replace(/_/g,' ').toLocaleLowerCase('tr-TR');
@@ -2501,6 +2516,10 @@
     // Es şablonu görsel ve gezegen bilgisi için TEK TOPLU JS isteğiyle okunur.
     var kayitlar=[],idSet=Object.create(null),ids=[];
     document.querySelectorAll('.ya-satir[data-ya-dizi]').forEach(function(satir){
+      // Lua tüm temel görselleri ve logoları oluşturur. Yalnız
+      // 1a/1b gibi çok parçalı slaytlarda JS isteğe bağlıdır.
+      if(satir.getAttribute('data-ya-lua-hazir')==='1' &&
+         satir.getAttribute('data-ya-js-galeri')!=='1')return;
       var kanal=seciliKanal(satir);if(!KANAL_EK[kanal])return;
       if(satir.getAttribute('data-ya-resim-bakildi')===kanal)return;
       satir.setAttribute('data-ya-resim-bakildi',kanal);
@@ -2566,3 +2585,157 @@
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',baslat);
   else baslat();
 }());
+
+/* ================================================================
+   YAYIN AKISI / MASAUSTU LUA GORSEL GALERISI - GRID SURUM
+   Sadece mevcut Lua galerilerindeki yuklenmis iki veya daha fazla resim.
+   Pozisyon absolute YOK; ilk resim hazir degilse hicbir seyi gizlemez.
+   Mobil JS gerektirmez; MediaWiki:FandomMobile.css ayri calisir.
+   ================================================================ */
+(function () {
+  'use strict';
+  if (window.cdbYaGuvenliGridGaleri) return;
+  window.cdbYaGuvenliGridGaleri = true;
+
+  var secici = '.ya-satir .ya-gorsel.ya-lua-coklu > .ya-lua-mobil-slaytlar';
+  var galeriler = new Map();
+  var taramaBekliyor = false;
+  var stil = document.createElement('style');
+  stil.id = 'cdb-ya-guvenli-grid-galeri';
+  stil.textContent = [
+    'body .ya-satir > .ya-gorsel.ya-lua-coklu > .ya-lua-mobil-slaytlar.cdb-ya-grid-aktif {display:grid!important;position:static!important;inset:auto!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;align-content:stretch!important;justify-content:stretch!important;width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;opacity:1!important;visibility:visible!important;}',
+    'body .ya-satir > .ya-gorsel.ya-lua-coklu > .ya-lua-mobil-slaytlar.cdb-ya-grid-aktif > .ya-lua-kare {grid-area:1/1!important;position:static!important;inset:auto!important;display:none!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;opacity:0!important;visibility:hidden!important;animation:none!important;transition:none!important;overflow:hidden!important;}',
+    'body .ya-satir > .ya-gorsel.ya-lua-coklu > .ya-lua-mobil-slaytlar.cdb-ya-grid-aktif > .ya-lua-kare.cdb-ya-aktif-kare {display:block!important;opacity:1!important;visibility:visible!important;}',
+    'body .ya-satir .ya-gorsel .ya-lua-mobil-slaytlar.cdb-ya-grid-aktif .ya-lua-kare :is(a,span,figure,.mw-halign-center,.mw-file-description,.center,.floatnone) {display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;margin:0!important;padding:0!important;}',
+    'body .ya-satir .ya-gorsel .ya-lua-mobil-slaytlar.cdb-ya-grid-aktif .ya-lua-kare img {display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:cover!important;opacity:1!important;animation:none!important;}'
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(stil);
+
+  function kareler(galeri) {
+    return Array.prototype.filter.call(galeri.children, function (kare) {
+      if (!kare.classList || !kare.classList.contains('ya-lua-kare')) return false;
+      var resim = kare.querySelector('img');
+      return !!(resim && resim.complete && resim.naturalWidth > 0);
+    });
+  }
+  function goster(galeri, indeks) {
+    var gecerli = kareler(galeri);
+    if (gecerli.length < 2) {
+      // Resimler henuz gelmediyse gorunurluge karisma.
+      galeri.classList.remove('cdb-ya-grid-aktif');
+      Array.prototype.forEach.call(galeri.children, function (kare) {
+        kare.classList && kare.classList.remove('cdb-ya-aktif-kare');
+      });
+      galeriler.delete(galeri);
+      return;
+    }
+    var secilen = ((indeks % gecerli.length) + gecerli.length) % gecerli.length;
+    Array.prototype.forEach.call(galeri.children, function (kare) {
+      if (kare.classList) kare.classList.toggle('cdb-ya-aktif-kare', kare === gecerli[secilen]);
+    });
+    // Once gorunen kareyi sec; ancak sonra galeriyi grid gorunumune gecir.
+    galeri.classList.add('cdb-ya-grid-aktif');
+    galeriler.set(galeri, secilen);
+  }
+  function tara() {
+    taramaBekliyor = false;
+    document.querySelectorAll(secici).forEach(function (galeri) {
+      if (kareler(galeri).length >= 2 && !galeriler.has(galeri)) goster(galeri, 0);
+    });
+  }
+  function planla() {
+    if (taramaBekliyor) return;
+    taramaBekliyor = true;
+    window.setTimeout(tara, 90);
+  }
+  function baslat() {
+    tara();
+    if (window.MutationObserver) {
+      var gozlem = new MutationObserver(function (degisiklikler) {
+        for (var i = 0; i < degisiklikler.length; i++) {
+          if (degisiklikler[i].addedNodes.length || degisiklikler[i].removedNodes.length) {
+            planla(); return;
+          }
+        }
+      });
+      gozlem.observe(document.body, {childList:true,subtree:true});
+    }
+    document.addEventListener('load', function (olay) {
+      if (olay.target && olay.target.tagName === 'IMG' &&
+          olay.target.closest && olay.target.closest(secici)) planla();
+    }, true);
+    window.setInterval(function () {
+      if (document.hidden) return;
+      var azalt = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      galeriler.forEach(function (indeks, galeri) {
+        if (!galeri.isConnected) {galeriler.delete(galeri);return;}
+        if (!galeri.closest('.ya-satir') || !galeri.getClientRects().length) return;
+        goster(galeri, azalt ? 0 : indeks + 1);
+      });
+    }, 3000);
+  }
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', baslat, {once:true});
+  else baslat();
+})();
+/* ============================================================
+   ÇİZGİ VE DİZİ – BÖLÜM BAŞLIĞINI FANDOM ÜST ALANINA TAŞI (MASAÜSTÜ)
+   - Sadece Modül:Bölüm tarafından üretilen .dizi-bolum-ust-merkez
+   - Mevcut H1 ve alt başlık taşınır; yazılar yeniden oluşturulmaz.
+   - Mobil ve diğer sayfalar olduğu gibi kalır.
+   - CSS yüklenmezse çalışmakta olan görünüm kaybolmasın diye
+     özel gövde sınıfı yalnızca başarıyla taşıdıktan sonra eklenir.
+   ============================================================ */
+(function () {
+  'use strict';
+  if (window.cdbBolumBaslikTasiyiciKuruldu) return;
+  window.cdbBolumBaslikTasiyiciKuruldu = true;
+
+  var ekran = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
+  var tasinanBaslik = null;
+  var yerTutucu = null;
+
+  function yerineKoy() {
+    if (!tasinanBaslik || !yerTutucu || !yerTutucu.parentNode) return;
+    yerTutucu.parentNode.insertBefore(tasinanBaslik, yerTutucu);
+    yerTutucu.parentNode.removeChild(yerTutucu);
+    tasinanBaslik = null;
+    yerTutucu = null;
+    document.body.classList.remove('cdb-bolum-baslik-ustte');
+  }
+
+  function duzenle() {
+    if (ekran && !ekran.matches) {
+      yerineKoy();
+      return;
+    }
+    if (!document.querySelector('.dizi-bolum-icerik')) return;
+    var baslik = tasinanBaslik || document.querySelector('.dizi-bolum-ust.dizi-bolum-ust-merkez');
+    var ust = document.querySelector('.page-header');
+    var ustAlt = ust && ust.querySelector('.page-header__bottom');
+    if (!baslik || !ustAlt) return;
+    if (ust.contains(baslik)) return; // Tekrar taşıma.
+
+    yerTutucu = document.createComment('cdb-bolum-baslik-eski-konum');
+    baslik.parentNode.insertBefore(yerTutucu, baslik);
+    var dugmeler = ustAlt.querySelector('.page-header__actions');
+    // Fandom'un başlık alanındaki diğer işlevsel öğelerine dokunma.
+    if (dugmeler && dugmeler.parentNode === ustAlt) {
+      ustAlt.insertBefore(baslik, dugmeler);
+    } else {
+      ustAlt.insertBefore(baslik, ustAlt.firstChild);
+    }
+    tasinanBaslik = baslik;
+    document.body.classList.add('cdb-bolum-baslik-ustte');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', duzenle, {once: true});
+  } else {
+    duzenle();
+  }
+  if (typeof mw !== 'undefined' && mw.hook) {
+    mw.hook('wikipage.content').add(duzenle);
+  }
+  if (ekran && ekran.addEventListener) ekran.addEventListener('change', duzenle);
+})();

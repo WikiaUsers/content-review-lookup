@@ -128,7 +128,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     data.categories.forEach(cat => {
       if (!categoryMatchesAllowed(cat.name)) return;
 
-      // Plain mods
       (cat.mods || []).forEach(m => {
         if (isAffine(m)) result.type.add('affine');
         else if (isBase(m.label)) result.type.add('base');
@@ -139,7 +138,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       });
       if ((cat.mods || []).length > 0) result.range.add('normal');
 
-      // Scaler categories
       if (cat.type === 'scaler') {
         result.range.add('scaler');
         result.type.add(getScalerEffectType(cat));
@@ -147,7 +145,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         result.effect.add(ig === true ? 'good' : ig === false ? 'bad' : 'dynamic');
       }
 
-      // User‑input categories - UPDATED
       if (cat.type === 'user_input') {
         result.range.add('randomized');
         const inputs = cat.user_inputs || (cat.user_input ? [cat.user_input] : []);
@@ -158,7 +155,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         });
       }
 
-      // Subcategories
       (cat.subcategories || []).forEach(sub => {
         if (sub.type === 'scaler') {
           result.range.add('scaler');
@@ -199,7 +195,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     return result;
   };
 
-  // ----- Show/hide type filter buttons based on availability -----
   const updateTypeFilterAvailability = () => {
     const available = computeAvailableFilters(activeKey());
 
@@ -276,7 +271,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
   const isBase            = (label) => /^[+-]?\d+(\.\d+)?$/.test((label || '').trim());
   const isAffine          = (mod) => !!(mod && mod.affine && typeof mod.affine.slope === 'number');
 
-  // NEW: Determine actual effect type considering inverted flag
   const getModEffectType = (mod) => {
     if (mod.type === 'base') return 'base';
     let type = isMultiplicative(mod.label) ? 'multiplicative' : 'additive';
@@ -311,15 +305,14 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
   const userInputToSv = (cat, rawVal) => {
     const v = parseFloat(rawVal);
     if (isNaN(v)) return 0;
-    // Parse the raw input value based on effectType.
-    // inverted only changes the DISPLAY (which side shows % vs x),
-    // not how the raw value is parsed — the unit label always matches effectType:
-    //   additive       → user types % → v / 100
-    //   multiplicative → user types x → v - 1
     const tRaw = (cat.effectType || 'additive').toLowerCase();
-    if (tRaw === 'base') return v;
-    if (tRaw === 'multiplicative') return v - 1;
-    return v / 100;
+    let result;
+    if (tRaw === 'base') result = v;
+    else if (tRaw === 'multiplicative') result = v - 1;
+    else result = v / 100;
+    
+    if (cat.negative) result = -Math.abs(result);
+    return result;
   };
 
   const scalerValue = (cat, val) => {
@@ -418,20 +411,12 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     return `${cat.name}: ${val}${unit} → ${scalerEffectLabel(cat, sv)}`;
   };
 
-  // Updated getScalerEffectType to handle inverted
   const getScalerEffectType = (cat) => {
     let t = (cat.effectType || 'additive').toLowerCase();
     if (t !== 'base' && cat.inverted) {
       t = t === 'additive' ? 'multiplicative' : 'additive';
     }
     return (t === 'base' || t === 'multiplicative' || t === 'additive') ? t : 'additive';
-  };
-
-  const applyScalerToTotals = (cat, sv, totals) => {
-    const t = getScalerEffectType(cat);
-    if (t === 'base') totals.base += sv;
-    else if (t === 'multiplicative') totals.mul *= (1 + sv);
-    else totals.pct += sv;
   };
 
   const scalerMatchesTypeFilter = (cat) => {
@@ -482,6 +467,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     if ($num[0] !== document.activeElement) $num.val(formatScalerInputValue(cat, val));
     const sv = scalerValue(cat, val);
     dom.$sections.find(`#mc-scaler-display-${ci}`).val(active === false ? '—' : scalerDisplay(cat, val));
+    dom.$sections.find(`#mc-scaler-derived-${ci}`).val(active === false ? '—' : (Math.round((1 + sv) * 1000) / 1000));
     applyScalerColors(ci, val, sv, active === false);
     renderSelectedList();
     recalc();
@@ -508,6 +494,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     const inputCls = inactive ? 'mc-neu' : scalerEffectClass(sv);
     const effectCls = inactive ? 'mc-neu' : scalerEffectClass(sv);
     dom.$sections.find(`#mc-scaler-val-${ci}`).removeClass('mc-pos mc-neg mc-neu').addClass(inputCls);
+    dom.$sections.find(`#mc-scaler-derived-${ci}`).removeClass('mc-pos mc-neg mc-neu').addClass(effectCls);
     dom.$sections.find(`#mc-scaler-display-${ci}`).removeClass('mc-pos mc-neg mc-neu').addClass(effectCls);
     dom.$sections.find(`#mc-scaler-unit-${ci}`).removeClass('mc-pos mc-neg mc-neu').addClass(inactive ? 'mc-neu' : inputCls);
   };
@@ -539,6 +526,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     if ($num[0] !== document.activeElement) $num.val(formatScalerInputValue(cat, val));
     const sv = scalerValue(cat, val);
     dom.$sections.find(`#mc-scaler-display-${idSuffix}`).val(active === false ? '—' : scalerDisplay(cat, val));
+    dom.$sections.find(`#mc-scaler-derived-${idSuffix}`).val(active === false ? '—' : (Math.round((1 + sv) * 1000) / 1000));
     applyScalerColorsSub(ci, si, val, sv, active === false);
     renderSelectedList();
     recalc();
@@ -573,6 +561,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     const effectCls = inactive ? 'mc-neu' : scalerEffectClass(sv);
     const idSuffix = si !== undefined ? `${ci}_${si}` : `${ci}`;
     dom.$sections.find(`#mc-scaler-val-${idSuffix}`).removeClass('mc-pos mc-neg mc-neu').addClass(inputCls);
+    dom.$sections.find(`#mc-scaler-derived-${idSuffix}`).removeClass('mc-pos mc-neg mc-neu').addClass(effectCls);
     dom.$sections.find(`#mc-scaler-display-${idSuffix}`).removeClass('mc-pos mc-neg mc-neu').addClass(effectCls);
     dom.$sections.find(`#mc-scaler-unit-${idSuffix}`).removeClass('mc-pos mc-neg mc-neu').addClass(inactive ? 'mc-neu' : inputCls);
   };
@@ -798,7 +787,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     renderSubcategoryFilter();
     renderSections();
     const newDefault = getDefaultBaseValue(key);
-    // Update base only if user hasn't manually changed it
     if (savedBase === '' || savedBase === '0' || (oldDefault !== null && Math.abs(parseFloat(savedBase) - oldDefault) < 0.001)) {
       dom.$base.val(newDefault);
     } else {
@@ -844,6 +832,10 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
     dom.$loadedChips.hide().empty();
     if (dom.$panelFormula.is(':visible')) switchMainTab('toggle');
     dom.$base.val(0);
+    
+    updateGlobalCheckbox();
+    updateSelectMeta();
+    
     recalc();
   };
 
@@ -1160,6 +1152,15 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
   };
 
   const updateGlobalCheckbox = () => {
+    const key = activeKey();
+    if (!key) {
+        $('.mc-global-select').addClass('mc-disabled');
+        dom.$selectAllCheckbox.prop('checked', false).prop('disabled', true);
+        return;
+    }
+    $('.mc-global-select').removeClass('mc-disabled');
+    dom.$selectAllCheckbox.prop('disabled', false);
+
     const visIds = getVisibleModIds();
     const st = activeState();
     dom.$selectAllCheckbox.prop('checked', visIds.length > 0 && visIds.every(id => st && !!st.checked[id]));
@@ -1179,6 +1180,12 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
 
   const updateSelectMeta = () => {
     let catN = 0, subN = 0, modN = 0;
+    if (!activeKey()) {
+        dom.$metaCats.text('0 categories');
+        dom.$metaSubs.text('0 subcategories');
+        dom.$metaMods.text('0 modifiers');
+        return;
+    }
     dom.$sections.find('.mc-section:visible').each(function () {
       if ($(this).data('scaler') || $(this).data('type') === 'user_input') {
         catN++;
@@ -1224,7 +1231,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         if ($unit.length) {
           $unit.removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
         }
-        // Clear derived display for inverted inputs
         dom.$sections.find(`#mc-user-input-derived-${storeKey}`).val('').removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
         dom.$sections.find(`#mc-user-input-derived-unit-${storeKey}`).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
       });
@@ -1582,13 +1588,12 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       (state.filters.effect === 'good' && isGood === true) ||
       (state.filters.effect === 'bad' && isGood === false);
 
-    // Inverted type detection
     let typeOk = true;
     const inverted = $item.data('inverted') === true;
     let actualMul = mul, actualBase = base;
     if (inverted) {
-        if (mul) { actualMul = false; } // multiplicative becomes additive
-        else if (!base && !affine) { actualMul = true; } // additive becomes multiplicative
+        if (mul) { actualMul = false; }
+        else if (!base && !affine) { actualMul = true; }
     }
     if (state.filters.type === 'additive') typeOk = !actualMul && !actualBase && !affine;
     else if (state.filters.type === 'multiplicative') typeOk = actualMul;
@@ -1653,9 +1658,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         const typeOk = state.filters.type === 'all' || state.filters.type === 'additive';
         if (!typeOk) { $section.hide(); return; }
 
-        // If a subcategory filter is active, this top-level user_input section
-        // should only be visible if it contains a subsection matching the filter.
-        // A plain user_input section (no subsections) is only shown when no subcat filter is active.
         if (fSubcats.length > 0) {
           const matchingSubs = $section.find('.mc-subsection').filter(function () {
             return fSubcats.indexOf($(this).data('subcat')) !== -1;
@@ -1667,9 +1669,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         }
 
         let anyVisible = false;
-
-        // Handle subsections: show/hide them according to subcat filter, then
-        // process their rows individually.
         $section.find('.mc-subsection').each(function () {
           const $sub = $(this);
           const subName = $sub.data('subcat');
@@ -1695,7 +1694,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
           if (subAny) anyVisible = true;
         });
 
-        // Only process top-level rows when no subcat filter is active.
         if (!fSubcats.length) {
           $section.find('> .mc-scaler-row').each(function() {
             const rowIg = $(this).data('input-good');
@@ -1845,7 +1843,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         const igood = cat.inputGood !== undefined ? cat.inputGood : 'dynamic';
         const unitCls = curVal !== undefined ? initEffectCls : 'mc-neu';
         let scalerTitle = cat.link
-          ? `<a href="${mw.html.escape(cat.link)}" target="_blank" class="mc-section-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a>`
+          ? `<span class="mc-section-title"><a href="${mw.html.escape(cat.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a></span>`
           : `<span class="mc-section-title">${mw.html.escape(cat.name)}</span>`;
         if (cat.tooltip) scalerTitle += ` <span class="info-icon" title="${mw.html.escape(cat.tooltip)}"></span>`;
 
@@ -1857,6 +1855,12 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         out += `<span class="mc-scaler-bound ${mw.html.escape(scalerBoundClass(cat, 'max'))}">${Number(cat.scaleMax)}${mw.html.escape(unitLbl)}</span>`;
         out += `<input type="number" class="mc-scaler-num ${initEffectCls}" id="mc-scaler-val-${ci}" data-ci="${ci}" inputmode="decimal" min="${Number(cat.scaleMin)}" max="${Number(cat.scaleMax)}" step="${Number(cat.step || 0.01)}" value="${Number(dispVal)}">`;
         if (unitLbl) out += `<span class="mc-scaler-unit ${mw.html.escape(unitCls)}" id="mc-scaler-unit-${ci}">${mw.html.escape(unitLbl)}</span>`;
+        
+        if (getScalerEffectType(cat) === 'multiplicative') {
+            out += `<span class="mc-scaler-unit mc-neu" style="margin:0 4px;">→</span>`;
+            out += `<input type="number" class="mc-scaler-num mc-scaler-derived ${initEffectCls}" id="mc-scaler-derived-${ci}" data-ci="${ci}" value="${Math.round((1 + (curVal !== undefined ? scalerValue(cat, curVal) : 0)) * 1000) / 1000}" step="any" readonly tabindex="-1">`;
+            out += `<span class="mc-scaler-unit ${unitCls}">x</span>`;
+        }
         out += `</div>`;
         out += `</div>`;
         return;
@@ -1865,7 +1869,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       if (cat.type === 'user_input') {
         const inputs = cat.user_inputs || (cat.user_input ? [cat.user_input] : []);
         let catTitleHtml = cat.link
-          ? `<a href="${mw.html.escape(cat.link)}" target="_blank" class="mc-section-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a>`
+          ? `<span class="mc-section-title"><a href="${mw.html.escape(cat.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a></span>`
           : `<span class="mc-section-title">${mw.html.escape(cat.name)}</span>`;
         if (cat.tooltip) catTitleHtml += ` <span class="info-icon" title="${mw.html.escape(cat.tooltip)}"></span>`;
 
@@ -1880,32 +1884,41 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
           const effectCls = scalerEffectClass(sv);
           const label = input.label || 'Value';
           const rowInputGood = input.inputGood !== undefined ? input.inputGood : (cat.inputGood !== undefined ? cat.inputGood : 'dynamic');
+          
+          const isBad = input.inputGood === false || input.inputGood === "false" || input.sign === '-';
+          const forcedCls = isBad ? 'mc-neg' : (input.inputGood === true || input.inputGood === "true" ? 'mc-pos' : effectCls);
 
           out += `<div class="mc-scaler-row" data-input-good="${mw.html.escape(String(rowInputGood))}">`;
           out += `<span class="mc-scaler-bound">${mw.html.escape(label)}:</span>`;
+          
+          if (input.sign) {
+              const signCls = input.sign === '+' ? 'mc-pos' : 'mc-neg';
+              out += `<span class="mc-scaler-unit ${signCls}" style="margin-right: -4px;">${input.sign}</span>`;
+          }
 
           if (input.inverted) {
             const baseType = (input.effectType || 'additive').toLowerCase();
-            // effectType 'additive'       + inverted → user types % → shows: ___% → ___x
-            // effectType 'multiplicative' + inverted → user types x → shows: ___x → ___%
             const rawUnit    = baseType === 'additive' ? (unitLbl || '%') : 'x';
             const derivedUnit = baseType === 'additive' ? 'x' : (unitLbl || '%');
+            const isNegative = input.negative === true || input.sign === '-';
             let derivedVal;
             if (baseType === 'additive') {
-              // user typed %, derive x: 1 + v/100
-              derivedVal = Math.round((1 + curInputVal / 100) * 1000) / 1000;
+              if (isNegative) {
+                  derivedVal = Math.round((1 - curInputVal / 100) * 1000) / 1000;
+              } else {
+                  derivedVal = Math.round((1 + curInputVal / 100) * 1000) / 1000;
+              }
             } else {
-              // user typed x, derive %: (v - 1) * 100
               derivedVal = Math.round((curInputVal - 1) * 1000) / 10;
             }
-            out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curInputVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-            out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
+            out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curInputVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+            out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
             out += `<span class="mc-scaler-unit mc-neu" style="margin:0 4px;">→</span>`;
-            out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${effectCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
-            out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
+            out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${forcedCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" data-negative="${isNegative}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
+            out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
           } else {
-            out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curInputVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-            if (unitLbl) out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(unitLbl)}</span>`;
+            out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curInputVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+            if (unitLbl) out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(unitLbl)}</span>`;
           }
 
           out += `</div>`;
@@ -1922,7 +1935,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
             const igood = sub.inputGood !== undefined ? sub.inputGood : 'dynamic';
             const unitCls = curVal !== undefined ? initEffectCls : 'mc-neu';
             let subTitleHtml = sub.link
-              ? `<a href="${mw.html.escape(sub.link)}" target="_blank" class="mc-subsection-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a>`
+              ? `<span class="mc-subsection-title"><a href="${mw.html.escape(sub.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a></span>`
               : `<span class="mc-subsection-title">${mw.html.escape(sub.name)}</span>`;
             if (sub.tooltip) subTitleHtml += ` <span class="info-icon" title="${mw.html.escape(sub.tooltip)}"></span>`;
 
@@ -1943,7 +1956,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
           if (sub.type === 'user_input') {
             const inputs = sub.user_inputs || (sub.user_input ? [sub.user_input] : []);
             let subTitleHtml = sub.link
-              ? `<a href="${mw.html.escape(sub.link)}" target="_blank" class="mc-subsection-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a>`
+              ? `<span class="mc-subsection-title"><a href="${mw.html.escape(sub.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a></span>`
               : `<span class="mc-subsection-title">${mw.html.escape(sub.name)}</span>`;
             if (sub.tooltip) subTitleHtml += ` <span class="info-icon" title="${mw.html.escape(sub.tooltip)}"></span>`;
 
@@ -1960,28 +1973,41 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
               const unitLbl = input.unit !== undefined ? input.unit : '';
               const label = input.label || 'Value';
               const rowInputGood = input.inputGood !== undefined ? input.inputGood : (sub.inputGood !== undefined ? sub.inputGood : 'dynamic');
+              
+              const isBad = input.inputGood === false || input.inputGood === "false" || input.sign === '-';
+              const forcedCls = isBad ? 'mc-neg' : (input.inputGood === true || input.inputGood === "true" ? 'mc-pos' : effectCls);
 
               out += `<div class="mc-scaler-row" style="margin-left:0;" data-input-good="${mw.html.escape(String(rowInputGood))}">`;
               out += `<span class="mc-scaler-bound">${mw.html.escape(label)}:</span>`;
+
+              if (input.sign) {
+                  const signCls = input.sign === '+' ? 'mc-pos' : 'mc-neg';
+                  out += `<span class="mc-scaler-unit ${signCls}" style="margin-right: -4px;">${input.sign}</span>`;
+              }
 
               if (input.inverted) {
                 const baseType = (input.effectType || 'additive').toLowerCase();
                 const rawUnit    = baseType === 'additive' ? (unitLbl || '%') : 'x';
                 const derivedUnit = baseType === 'additive' ? 'x' : (unitLbl || '%');
+                const isNegative = input.negative === true || input.sign === '-';
                 let derivedVal;
                 if (baseType === 'additive') {
-                  derivedVal = Math.round((1 + curVal / 100) * 1000) / 1000;
+                  if (isNegative) {
+                      derivedVal = Math.round((1 - curVal / 100) * 1000) / 1000;
+                  } else {
+                      derivedVal = Math.round((1 + curVal / 100) * 1000) / 1000;
+                  }
                 } else {
                   derivedVal = Math.round((curVal - 1) * 1000) / 10;
                 }
-                out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" data-idx="${idx}" value="${curVal}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-                out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
+                out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+                out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
                 out += `<span class="mc-scaler-unit mc-neu" style="margin:0 4px;">→</span>`;
-                out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${effectCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
-                out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
+                out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${forcedCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" data-negative="${isNegative}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
+                out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
               } else {
-                out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" data-idx="${idx}" value="${curVal}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-                if (unitLbl) out += `<span class="mc-scaler-unit ${effectCls}">${mw.html.escape(unitLbl)}</span>`;
+                out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${curVal}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+                if (unitLbl) out += `<span class="mc-scaler-unit ${forcedCls}">${mw.html.escape(unitLbl)}</span>`;
               }
 
               out += `</div>`;
@@ -2004,7 +2030,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         : `<span class="mc-section-count">${Number(modCount)}</span>`;
 
       let catTitleHtml = cat.link
-        ? `<a href="${mw.html.escape(cat.link)}" target="_blank" class="mc-section-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a>`
+        ? `<span class="mc-section-title"><a href="${mw.html.escape(cat.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(cat.name)}</a></span>`
         : `<span class="mc-section-title">${mw.html.escape(cat.name)}</span>`;
       if (cat.tooltip) catTitleHtml += ` <span class="info-icon" title="${mw.html.escape(cat.tooltip)}"></span>`;
 
@@ -2042,7 +2068,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
           const igood = sub.inputGood !== undefined ? sub.inputGood : 'dynamic';
           const unitCls = curVal !== undefined ? initEffectCls : 'mc-neu';
           let subTitleHtml = sub.link
-            ? `<a href="${mw.html.escape(sub.link)}" target="_blank" class="mc-subsection-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a>`
+            ? `<span class="mc-subsection-title"><a href="${mw.html.escape(sub.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a></span>`
             : `<span class="mc-subsection-title">${mw.html.escape(sub.name)}</span>`;
           if (sub.tooltip) subTitleHtml += ` <span class="info-icon" title="${mw.html.escape(sub.tooltip)}"></span>`;
 
@@ -2064,7 +2090,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         if (sub.type === 'user_input') {
           const inputs = sub.user_inputs || (sub.user_input ? [sub.user_input] : []);
           let subTitleHtml = sub.link
-            ? `<a href="${mw.html.escape(sub.link)}" target="_blank" class="mc-subsection-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a>`
+            ? `<span class="mc-subsection-title"><a href="${mw.html.escape(sub.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a></span>`
             : `<span class="mc-subsection-title">${mw.html.escape(sub.name)}</span>`;
           if (sub.tooltip) subTitleHtml += ` <span class="info-icon" title="${mw.html.escape(sub.tooltip)}"></span>`;
 
@@ -2082,28 +2108,41 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
             const unitLbl = input.unit !== undefined ? input.unit : '';
             const label = input.label || 'Value';
             const rowInputGood = input.inputGood !== undefined ? input.inputGood : (sub.inputGood !== undefined ? sub.inputGood : 'dynamic');
+            
+            const isBad = input.inputGood === false || input.inputGood === "false" || input.sign === '-';
+            const forcedCls = isBad ? 'mc-neg' : (input.inputGood === true || input.inputGood === "true" ? 'mc-pos' : effectCls);
 
             out += `<div class="mc-scaler-row" style="margin-left:0;" data-input-good="${mw.html.escape(String(rowInputGood))}">`;
             out += `<span class="mc-scaler-bound">${mw.html.escape(label)}:</span>`;
+
+            if (input.sign) {
+                const signCls = input.sign === '+' ? 'mc-pos' : 'mc-neg';
+                out += `<span class="mc-scaler-unit ${signCls}" style="margin-right: -4px;">${input.sign}</span>`;
+            }
 
             if (input.inverted) {
               const baseType = (input.effectType || 'additive').toLowerCase();
               const rawUnit    = baseType === 'additive' ? (unitLbl || '%') : 'x';
               const derivedUnit = baseType === 'additive' ? 'x' : (unitLbl || '%');
+              const isNegative = input.negative === true || input.sign === '-';
               let derivedVal;
               if (baseType === 'additive') {
-                derivedVal = Math.round((1 + curVal / 100) * 1000) / 1000;
+                if (isNegative) {
+                    derivedVal = Math.round((1 - curVal / 100) * 1000) / 1000;
+                } else {
+                    derivedVal = Math.round((1 + curVal / 100) * 1000) / 1000;
+                }
               } else {
                 derivedVal = Math.round((curVal - 1) * 1000) / 10;
               }
-              out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-              out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
+              out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${Number(curVal)}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+              out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-unit-${storeKey}">${mw.html.escape(rawUnit)}</span>`;
               out += `<span class="mc-scaler-unit mc-neu" style="margin:0 4px;">→</span>`;
-              out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${effectCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
-              out += `<span class="mc-scaler-unit ${effectCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
+              out += `<input type="number" class="mc-scaler-num mc-user-input-derived ${forcedCls}" id="mc-user-input-derived-${storeKey}" data-storekey="${mw.html.escape(storeKey)}" data-basetype="${mw.html.escape(baseType)}" data-negative="${isNegative}" value="${Number(derivedVal)}" step="any" tabindex="-1">`;
+              out += `<span class="mc-scaler-unit ${forcedCls}" id="mc-user-input-derived-unit-${storeKey}">${mw.html.escape(derivedUnit)}</span>`;
             } else {
-              out += `<input type="number" class="mc-scaler-num mc-user-input-val ${effectCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${curVal}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
-              if (unitLbl) out += `<span class="mc-scaler-unit ${effectCls}">${mw.html.escape(unitLbl)}</span>`;
+              out += `<input type="number" class="mc-scaler-num mc-user-input-val ${forcedCls}" id="mc-user-input-${storeKey}" data-ci="${ci}" data-si="${si}" ${inputs.length > 1 ? `data-idx="${idx}"` : ''} value="${curVal}" step="${Number(input.step) || 'any'}" min="${input.min != null ? Number(input.min) : ''}" max="${input.max != null ? Number(input.max) : ''}">`;
+              if (unitLbl) out += `<span class="mc-scaler-unit ${forcedCls}">${mw.html.escape(unitLbl)}</span>`;
             }
 
             out += `</div>`;
@@ -2115,7 +2154,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
 
         const subCount = (sub.mods || []).length;
         let subTitleHtml = sub.link
-          ? `<a href="${mw.html.escape(sub.link)}" target="_blank" class="mc-subsection-title" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a>`
+          ? `<span class="mc-subsection-title"><a href="${mw.html.escape(sub.link)}" target="_blank" style="color:#86abe5;text-decoration:none;">${mw.html.escape(sub.name)}</a></span>`
           : `<span class="mc-subsection-title">${mw.html.escape(sub.name)}</span>`;
         if (sub.tooltip) subTitleHtml += ` <span class="info-icon" title="${mw.html.escape(sub.tooltip)}"></span>`;
 
@@ -2195,14 +2234,13 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       const data2 = DATA[key2];
       if (!data2) return;
       
-      const storeKey = this.id.replace('mc-user-input-', '');
-      const parts = storeKey.split('_');
-      const ci = parseInt(parts[0], 10);
-      const si = parts.length >= 2 ? parseInt(parts[1], 10) : undefined;
-      const idx = parts.length >= 3 ? parseInt(parts[2], 10) : undefined;
+      const $input = $(this);
+      const storeKey = $input.attr('id').replace('mc-user-input-', '');
+      const ci = parseInt($input.data('ci'), 10);
+      const si = $input.data('si') !== undefined ? parseInt($input.data('si'), 10) : undefined;
+      const idx = $input.data('idx') !== undefined ? parseInt($input.data('idx'), 10) : undefined;
 
       const st2 = getModState(key2);
-      const $input = $(this);
       const raw = $input.val().trim();
       const minAttr = $input.attr('min');
       const maxAttr = $input.attr('max');
@@ -2215,7 +2253,7 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       } else {
         num = NaN;
       }
-
+      
       if (raw === '' || isNaN(num)) {
         delete st2.userInputVals[storeKey];
         $(this).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
@@ -2239,24 +2277,28 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         }
         if (cat2 && inputObj) {
           const sv = userInputToSv(inputObj, num);
-          const cls = scalerEffectClass(sv);
-          $(this).removeClass('mc-pos mc-neg mc-neu').addClass(cls);
+          const isBad = inputObj.inputGood === false || inputObj.inputGood === "false" || inputObj.sign === '-';
+          const forcedCls = isBad ? 'mc-neg' : (inputObj.inputGood === true || inputObj.inputGood === "true" ? 'mc-pos' : scalerEffectClass(sv));
+          
+          $(this).removeClass('mc-pos mc-neg mc-neu').addClass(forcedCls);
           const unitId = 'mc-user-input-unit-' + storeKey;
-          dom.$sections.find(`#${unitId}`).removeClass('mc-pos mc-neg mc-neu').addClass(cls);
-          // Update the derived display if this input is inverted
+          dom.$sections.find(`#${unitId}`).removeClass('mc-pos mc-neg mc-neu').addClass(forcedCls);
           if (inputObj.inverted) {
             const baseType = (inputObj.effectType || 'additive').toLowerCase();
+            const isNegative = inputObj.negative === true || inputObj.sign === '-';
             let derivedVal;
             if (baseType === 'additive') {
-              // user typed %, derive x: 1 + v/100
-              derivedVal = Math.round((1 + num / 100) * 1000) / 1000;
+              if (isNegative) {
+                  derivedVal = Math.round((1 - num / 100) * 1000) / 1000;
+              } else {
+                  derivedVal = Math.round((1 + num / 100) * 1000) / 1000;
+              }
             } else {
-              // user typed x, derive %: (v - 1) * 100
               derivedVal = Math.round((num - 1) * 1000) / 10;
             }
             const $derived = dom.$sections.find(`#mc-user-input-derived-${storeKey}`);
-            $derived.val(derivedVal).removeClass('mc-pos mc-neg mc-neu').addClass(cls);
-            dom.$sections.find(`#mc-user-input-derived-unit-${storeKey}`).removeClass('mc-pos mc-neg mc-neu').addClass(cls);
+            $derived.val(derivedVal).removeClass('mc-pos mc-neg mc-neu').addClass(forcedCls);
+            dom.$sections.find(`#mc-user-input-derived-unit-${storeKey}`).removeClass('mc-pos mc-neg mc-neu').addClass(forcedCls);
           }
         } else {
           const cls = scalerEffectClass(userInputToSv({effectType: 'additive'}, num));
@@ -2269,25 +2311,24 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
       recalc();
     });
 
-    // Handler for editing the derived (right-hand) display of an inverted input.
-    // Back-converts the typed derived value into the raw value and triggers a normal update.
     dom.$sections.off('input', '.mc-user-input-derived').on('input', '.mc-user-input-derived', function() {
       const storeKey = $(this).data('storekey');
       const baseType = $(this).data('basetype');
+      const isNegative = $(this).data('negative') === true;
       const derivedRaw = parseFloat($(this).val());
       if (isNaN(derivedRaw)) return;
 
-      // Convert derived → raw
       let rawVal;
       if (baseType === 'additive') {
-        // derived is x, raw is %: raw = (derived - 1) * 100
-        rawVal = Math.round((derivedRaw - 1) * 10000) / 100;
+        if (isNegative) {
+            rawVal = Math.round((1 - derivedRaw) * 10000) / 100;
+        } else {
+            rawVal = Math.round((derivedRaw - 1) * 10000) / 100;
+        }
       } else {
-        // derived is %, raw is x: raw = 1 + derived/100
         rawVal = Math.round((1 + derivedRaw / 100) * 10000) / 10000;
       }
 
-      // Update the primary input and trigger its handler
       const $primary = dom.$sections.find(`#mc-user-input-${storeKey}`);
       if ($primary.length) {
         $primary.val(rawVal).trigger('input');
@@ -2912,7 +2953,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         delete st.userInputVals[storeKey];
         $(this).val('');
         $(this).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
-        // Also clear any derived display for inverted inputs
         if (storeKey) {
           dom.$sections.find(`#mc-user-input-derived-${storeKey}`).val('').removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
           dom.$sections.find(`#mc-user-input-derived-unit-${storeKey}`).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
@@ -2970,7 +3010,6 @@ function initCalculator($el, DATA, allowCatsArr, allowModsArr, pageTitle, fullCa
         }
         const unitId = 'mc-user-input-unit-' + storeKey;
         dom.$sections.find(`#${unitId}`).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
-        // Clear derived display for inverted inputs
         dom.$sections.find(`#mc-user-input-derived-${storeKey}`).val('').removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
         dom.$sections.find(`#mc-user-input-derived-unit-${storeKey}`).removeClass('mc-pos mc-neg mc-neu').addClass('mc-neu');
       } else {

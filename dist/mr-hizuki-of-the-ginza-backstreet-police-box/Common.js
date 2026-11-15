@@ -3,7 +3,7 @@
 /* the code under that is for weekly countdown that automatically refresh at 15.00 UTC of every sunday with a change of "Chapter 1", "Chapter 2" title etc... (feel free to edit it or delete if isn't ok) */
 (function () {
     // Chapter 1 release (UTC). Tuesday, November 24, 2026, 15:00 UTC.
-    var FIRST = Date.UTC(2026, 10, 24, 15, 0, 0);
+    var FIRST = Date.UTC(2026, 10, 22, 15, 0, 0);
     var WEEK = 7 * 24 * 60 * 60 * 1000;
 
     // From chapter 2 on: every Sunday at 15:00 UTC.

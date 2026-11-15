@@ -6,7 +6,6 @@ mw.loader.getScript(
     );
 });
 
-
 // CategoryCSS 
 window.categoryCSS = {
     "Market": "MediaWiki:Market.css",
@@ -1264,4 +1263,108 @@ $(document).ready(function() {
         initCosmeticTags();
     }
 
+})();
+
+/* NPC Dialogues  */
+
+
+
+
+(function () {
+    function initNPCDialogues() {
+        document.querySelectorAll(".npc-dialogue").forEach(function (container) {
+            if (container.dataset.initialized) return;
+
+            var id = container.dataset.dialogueId;
+            var data = document.getElementById("dialogue-" + id);
+            var output = container.querySelector(".npc-dialogue-content");
+
+            if (!data || !output) return;
+
+            var nodes = {};
+            var current = null;
+
+            var raw = data.textContent;
+
+            raw.split(/\r?\n/).forEach(function (line) {
+                line = line.trim();
+                if (!line) return;
+
+                var match = line.match(/^\[([^\]]+)\]$/);
+
+                if (match) {
+                    current = match[1];
+                    nodes[current] = {
+                        text: "",
+                        options: []
+                    };
+                    return;
+                }
+
+                if (!current) return;
+
+                var parts = line.split(/(?=\bNPC:|\bYou:)/);
+
+                parts.forEach(function (part) {
+                    part = part.trim();
+
+                    if (part.indexOf("NPC:") === 0) {
+                        nodes[current].text += (nodes[current].text ? " " : "") + part.substring(4).trim();
+                    } else if (part.indexOf("You:") === 0) {
+                        var option = part.substring(4).trim().match(/^(.*?)\s*->\s*(.+)$/);
+
+                        if (option) {
+                            nodes[current].options.push({
+                                text: option[1].trim(),
+                                next: option[2].trim()
+                            });
+                        }
+                    }
+                });
+            });
+
+            function showNode(nodeId) {
+                var node = nodes[nodeId];
+                if (!node) return;
+
+                output.innerHTML = "";
+
+                var message = document.createElement("div");
+                message.className = "npc-dialogue-text";
+                message.textContent = node.text;
+                output.appendChild(message);
+
+var options = document.createElement("div");
+options.className = "npc-dialogue-options";
+output.appendChild(options);
+
+node.options.forEach(function (option) {
+    var button = document.createElement("button");
+    button.className = "npc-dialogue-option";
+    button.textContent = option.text;
+    button.addEventListener("click", function () {
+        showNode(option.next);
+    });
+    options.appendChild(button);
+});
+
+                if (node.options.length === 0) {
+                    var button = document.createElement("button");
+                    button.className = "npc-dialogue-option npc-dialogue-restart";
+                    button.textContent = nodeId === "goodbye" ? "Talk" : "Talk again";
+                    button.addEventListener("click", function () {
+                        showNode("start");
+                    });
+                    options.appendChild(button);
+                }
+            }
+
+            if (!nodes.start) return;
+
+            container.dataset.initialized = "true";
+            showNode("start");
+        });
+    }
+
+    mw.hook("wikipage.content").add(initNPCDialogues);
 })();

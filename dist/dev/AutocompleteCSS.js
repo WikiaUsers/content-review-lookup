@@ -1,13 +1,75 @@
 /**
- * Author: 0.Phixley ([[User:0.Phixley]])
- * JSON in use: [[w:c:dev:MediaWiki:Custom-AutocompleteCSS/presets.json]]
- * Database template: [[w:c:dev:User:0.Phixley/AutocompleteCSS.json]]
- * This script provides autocomplete suggestions while users are writing CSS, allowing for easy completion.
+ * @file AutocompleteCSS.js ([[w:c:dev:MediaWiki:AutocompleteCSS.js]])
+ * @file Database ([[w:c:dev:MediaWiki:Custom-AutocompleteCSS/presets.json]])
+ * @author 0.Phixley ([[User:0.Phixley]])
+ * @version 1.0.0
+ * @license CC BY-SA 3.0
+ *
+ * @description Provides context-aware autocomplete suggestions while editing CSS.
+ *
+ * @requires MediaWiki
+ * @requires jQuery
+ * @requires aceEditor
+ * @requires i18n ([[w:c:dev:MediaWiki:I18n-js/code.js]])
+ *
+ * @see [[w:c:dev:User:0.Phixley/AutocompleteCSS.json]]
+ *
+ * @namespace AutocompleteCSS
+ *
+ * @property {Object} settings
+ * Configuration options for the autocomplete system.
+ *
+ * @property {Object} colors
+ * Color scheme options for the autocomplete menu.
+ *
+ * @property {string} settings.propertiesPage
+ * The wiki page containing the autocomplete data.
+ * Defaults to 'MediaWiki:Custom-AutocompleteCSS/presets.json'.
+ *
+ * @property {number} settings.menuGap
+ * The spacing between the suggestion menu and the cursor position.
+ * Defaults to 1.
+ *
+ * @property {number} settings.offsetX
+ * Horizontal offset of the suggestion menu.
+ * Defaults to 0.
+ *
+ * @property {number} settings.offsetY
+ * Vertical offset of the suggestion menu.
+ * Defaults to 0.
+ *
+ * @property {string} settings.width
+ * Default width of the suggestion menu.
+ * Defaults to '240px'.
+ *
+ * @property {string} settings.minWidth
+ * Minimum width of the suggestion menu.
+ * Defaults to 'min-content'.
+ *
+ * @property {string} settings.maxHeight
+ * Maximum height of the suggestion menu.
+ * Defaults to '220px'.
+ *
+ * @example
+ * // Configure AutocompleteCSS before loading the script.
+ * window.AutocompleteCSS = {
+ *     settings: {
+ *         propertiesPage: 'MediaWiki:Custom-AutocompleteCSS/presets.json',
+ *         menuGap: 1,
+ *         offsetX: 0,
+ *         offsetY: 0,
+ *         width: '240px',
+ *         minWidth: 'min-content',
+ *         maxHeight: '220px'
+ *     }
+ * };
+ *
+ * @see [[w:c:dev:AutocompleteCSS]]
  */
 
-(() => {
+((mw, $) => {
     // CSS editing only
-    if (mw.config.get('wgAction') !== 'edit' ||
+    if (!['edit', 'submit'].includes(mw.config.get('wgAction')) ||
         !['css', 'sanitized-css'].includes(mw.config.get('wgPageContentModel')))
         return;
 
@@ -1183,4 +1245,4 @@
                 '[AutocompleteCSS] Failed to load I18n-js; using fallback messages.'
             );
         });
-})();
+})(mediaWiki, jQuery);

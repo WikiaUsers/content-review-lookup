@@ -681,7 +681,7 @@
 					$container;
 
 				// set filenames
-			    $('.gallery-image-wrapper > a, .gallery-image-wrapper > audio > a').each(function() {
+			    $('.gallery-image-wrapper > a, .wikia-gallery-item:has(.gallery-image-wrapper > audio, .gallery-image-wrapper > video) .title > a').each(function() {
 			        filenames += getFile(this) + "\n";
 			        count++;
 			    });

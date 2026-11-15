@@ -115,3 +115,233 @@ document.getElementById("spoilers_image").addEventListener("click", function() {
         spawnVideoInstance();
     }
 })();
+
+b
+(function () {
+    if (mw.config.get("wgPageName") !== "Sega-task") return;
+
+    const style = document.createElement("style");
+
+    style.textContent = `
+        .fandom-community-header__community-name {
+            font-size: 0 !important;
+        }
+
+        .fandom-community-header__community-name::after {
+            content: "The Sega-task Wiki";
+            font-size: 36px !important;
+        }
+
+        .fandom-community-header__image {
+            background-image: url("/wiki/Special:FilePath/Sega-Task%20wiki.png");
+            background-size: contain;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+
+        .fandom-community-header__image img {
+            opacity: 0;
+        }
+
+        div[style*="linear-gradient(90deg"] {
+            background-image: linear-gradient(
+                90deg,
+                #003399 0%,
+                #0755b5 20%,
+                #1685e9 40%,
+                #65baff 50%,
+                #1685e9 60%,
+                #0755b5 80%,
+                #003399 100%
+            ) !important;
+            background-size: 250% 100% !important;
+            animation: segaBlueGradient 5s linear infinite;
+        }
+
+        @keyframes segaBlueGradient {
+            0% { background-position: 100% 50%; }
+            100% { background-position: -150% 50%; }
+        }
+
+        #firstHeading {
+            transform-origin: center;
+            animation:
+                segaGlitch 2s infinite,
+                segaTitleWave 2.4s ease-in-out infinite;
+        }
+
+        @keyframes segaGlitch {
+            0%, 90%, 100% {
+                text-shadow: 2px 0 red, -2px 0 cyan;
+                opacity: 1;
+            }
+            92% {
+                text-shadow: -3px 0 red, 3px 0 cyan;
+                opacity: 0.7;
+            }
+            94% {
+                text-shadow: 3px 0 red, -3px 0 cyan;
+                opacity: 1;
+            }
+            96% { opacity: 0.5; }
+        }
+
+        @keyframes segaTitleWave {
+            0%, 100% {
+                transform: translateY(0) rotate(0deg) skewX(0deg);
+            }
+            20% {
+                transform: translateY(-4px) rotate(-1deg) skewX(-1deg);
+            }
+            40% {
+                transform: translateY(2px) rotate(1deg) skewX(1deg);
+            }
+            60% {
+                transform: translateY(-3px) rotate(-0.7deg) skewX(-0.5deg);
+            }
+            80% {
+                transform: translateY(3px) rotate(0.7deg) skewX(0.5deg);
+            }
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 999990;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                rgba(0,0,0,0.12) 1px,
+                transparent 3px
+            );
+            animation: segaScanlines 0.15s infinite;
+        }
+
+        body::after {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 999989;
+            background: rgba(255,255,255,0.025);
+            animation: segaBrightness 0.2s infinite;
+        }
+
+        @keyframes segaScanlines {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(3px); }
+        }
+
+        @keyframes segaBrightness {
+            0%, 100% { opacity: 0.2; }
+            50% { opacity: 0.5; }
+        }
+
+        body {
+            animation: segaPageFade 1.2s ease-out;
+        }
+
+        @keyframes segaPageFade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .tabber__panel,
+        .tabber__content {
+            animation: segaTabSlide 0.35s ease-out;
+        }
+
+        @keyframes segaTabSlide {
+            from {
+                opacity: 0;
+                transform: translateX(18px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        #sega-sky-checker {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0.16;
+            background-image: conic-gradient(
+                rgba(255,255,255,0.8) 25%,
+                transparent 0% 50%,
+                rgba(255,255,255,0.8) 0% 75%,
+                transparent 0%
+            );
+            background-size: 40px 40px;
+            background-repeat: repeat;
+            animation: segaSkyCheckerMove 3s linear infinite;
+        }
+
+        @keyframes segaSkyCheckerMove {
+            from { background-position: 0 0; }
+            to { background-position: 40px 40px; }
+        }
+
+        #sega-start-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483647;
+            background: #fff;
+            opacity: 0;
+            pointer-events: none;
+            transition: none;
+        }
+    `;
+
+    document.head.appendChild(style);
+
+    function setupSkyChecker() {
+        if (document.getElementById("sega-sky-checker")) return;
+
+        const checker = document.createElement("div");
+        checker.id = "sega-sky-checker";
+        document.body.insertBefore(checker, document.body.firstChild);
+    }
+
+    function setupStartFlash() {
+        const startButton = document.querySelector(
+            ".mw-customtoggle-segawelcome"
+        );
+
+        if (!startButton || document.getElementById("sega-start-flash")) {
+            return;
+        }
+
+        const flash = document.createElement("div");
+        flash.id = "sega-start-flash";
+        document.body.appendChild(flash);
+
+        startButton.addEventListener("click", function () {
+            flash.style.transition = "none";
+            flash.style.opacity = "1";
+
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    flash.style.transition =
+                        "opacity 10s cubic-bezier(0.16, 1, 0.3, 1)";
+                    flash.style.opacity = "0";
+                });
+            });
+        });
+    }
+
+    function initialize() {
+        setupSkyChecker();
+        setupStartFlash();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initialize);
+    } else {
+        initialize();
+    }
+})();

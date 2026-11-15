@@ -53,17 +53,17 @@ window.AddRailModule = [{prepend: true}];
       }
     }
 
-    // Clear any existing timer from previous hook executions
-    if (slideTimer) {
-      clearInterval(slideTimer);
-    }
+    function restartSlideTimer() {
+	  clearInterval(slideTimer);
 
-    // Start auto-advance timer
-    slideTimer = setInterval(function () {
+      slideTimer = setInterval(function () {
       if (!timerPaused) {
         nextSlide();
-      }
-    }, slideInterval);
+        }
+      }, slideInterval);
+    }
+
+    restartSlideTimer();
 
     // Pause on hover
     $sliderView.on('mouseenter', function () {
@@ -79,6 +79,8 @@ window.AddRailModule = [{prepend: true}];
       var navBtnId = $(this).index();
       slideNow = navBtnId + 1;
       goToSlide(navBtnId);
+      
+      restartSlideTimer();
     });
   });
 })(window.jQuery, window.mediaWiki);

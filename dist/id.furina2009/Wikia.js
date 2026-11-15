@@ -1,6 +1,6 @@
 /* Credits to joritochip 
-     Content from adopt me wiki 
-*/
+     Content from adopt me wiki and htmlcss wiki
+/* Please don't change without Admin's permission. That means another Admin, not just you. */
 
 mw.hook("wikipage.content").add(function($content) {
 	var links = $('#mw-content-text a.new');
@@ -55,3 +55,49 @@ mw.loader.using('mediawiki.api', function() {
 		}, 1000);
 	});
 });
+
+
+/* ========================================== */
+
+( function( window, $, mw ) { 
+    "use strict";
+    const isAdmin = Object.freeze( [  
+        "staff",
+        "helper",
+        "wiki-manager",
+        "soap",
+        "bureaucrat",
+        "sysop"
+    ] );
+    
+    const isMod = Object.freeze( isAdmin.concat( [
+        "global-discussions-moderator",
+        "discussions-moderator",
+        "content-moderator"
+    ] ) );
+    
+    const scripts = [
+        // Dev scripts
+        "u:dev:MediaWiki:InfoboxEditorPreview.js",
+        // Local scripts
+        "MediaWiki:Common.js",
+        "Mediawiki:Fandomdesktop.js",
+    ];
+    
+    const checkRights = function checkRights( group ) { 
+        return mw.config.get( "wgUserGroups" ).includes( group );
+    };
+    
+    if ( isAdmin.some( checkRights ) ) {
+        scripts.push( "MediaWiki:Wikia.js/admin.js" );
+    }
+    
+    if ( isMod.some( checkRights ) ) {
+        scripts.push( "MediaWiki:Wikia.js/mod.js" );
+    }
+    
+    importArticles( { 
+        type: "script",
+        articles : scripts
+    } );
+} )( this, jQuery, mediaWiki );

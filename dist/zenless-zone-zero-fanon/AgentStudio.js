@@ -14,8 +14,11 @@
       const mount = document.getElementById('zzz-agent-studio');
       if (!mount || mount.dataset.studioReady) return;
       mount.dataset.studioReady = '1';
-      mount.dataset.studioBuild = '20261105.10';
+      mount.dataset.studioBuild = '0.2';
       mount.innerHTML = `<div id="agent-studio">
+  <nav id="draft-menu" aria-label="Agent drafts"></nav>
+  <p id="draft-notice" role="status"></p>
+  <div id="draft-editor">
     <div class="welcome"><h1>Create an agent</h1><p>Welcome to New Eridu, Citizen! Let's bring your next agent to life.</p></div>
     <nav aria-label="Creation steps" class="step-navigation"><ol id="steps"></ol></nav>
     <div class="draft-toolbar"><span id="step-count">Step 1 of 6</span><span id="save-status" role="status">New local draft</span><button class="wds-button wds-is-text wds-is-secondary" type="button" id="preview-card">Preview card</button></div>
@@ -29,6 +32,10 @@
         <section data-step="1" aria-labelledby="heading-1" hidden>
           <div class="section-intro"><h2 id="heading-1" tabindex="-1">Give them a face</h2><p>Add a portrait and a few personal details. These appear in the agent's infobox.</p><small>This whole step is optional.</small></div>
           <fieldset><legend>Portrait</legend><div id="portrait-picker" class="image-picker" data-image="portrait"></div></fieldset>
+          <fieldset><legend>Homepage roster icon</legend>
+            <p class="group-help">Optional square artwork for the homepage card. Your infobox portrait is selected above.</p>
+            <div id="agentIcon-picker" class="image-picker" data-image="agentIcon"></div>
+          </fieldset>
           <fieldset><legend>About your agent</legend><div class="fields" id="profile-fields"></div></fieldset>
           <details class="optional-group"><summary>Names, relationships &amp; voice actors <span>Optional</span></summary><div class="fields" id="extra-profile-fields"></div></details>
         </section>
@@ -41,7 +48,9 @@
           <label class="section-switch"><input type="checkbox" id="combat-enabled"><span><strong>Include combat details</strong><small>Add a Combat Info section to the main page.</small></span></label>
           <div id="combat-content" hidden>
             <fieldset><legend>Base stats</legend><p class="group-help">Level 1, before promotion. Leave all three blank to omit the stats table.</p><div class="fields three-columns" id="stats-fields"></div></fieldset>
-            <fieldset><legend>Stats &amp; Promotions</legend><label class="section-switch"><input type="checkbox" id="promotions-enabled"><span><strong>Include stats through level 60</strong><small>Add the full before/after promotion table and its material costs.</small></span></label><div id="promotion-details" hidden><p class="group-help">Enter HP, ATK and DEF before and after each promotion. Level 1 uses the base stats above; material quantities and totals are filled automatically.</p><p id="promotion-material-note" class="group-help"></p><label class="small-switch"><input id="promotion-materials-manual" type="checkbox"> Choose certification seals manually</label><div id="promotion-material-fields" class="fields three-columns" hidden></div><div id="promotion-material-preview" class="upgrade-materials" aria-live="polite"></div><div class="promotion-editor"><table id="promotion-stat-inputs" class="wikitable"><thead><tr><th>Promotion</th><th>Level</th><th>HP</th><th>ATK</th><th>DEF</th></tr></thead></table></div><small>Totals: 800,000 Denny · 4 basic seals · 32 advanced seals · 30 final seals.</small></div></fieldset>
+            <fieldset><legend>Stats &amp; Promotions</legend><label class="section-switch"><input type="checkbox" id="promotions-enabled"><span><strong>Include stats through level 60</strong><small>Add the full before/after promotion table.</small></span></label><label class="section-switch"><input type="checkbox" id="promotion-costs-enabled"><span><strong>Include promotion materials and Denny</strong><small>Costs can be included with base stats alone.</small></span></label>
+            <div id="promotion-materials" hidden><p id="promotion-material-note" class="group-help"></p><label class="small-switch"><input id="promotion-materials-manual" type="checkbox"> Choose certification seals manually</label><div id="promotion-material-fields" class="fields three-columns" hidden></div><div id="promotion-material-preview" class="upgrade-materials" aria-live="polite"></div><small>Totals: 800,000 Denny · 4 basic seals · 32 advanced seals · 30 final seals.</small></div>
+            <div id="promotion-details" hidden><p class="group-help">Enter HP, ATK and DEF before and after each promotion. Level 1 uses the base stats above.</p><div class="promotion-editor"><table id="promotion-stat-inputs" class="wikitable"><thead><tr><th>Promotion</th><th>Level</th><th>HP</th><th>ATK</th><th>DEF</th></tr></thead></table></div></div></fieldset>
             <fieldset><legend>Skills</legend><p class="group-help">Add the skills you have written. Each entry stays on this agent's main page.</p><div id="skill-list"></div><button id="add-skill" type="button" class="wds-button wds-is-secondary">＋ Add a skill</button></fieldset>
             <fieldset id="skill-enhancement-form" hidden><legend>Skill Enhancement</legend><label class="section-switch"><input type="checkbox" id="skill-enhancement-enabled"><span><strong>Include skill upgrade materials</strong><small>Add the wiki's level 1–12 enhancement table and total cost for one skill.</small></span></label><div id="skill-enhancement-details"><p id="skill-chip-note" class="group-help"></p><label class="small-switch"><input type="checkbox" id="skill-chip-manual"> Choose another chip family</label><div id="skill-chip-fields" class="fields"></div><div id="skill-chip-preview" class="upgrade-materials" aria-live="polite"></div><small>Totals per skill: 500,000 Denny · 5 basic chips · 15 advanced chips · 50 specialized chips · 1 Hamster Cage Pass.</small></div></fieldset>
             <fieldset id="core-enhancement" hidden><legend>Core Skill Enhancement</legend><p class="group-help">Available because you added a Core Skill. Choose its materials and the two bonuses that alternate from A to F.</p><label class="section-switch"><input type="checkbox" id="core-enhancement-enabled"><span><strong>Include Core Skill Enhancement</strong><small>Build the upgrade table for this agent.</small></span></label><div id="core-enhancement-content"><div class="fields" id="core-passive-fields"></div><h3 class="core-subheading">Enhancement materials</h3><div class="core-material-fields" id="core-material-fields"></div><h3 class="core-subheading">Two alternating bonuses</h3><div class="fields" id="core-bonus-fields"></div><p id="core-bonus-summary" class="core-bonus-summary" aria-live="polite"></p><small>Totals: 60 A-Rank materials, 9 S-Rank materials and 405,000 Denny. Each bonus is applied three times.</small><button type="button" id="preview-core" class="wds-button wds-is-secondary">Preview enhancement table</button></div></fieldset>
@@ -60,7 +69,7 @@
           <details class="optional-group" open><summary>Optional pages</summary><p class="group-help">Create empty pages now and fill them later. Existing pages are kept.</p><div id="subpage-fields"></div></details>
 <div id="image-credits-group" hidden><div class="fields" id="image-credits-fields"></div></div>
 <div id="publish-plan" class="publication-plan"></div>
-<div class="review-actions"><button id="preview-page" type="button" class="wds-button wds-is-secondary">Preview full page</button><button id="finish-draft" type="button" class="wds-button">Create agent pages</button></div>
+<div class="review-actions"><button id="preview-page" type="button" class="wds-button wds-is-secondary">Preview full page</button><button id="resume-publication" type="button" class="wds-button wds-is-secondary" hidden>Continue Publication</button><button id="finish-draft" type="button" class="wds-button">Create agent pages</button></div>
           <p id="finish-status" role="status"></p>
           <details class="advanced-source"><summary>Generated page source <span>For experienced editors</span></summary><label for="page-source">Wikitext for the main page</label><textarea id="page-source" rows="14" readonly spellcheck="false"></textarea></details>
         </section>
@@ -69,7 +78,7 @@
       <footer class="form-footer"><button id="back" type="button" class="wds-button wds-is-secondary">← Back</button><span id="footer-note">Start with the essentials</span><div class="footer-forward"><button id="skip" type="button" class="wds-button wds-is-text wds-is-secondary" hidden>Skip for now</button><button id="next" type="button" class="wds-button">Next: Profile &amp; art →</button></div></footer>
     </form>
     <p class="local-footnote">Drafts save on this device. Use Preview full page, then Create agent pages to publish on this wiki.</p>
-    <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-heading"><div class="preview-toolbar"><div><small id="preview-kind">Card preview</small><h2 id="preview-heading">Your agent</h2></div><button id="close-preview" type="button" class="wds-button wds-is-secondary">Close preview</button></div><p id="preview-status" role="status"></p><div id="preview-content" class="mw-parser-output"></div><button id="retry-preview" type="button" class="wds-button wds-is-secondary" hidden>Retry preview</button></dialog></div>
+    <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-heading"><div class="preview-toolbar"><div><small id="preview-kind">Card preview</small><h2 id="preview-heading">Your agent</h2></div><button id="close-preview" type="button" class="wds-button wds-is-secondary">Close preview</button></div><p id="preview-status" role="status"></p><div id="preview-content" class="mw-parser-output"></div><button id="retry-preview" type="button" class="wds-button wds-is-secondary" hidden>Retry preview</button></dialog></div></div>
 
 <datalist id="attributes"><option>Physical</option><option>Fire</option><option>Ice</option><option>Electric</option><option>Ether</option><option>Warp</option></datalist>
 <datalist id="specialties"><option>Attack</option><option>Stun</option><option>Anomaly</option><option>Support</option><option>Defense</option><option>Rupture</option></datalist>
@@ -1368,6 +1377,7 @@
         const tabs = '{{Custom Tabs|tab1=Overview|tab2=Lore|tab3=DMs|tab4=Fashion|tab5=Media}}';
         const promotionDefaults = () => ({
           enabled: false,
+          costs: null,
           manualMaterials: false,
           materials: ['', '', ''],
           rows: Array.from({ length: 11 }, () => ({ hp: '', atk: '', def: '' })),
@@ -1407,6 +1417,8 @@
           state.promotions?.manualMaterials || !autoSeals(state)
             ? state.promotions?.materials || ['', '', '']
             : autoSeals(state).names;
+        const includesCosts = (state) =>
+          state.promotions?.costs ?? (state.promotions?.enabled || !!autoSeals(state));
         function autoChip(state) {
           const attr = state.values.attributeCustom
             ? state.values.customAttributeName
@@ -1434,6 +1446,8 @@
                     'Enter ' + stat.toUpperCase() + ' at level ' + levels[index + 1] + '.'
                   );
             });
+          }
+          if (includesCosts(state))
             seals(state).forEach((name, index) => {
               if (!allSeals().includes(name))
                 add(
@@ -1441,7 +1455,6 @@
                   'Choose a wiki certification seal for tier ' + (index + 1) + '.'
                 );
             });
-          }
           if (
             state.skills.length &&
             state.skillEnhancement?.enabled &&
@@ -1452,20 +1465,68 @@
         }
         const card = (name, count, mini = false) =>
           '{{Card|' + (mini ? 'mini=1|' : '') + esc(name) + '|' + count + '}}';
+        const dennyCosts = [24000, 56000, 120000, 200000, 400000];
+        const sealCounts = [4, 12, 20, 10, 20];
+        const sealTiers = [0, 1, 1, 2, 2];
+        function costCards(material, phase) {
+          return (
+            card('Denny', fmt(dennyCosts[phase]), true) +
+            card(material[sealTiers[phase]], sealCounts[phase], true)
+          );
+        }
+        function totalCosts(material) {
+          return [
+            "'''Total Promotion Cost (1 → 5)'''",
+            card('Denny', '800,000') +
+              card(material[0], 4) +
+              card(material[1], 32) +
+              card(material[2], 30),
+          ];
+        }
+        function promotionCostsWiki(state) {
+          const material = seals(state);
+          if (
+            !state.combatEnabled ||
+            !includesCosts(state) ||
+            !material.every((name) => allSeals().includes(name))
+          )
+            return '';
+          const rows = dennyCosts.flatMap((_, phase) => [
+            '|-',
+            '| ' + phase + ' → ' + (phase + 1),
+            '| ' + costCards(material, phase),
+          ]);
+          return [
+            '{| class="wikitable promotion-stats" style="text-align:center"',
+            '! Promotion',
+            '! Materials',
+            ...rows,
+            '|}',
+            ...totalCosts(material),
+          ].join('\n');
+        }
         function promotionWiki(state) {
           if (!state.combatEnabled || !state.promotions?.enabled) return '';
           const material = seals(state),
             rows = [state.values, ...state.promotions.rows];
+          const withCosts =
+            includesCosts(state) && material.every((name) => allSeals().includes(name));
           const out = [
-            '<span class="mw-customtoggle-toggle-promotion wds-button">Toggle Promotion Materials</span>',
             '{| class="wikitable promotion-stats" style="text-align:center"',
             '! Promotion<br />Level',
             '! Level',
             '! Base<br />HP',
             '! Base<br />ATK',
             '! Base<br />DEF',
-            '! class="hidden mw-collapsible" id="mw-customcollapsible-toggle-promotion" | Promotion<br />Costs',
           ];
+          if (withCosts) {
+            out.unshift(
+              '<span class="mw-customtoggle-toggle-promotion wds-button">Toggle Promotion Materials</span>'
+            );
+            out.push(
+              '! class="hidden mw-collapsible" id="mw-customcollapsible-toggle-promotion" | Promotion<br />Costs'
+            );
+          }
           for (let i = 0; i < 12; i++) {
             const prom = Math.floor(i / 2);
             out.push('|- class="alternating' + ((prom % 2) + 1) + '"');
@@ -1476,32 +1537,17 @@
               '| ' + fmt(rows[i].atk),
               '| ' + fmt(rows[i].def)
             );
-            if (i % 2 === 0) {
-              const cost = [24000, 56000, 120000, 200000, 400000][prom],
-                count = [4, 12, 20, 10, 20][prom],
-                name = material[[0, 1, 1, 2, 2][prom]];
+            if (withCosts && i % 2 === 0) {
               out.push(
                 '| class="hidden mw-collapsible" id="mw-customcollapsible-toggle-promotion" rowspan="2" | ' +
-                  (cost
-                    ? '(' +
-                      prom +
-                      ' → ' +
-                      (prom + 1) +
-                      ')<br />' +
-                      card('Denny', fmt(cost), true) +
-                      card(name, count, true)
+                  (dennyCosts[prom]
+                    ? '(' + prom + ' → ' + (prom + 1) + ')<br />' + costCards(material, prom)
                     : '—')
               );
             }
           }
-          out.push(
-            '|}',
-            "'''Total Promotion Cost (1 → 5)'''",
-            card('Denny', '800,000') +
-              card(material[0], 4) +
-              card(material[1], 32) +
-              card(material[2], 30)
-          );
+          out.push('|}');
+          if (withCosts) out.push(...totalCosts(material));
           return out.join('\n');
         }
         function link(target, label = target) {
@@ -1582,6 +1628,8 @@
           errors,
           fmt,
           promotionWiki,
+          promotionCostsWiki,
+          includesCosts,
           skillsWiki,
           enhancementWiki,
           languageWiki,
@@ -1625,8 +1673,15 @@
           'Chain Attack',
           'Core Skill',
         ];
-        const imageKinds = ['portrait', 'mindscape', 'titleIcon', 'attributeIcon', 'factionIcon'];
-        const iconKinds = ['titleIcon', 'attributeIcon', 'factionIcon'];
+        const imageKinds = [
+          'portrait',
+          'agentIcon',
+          'mindscape',
+          'titleIcon',
+          'attributeIcon',
+          'factionIcon',
+        ];
+        const iconKinds = ['agentIcon', 'titleIcon', 'attributeIcon', 'factionIcon'];
         const pngKinds = ['attributeIcon', 'factionIcon'];
         const dayCount = (month) =>
           [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][months.indexOf(month)] || 0;
@@ -1723,13 +1778,16 @@
               .replace(/^File:/i, '')
               .trim();
           if (image.mode !== 'local') return '';
-          const extension =
-            { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[
-              image.type
-            ] || 'png';
+          const extensions = {
+            'image/png': 'png',
+            'image/jpeg': 'jpg',
+            'image/webp': 'webp',
+            'image/gif': 'gif',
+          };
           const name = cleanFilePart(state.values.name || 'Your Agent');
           const base = {
             portrait: 'Agent ' + name + ' Portrait',
+            agentIcon: 'Agent ' + name + ' Icon',
             mindscape: 'Mindscape ' + name + ' Partial',
             titleIcon:
               'Agent ' + name + ' ' + cleanFilePart(state.values.epithet || 'Title') + ' Icon',
@@ -1740,7 +1798,7 @@
               cleanFilePart(state.values.customFactionName || 'Custom Faction') +
               ' Icon',
           }[kind];
-          return base + '.' + extension;
+          return base + '.' + (extensions[image.type] || 'png');
         }
         function opening(state) {
           const v = state.values,
@@ -1775,6 +1833,7 @@
         function activeImageKinds(state) {
           return [
             'portrait',
+            'agentIcon',
             ...(state.mindscapeEnabled ? ['mindscape'] : []),
             ...(state.values.epithet?.trim() ? ['titleIcon'] : []),
             ...(state.values.attributeCustom ? ['attributeIcon'] : []),
@@ -1858,6 +1917,21 @@
                 'Choose your portrait again so it can be saved with this draft.'
               );
           }
+          if (step === 1) {
+            const icon = state.images.agentIcon || {};
+            if (icon.mode === 'wiki' && !validFilename(filename(state, 'agentIcon'))) {
+              add('agentIcon-wiki', 'Enter the filename of an existing square roster icon.');
+            }
+            if (
+              icon.mode === 'local' &&
+              (icon.persisted === false || !icon.width || icon.width !== icon.height)
+            ) {
+              add(
+                'agentIcon-file',
+                'Choose a square roster icon that can be saved with this draft.'
+              );
+            }
+          }
           if (step === 3 && state.combatEnabled) {
             const stats = ['hp', 'atk', 'def'];
             if (state.promotions?.enabled || stats.some((k) => String(v[k] || '').trim()))
@@ -1914,6 +1988,10 @@
                 preview && state.images.portrait.mode === 'local'
                   ? 'Placeholder.png'
                   : filename(state, 'portrait'),
+              icon:
+                preview && state.images.agentIcon?.mode === 'local'
+                  ? 'Placeholder.png'
+                  : filename(state, 'agentIcon'),
               rank: v.rank,
               attribute: attribute(state),
               specialty: v.specialty,
@@ -1972,7 +2050,8 @@
               promotion = F.promotionWiki(state),
               core = C.wiki(state),
               enhancement = F.enhancementWiki(state);
-            if (hasStats || promotion) out.push('== Combat Info ==');
+            const costs = promotion ? '' : F.promotionCostsWiki(state);
+            if (hasStats || promotion || costs) out.push('== Combat Info ==');
             if (promotion) out.push('=== Stats & Promotions ===', promotion);
             else if (hasStats)
               out.push(
@@ -1983,6 +2062,7 @@
                 '| 1 || ' + v.hp + ' || ' + v.atk + ' || ' + v.def,
                 '|}'
               );
+            if (costs) out.push('=== Promotion Materials ===', costs);
             if (state.skills.length || enhancement || core) out.push('== Skills ==');
             if (state.skills.length) out.push(F.skillsWiki(state, skillTypes));
             if (enhancement) out.push('=== Skill Enhancement ===', enhancement);
@@ -3105,6 +3185,11 @@
               p.enabled = enabled.checked;
               changed();
             });
+            const costs = $('promotion-costs-enabled');
+            costs.addEventListener('change', () => {
+              p.costs = costs.checked;
+              changed();
+            });
             const manual = $('promotion-materials-manual');
             manual.addEventListener('change', () => {
               p.manualMaterials = manual.checked;
@@ -3247,6 +3332,8 @@
             }
             function update() {
               $('promotion-details').hidden = !p.enabled;
+              costs.checked = F.includesCosts(state);
+              $('promotion-materials').hidden = !costs.checked;
               const automatic = F.autoSeals(state),
                 useManual = p.manualMaterials || !automatic;
               manual.checked = useManual;
@@ -3355,6 +3442,144 @@
         };
       })();
 
+      /* Independent draft storage and editor locks (draft-store.js) */
+      (function (root, factory) {
+        const store = factory();
+        if (typeof module === 'object' && module.exports) module.exports = store;
+        else root.AgentDraftStore = store;
+      })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+        'use strict';
+
+        function create({ storage, locks, owner, blank, uuid }) {
+          const scope = owner || 'anonymous';
+          const prefix = 'zzz-agent-studio-v02:' + encodeURIComponent(scope) + ':';
+          const draftPrefix = prefix + 'draft:';
+          const draftKey = (id) => draftPrefix + id;
+          const validId = (id) => typeof id === 'string' && /^[a-f0-9-]{36}$/i.test(id);
+          const legacyKey = (name) => 'zzz-agent-studio-wiki-v2:' + name;
+
+          function read(key) {
+            const raw = storage.getItem(key);
+            if (raw === null) return null;
+            try {
+              return JSON.parse(raw);
+            } catch {
+              throw Error(
+                'This saved draft could not be read. Its stored data is still available.'
+              );
+            }
+          }
+
+          function save(state) {
+            if (!validId(state.draftId)) throw Error('The draft identifier is invalid.');
+            state.updatedAt = new Date().toISOString();
+            storage.setItem(draftKey(state.draftId), JSON.stringify(state));
+          }
+
+          function fresh() {
+            const state = { ...blank(), draftId: uuid() };
+            save(state);
+            return state;
+          }
+
+          function load(id) {
+            if (!validId(id)) return null;
+            const state = read(draftKey(id));
+            return state?.draftId === id ? state : null;
+          }
+
+          function list() {
+            const records = [];
+            for (let i = 0; i < storage.length; i++) {
+              const key = storage.key(i);
+              if (key?.startsWith(draftPrefix)) records.push(load(key.slice(draftPrefix.length)));
+            }
+            return records
+              .filter(Boolean)
+              .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+          }
+
+          function legacy(name) {
+            const state = read(legacyKey(name));
+            return state?.version === 2 &&
+              state.values &&
+              state.images &&
+              Array.isArray(state.skills) &&
+              Array.isArray(state.mindscapes) &&
+              state.mindscapes.length === 6
+              ? state
+              : null;
+          }
+
+          function hasLegacy(name) {
+            const id = storage.getItem(prefix + 'import:' + encodeURIComponent(name));
+            return !!legacy(name) && !load(id);
+          }
+
+          function importLegacy(name) {
+            const state = legacy(name);
+            if (!state) return null;
+            const importKey = prefix + 'import:' + encodeURIComponent(name);
+            const id = storage.getItem(importKey) || uuid();
+            const imported = load(id);
+            if (imported) return imported;
+            storage.setItem(importKey, id);
+            const previousId = state.draftId;
+            state.draftId = id;
+            if (state.publication?.draftId) state.publication.draftId = id;
+            state.legacyImageDatabase =
+              'zzz-agent-studio-wiki-images-v2:' + name + (previousId ? ':' + previousId : '');
+            save(state);
+            return state;
+          }
+
+          function imageDatabase(id) {
+            return 'zzz-agent-studio-v02-images:' + encodeURIComponent(scope) + ':' + id;
+          }
+
+          async function withLock(id, work) {
+            if (!locks)
+              throw Error(
+                'This browser cannot safely coordinate draft editing across tabs. Open Studio in a current browser.'
+              );
+            return locks.request(prefix + id, { ifAvailable: true }, (lock) => {
+              if (!lock)
+                throw Error(
+                  'This draft is open in another tab. Close that tab or create a different draft.'
+                );
+              return work();
+            });
+          }
+
+          async function hold(id) {
+            let release;
+            const held = new Promise((resolve) => {
+              release = resolve;
+            });
+            return new Promise((resolve, reject) => {
+              withLock(id, () => {
+                resolve(release);
+                return held;
+              }).catch(reject);
+            });
+          }
+
+          return {
+            fresh,
+            load,
+            save,
+            list,
+            hasLegacy,
+            importLegacy,
+            imageDatabase,
+            withLock,
+            hold,
+          };
+        }
+
+        return { create };
+      });
+
       /* Same-origin publishing, image checks and partial-save journal (publisher.js) */
       (function (root, factory) {
         if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -3396,7 +3621,7 @@
                 titles: titles.join('|'),
                 prop: 'info|revisions|imageinfo',
                 rvprop: 'ids',
-                iiprop: 'sha1',
+                iiprop: 'sha1|size',
                 formatversion: 2,
                 ...extra,
               })
@@ -3417,42 +3642,181 @@
               })
             );
           }
-          async function publish(state, pictures, progress = () => {}, record = () => {}) {
+          const category = '[[Category:Pages created with Agent Studio]]';
+          function markedPage(page, attemptId) {
+            return {
+              ...page,
+              text:
+                '<!-- Made by Agent Studio v0.2. Publication: ' +
+                attemptId +
+                ' -->\n' +
+                page.text.trimEnd() +
+                '\n\n' +
+                category +
+                '\n',
+            };
+          }
+
+          async function originalRevision(title) {
+            const result = await request(
+              api.get({
+                action: 'query',
+                titles: title,
+                prop: 'revisions',
+                rvdir: 'newer',
+                rvlimit: 1,
+                rvslots: 'main',
+                rvprop: 'ids|user|content',
+                formatversion: 2,
+              })
+            );
+            return result.query?.pages?.[0]?.revisions?.[0];
+          }
+
+          async function ownedRevision(page, journal) {
+            const known = journal.pages.find((entry) => key(entry.title) === key(page.title));
+            const expected = journal.plan?.find((entry) => key(entry.title) === key(page.title));
+            if (!known && !expected) return null;
+            const first = await originalRevision(page.title);
+            if (known && first?.revid === known.revid) return known;
+            const content = first?.slots?.main?.content;
+            if (
+              expected &&
+              first?.user === user &&
+              typeof content === 'string' &&
+              content.trim() === expected.text.trim()
+            ) {
+              return { title: page.title, revid: first.revid };
+            }
+            return null;
+          }
+
+          async function reconcile(journal) {
+            const pages = journal.plan || (journal.title ? [{ title: journal.title }] : []);
+            if (!pages.length) return [];
+            const existing = await query(
+              pages.map((page) => page.title),
+              { assertuser: user }
+            );
+            const created = [];
+            for (const page of existing.filter((page) => !missing(page))) {
+              const owned = await ownedRevision(page, journal);
+              if (owned) created.push(owned);
+            }
+            return created;
+          }
+
+          async function publish(
+            state,
+            pictures,
+            progress = () => {},
+            record = () => {},
+            resumeOnly = false
+          ) {
             if (!user) throw Error('Sign in to Fandom before creating your agent.');
-            const errors = M.allErrors(state);
-            if (errors.length) throw Error(errors[0].message);
-            const pages = plan(state),
-              source = pages[0].text,
-              journal = state.publication || { title: pages[0].title, source, pages: [] };
-            if (journal.title !== pages[0].title || journal.source !== source)
+            let journal = state.publication || { pages: [] };
+            if (journal.complete)
               throw Error(
-                'This draft already started publishing a different version. Open the saved page to continue editing it.'
+                'This draft has already been published. Open the agent page to make changes.'
               );
+            if (journal.draftId && journal.draftId !== state.draftId)
+              throw Error('This publication belongs to another draft.');
+            let created = await reconcile(journal);
+            if (!created.some((page) => key(page.title) === key(journal.title))) {
+              for (const previous of journal.previousAttempts || []) {
+                const recovered = await reconcile(previous);
+                if (!recovered.some((page) => key(page.title) === key(previous.title))) continue;
+                journal = { ...previous, previousAttempts: journal.previousAttempts };
+                created = recovered;
+                break;
+              }
+            }
+            const mainCreated = created.some((page) => key(page.title) === key(journal.title));
+            let pages;
+            if (mainCreated) {
+              // Resume the pages associated with the saved overview. Never edit the overview.
+              const attemptId = journal.plan ? null : crypto.randomUUID();
+              pages =
+                journal.plan ||
+                plan({ ...state, values: { ...state.values, name: journal.title } }).map((page) =>
+                  markedPage(page, attemptId)
+                );
+              if (!resumeOnly) {
+                journal.pages = created;
+                record(journal);
+                const partial = Error(
+                  'The overview is already saved. Use Continue Publication for the remaining pages and the wiki editor for changes to the overview.'
+                );
+                partial.title = journal.title;
+                throw partial;
+              }
+            } else {
+              if (resumeOnly)
+                throw Error(
+                  'No overview was confirmed from the previous attempt. Review your current draft and publish it again.'
+                );
+              const errors = M.allErrors(state);
+              if (errors.length) throw Error(errors[0].message);
+              const currentPlan = plan(state);
+              const payload = JSON.stringify([
+                currentPlan,
+                state.images,
+                state.values.imageCredits,
+              ]);
+              const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+              const version = Array.from(new Uint8Array(hash), (byte) =>
+                byte.toString(16).padStart(2, '0')
+              ).join('');
+              const attemptId =
+                journal.version === version && journal.attemptId
+                  ? journal.attemptId
+                  : crypto.randomUUID();
+              if (journal.overviewRequested && journal.attemptId !== attemptId) {
+                const { previousAttempts = [], ...attempt } = journal;
+                journal = { previousAttempts: [...previousAttempts, attempt], pages: [] };
+              }
+              pages = currentPlan.map((page) => markedPage(page, attemptId));
+              journal.version = version;
+              journal.attemptId = attemptId;
+              created = [];
+            }
             const lookup = await query(
-              pages.map((p) => p.title),
+              pages.map((page) => page.title),
               { assertuser: user }
             );
             const toCreate = [];
-            for (const [i, p] of pages.entries()) {
-              const found = lookup.find((q) => key(q.title) === key(p.title));
+            for (const page of pages) {
+              const found = lookup.find((candidate) => key(candidate.title) === key(page.title));
               if (!found || found.invalid !== undefined || found.ns !== 0)
-                throw Error('The wiki rejected the page name ' + p.title + '.');
-              p.title = found.title;
+                throw Error('The wiki rejected the page name ' + page.title + '.');
               if (missing(found)) {
-                toCreate.push(p);
+                toCreate.push({ ...page, title: found.title });
                 continue;
               }
-              const own = journal.pages.find((q) => key(q.title) === key(p.title));
-              if (!i && !own)
-                throw Error(
-                  'A page named ' + p.title + ' already exists. Choose another agent name.'
-                );
-              if (!i && own.revid !== found.revisions?.[0]?.revid)
-                throw Error('The saved agent page has changed. Open it to continue editing.');
-              progress((own ? 'Already created: ' : 'Keeping existing page: ') + p.title);
+              if (created.some((entry) => key(entry.title) === key(found.title))) continue;
+              const owned = await ownedRevision(found, journal);
+              if (owned && mainCreated) {
+                created.push(owned);
+                continue;
+              }
+              const conflict = Error(
+                found.title +
+                  ' already exists. Open it in the wiki editor or choose another agent name.'
+              );
+              conflict.title = found.title;
+              throw conflict;
             }
+            Object.assign(journal, {
+              draftId: state.draftId,
+              title: pages[0].title,
+              plan: pages,
+              pages: created,
+              status: 'publishing',
+              complete: false,
+            });
+            delete journal.source;
             const uploads = [];
-            for (const kind of M.activeImageKinds(state)) {
+            for (const kind of mainCreated ? [] : M.activeImageKinds(state)) {
               const image = state.images[kind],
                 filename = M.filename(state, kind);
               if (!filename) continue;
@@ -3471,6 +3835,14 @@
               : [];
             for (const file of uploads) {
               const existing = files.find((p) => key(p.title) === key('File:' + file.filename));
+              const info = existing?.imageinfo?.[0];
+              if (
+                file.kind === 'agentIcon' &&
+                info &&
+                (!info.width || info.width !== info.height)
+              ) {
+                throw Error('Choose a square file for the homepage roster icon.');
+              }
               if (file.local) {
                 file.sha1 = await digest(file.blob);
                 if (existing?.imageinfo?.[0]) {
@@ -3492,6 +3864,7 @@
               throw Error('Add image source and credits before uploading.');
             record(journal);
             for (const file of uploads.filter((f) => f.local && !f.reuse)) {
+              record(journal);
               progress('Uploading ' + file.filename + '…');
               const data = await request(
                 api.postWithToken(
@@ -3519,6 +3892,8 @@
               progress('Uploaded ' + file.filename);
             }
             for (const page of toCreate) {
+              if (key(page.title) === key(journal.title)) journal.overviewRequested = true;
+              record(journal);
               progress('Creating ' + page.title + '…');
               const data = await request(
                 api.postWithToken('csrf', {
@@ -3547,7 +3922,10 @@
               journal.pages.push({ title: data.edit.title, revid: data.edit.newrevid });
               record(journal);
             }
-            return { title: pages[0].title, pages: pages.map((p) => p.title), journal };
+            journal.status = 'published';
+            journal.complete = true;
+            record(journal);
+            return { title: pages[0].title, pages: pages.map((page) => page.title), journal };
           }
           return { plan, parse, publish };
         }
@@ -3560,10 +3938,16 @@
         const M = window.AgentDraft,
           $ = (id) => document.getElementById(id),
           root = $('agent-studio');
-        const STORAGE = 'zzz-agent-studio-wiki-v2:' + (mw.config.get('wgUserName') || 'anonymous');
-        let DB = 'zzz-agent-studio-wiki-images-v2:' + (mw.config.get('wgUserName') || 'anonymous');
-        let state = M.blank(),
-          db = null,
+        let imageJobs = 0;
+        async function changeImage(action) {
+          imageJobs++;
+          try {
+            await action();
+          } finally {
+            imageJobs--;
+          }
+        }
+        let db = null,
           returnFocus = null,
           previewMode = 'card',
           requestId = 0,
@@ -3573,25 +3957,223 @@
         const pictures = new Map(),
           urls = new Map(),
           imageMessages = new Map();
-        try {
-          const saved = JSON.parse(localStorage.getItem(STORAGE) || 'null');
-          if (
-            saved?.version === 2 &&
-            saved.values &&
-            saved.images &&
-            Array.isArray(saved.skills) &&
-            Array.isArray(saved.mindscapes) &&
-            saved.mindscapes.length === 6
-          ) {
-            state = saved;
-            state.step = Math.max(0, Math.min(5, Number(state.step) || 0));
-            state.furthest = Math.max(0, Math.min(5, Number(state.furthest) || 0));
-            state.cinema = Math.max(0, Math.min(5, Number(state.cinema) || 0));
+        const wikiUser = mw.config.get('wgUserName');
+        const draftId = new URL(location.href).searchParams.get('draft');
+        const draftMenu = $('draft-menu');
+        const draftNotice = $('draft-notice');
+        const studioUrl = mw.util.getUrl('Agent Studio');
+        let store;
+        let state;
+        let releaseDraft;
+        let draftActive = true;
+
+        function studioLink(label, href) {
+          const link = document.createElement('a');
+          link.textContent = label;
+          link.href = href;
+          return link;
+        }
+
+        function draftUrl(id) {
+          return mw.util.getUrl('Agent Studio', { draft: id });
+        }
+
+        function draftButton(label, action) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'wds-button wds-is-secondary';
+          button.textContent = label;
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              await action();
+            } catch (error) {
+              draftNotice.textContent = error.message;
+            } finally {
+              button.disabled = false;
+            }
+          });
+          return button;
+        }
+
+        function openNewDraft() {
+          location.assign(draftUrl(store.fresh().draftId));
+        }
+
+        function draftActions(...actions) {
+          const toolbar = document.createElement('div');
+          toolbar.className = 'draft-toolbar';
+          toolbar.append(...actions);
+          return toolbar;
+        }
+
+        function resultView(record) {
+          const heading = document.createElement('h2');
+          heading.textContent = 'Agent Published Successfully!';
+          draftMenu.append(
+            heading,
+            draftActions(
+              studioLink('View Agent', mw.util.getUrl(record.publication.title)),
+              studioLink(
+                'Edit Agent',
+                mw.util.getUrl(record.publication.title, { action: 'edit' })
+              ),
+              draftButton('Create Another Agent', openNewDraft),
+              studioLink('Return to Wiki', mw.util.getUrl('Zenless Zone Zero Fanon Wiki'))
+            )
+          );
+        }
+
+        function draftChooser() {
+          $('draft-editor').hidden = true;
+          draftMenu.replaceChildren(draftActions(draftButton('Create New Agent', openNewDraft)));
+          for (const record of store.list()) {
+            if (record.discarded) continue;
+            const row = document.createElement('div');
+            row.className = 'review-card';
+            const name = document.createElement('strong');
+            name.textContent = record.values.name || 'Untitled agent';
+            const complete = record.publication?.complete;
+            const actions = draftActions(
+              studioLink(complete ? 'View Publication' : 'Resume Draft', draftUrl(record.draftId))
+            );
+            if (!complete)
+              actions.append(
+                draftButton('Discard Draft', async () => {
+                  if (
+                    !window.confirm(
+                      'Discard this draft? Any wiki pages already created will remain available.'
+                    )
+                  )
+                    return;
+                  await store.withLock(record.draftId, () => {
+                    const latest = store.load(record.draftId);
+                    if (!latest || latest.publication?.complete)
+                      throw Error('This draft has already been published.');
+                    latest.discarded = true;
+                    store.save(latest);
+                  });
+                  draftChooser();
+                })
+              );
+            row.append(name, actions);
+            draftMenu.append(row);
           }
-        } catch {}
-        if (state.publication?.complete) state = M.blank();
-        state.draftId ||= crypto.randomUUID();
-        DB += ':' + state.draftId;
+          for (const owner of [wikiUser, 'anonymous']) {
+            if (store.hasLegacy(owner))
+              draftMenu.append(
+                draftButton(
+                  owner === wikiUser ? 'Resume Previous Draft' : 'Import Signed-out Draft',
+                  async () => {
+                    const record = await store.withLock('legacy:' + owner, () =>
+                      store.importLegacy(owner)
+                    );
+                    if (record) location.assign(draftUrl(record.draftId));
+                  }
+                )
+              );
+          }
+        }
+
+        if (!wikiUser) {
+          $('draft-editor').hidden = true;
+          draftNotice.textContent =
+            'Sign in to Fandom before starting a draft. Any draft from an earlier signed-out session can be imported after sign-in.';
+          draftMenu.append(
+            studioLink('Sign in', mw.util.getUrl('Special:UserLogin', { returnto: 'Agent Studio' }))
+          );
+          return;
+        }
+
+        try {
+          store = window.AgentDraftStore.create({
+            storage: localStorage,
+            locks: navigator.locks,
+            owner: wikiUser,
+            blank: M.blank,
+            uuid: () => crypto.randomUUID(),
+          });
+          state = store.load(draftId);
+          if (!state || state.discarded) {
+            draftChooser();
+            return;
+          }
+          if (state.publication?.complete) {
+            $('draft-editor').hidden = true;
+            resultView(state);
+            return;
+          }
+          releaseDraft = await store.hold(state.draftId);
+          // Reload after obtaining the lock so a newly opened tab reads the last saved edit.
+          state = store.load(draftId);
+          if (state.discarded || state.publication?.complete) {
+            releaseDraft();
+            $('draft-editor').hidden = true;
+            if (state.publication?.complete) resultView(state);
+            else draftChooser();
+            return;
+          }
+        } catch (error) {
+          $('draft-editor').hidden = true;
+          draftNotice.textContent = error.message;
+          draftMenu.replaceChildren(studioLink('All Drafts', studioUrl));
+          return;
+        }
+
+        window.addEventListener(
+          'pagehide',
+          () => {
+            draftActive = false;
+            db?.close();
+            releaseDraft();
+          },
+          { once: true }
+        );
+        window.addEventListener('pageshow', (event) => {
+          if (event.persisted) location.reload();
+        });
+        draftMenu.append(
+          draftActions(
+            studioLink('All Drafts', studioUrl),
+            draftButton('Create New Agent', openNewDraft)
+          )
+        );
+        if (state.publication?.status === 'publishing') state.publication.status = 'failed';
+        for (const field of ['step', 'furthest', 'cinema'])
+          state[field] = Math.max(0, Math.min(5, Number(state[field]) || 0));
+        const DB = store.imageDatabase(state.draftId);
+
+        function openImageDatabase(name) {
+          return new Promise((resolve, reject) => {
+            const request = indexedDB.open(name, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore('images');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        }
+
+        async function migrateDraftImages() {
+          if (!db || !state.legacyImageDatabase) return;
+          const previous = await openImageDatabase(state.legacyImageDatabase);
+          try {
+            const files = await new Promise((resolve, reject) => {
+              const transaction = previous.transaction('images');
+              const images = transaction.objectStore('images');
+              const reads = M.imageKinds.map((kind) => [kind, images.get(kind)]);
+              transaction.oncomplete = () =>
+                resolve(reads.map(([kind, request]) => [kind, request.result]));
+              transaction.onerror = () => reject(transaction.error);
+            });
+            await Promise.all(
+              files.filter(([, blob]) => blob).map(([kind, blob]) => imageStore(kind, blob))
+            );
+            delete state.legacyImageDatabase;
+            store.save(state);
+          } finally {
+            previous.close();
+          }
+        }
+
         for (const kind of M.imageKinds) state.images[kind] ||= { mode: 'none' };
         state.coreEnhancement = { ...window.AgentCombat.defaults(), ...state.coreEnhancement };
         window.AgentSchema.normalize(state);
@@ -3610,13 +4192,16 @@
           }
         }
         try {
-          db = await new Promise((resolve, reject) => {
-            const req = indexedDB.open(DB, 1);
-            req.onupgradeneeded = () => req.result.createObjectStore('images');
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          });
-        } catch {}
+          db = await openImageDatabase(DB);
+          await migrateDraftImages();
+        } catch {
+          draftNotice.textContent =
+            'Saved images could not be restored. The earlier image data is still available.';
+          if (state.legacyImageDatabase) {
+            $('draft-editor').hidden = true;
+            return;
+          }
+        }
         function imageStore(kind, blob) {
           return new Promise((resolve, reject) => {
             if (!db) return reject(Error('Image storage is unavailable.'));
@@ -3646,8 +4231,7 @@
               });
             }
           }
-        const wikiUser = mw.config.get('wgUserName'),
-          wikiApi = new mw.Api();
+        const wikiApi = new mw.Api();
         let approved = null,
           publishing = false;
         state.subpages = { Lore: true, DMs: true, Fashion: true, Media: true, ...state.subpages };
@@ -3699,78 +4283,80 @@
           }
           $('finish-draft').disabled =
             !wikiUser || !approved || approved !== stamp() || !!state.publication?.complete;
-          if (!wikiUser)
-            publishingStatus(
-              'Sign in to Fandom to create your agent. You can fill and preview this draft first.'
-            );
+          $('resume-publication').hidden =
+            !state.publication?.title || !!state.publication.complete;
         }
-        async function publishDraft() {
+        function renderPublicationFailure(error) {
+          const journal = state.publication;
+          publishingStatus(error.message, true);
+          const status = $('finish-status');
+          if (error.title)
+            status.append(' ', studioLink('Open existing page', mw.util.getUrl(error.title)));
+          if (!journal?.title) return;
+          const summary = element('ul');
+          const pages = journal.plan || [{ title: journal.title }];
+          for (const page of pages) {
+            const created = journal.pages?.some((saved) => saved.title === page.title);
+            const item = element('li', null, created ? 'Created · ' : 'Pending · ');
+            item.append(
+              created
+                ? studioLink(page.title, mw.util.getUrl(page.title))
+                : document.createTextNode(page.title)
+            );
+            summary.append(item);
+          }
+          status.append(summary);
+        }
+
+        async function publishDraft(resumeOnly = false) {
           if (publishing) return;
-          const errors = M.allErrors(state);
-          if (errors.length) {
-            showErrors(errors);
+          if (imageJobs) {
+            publishingStatus('Wait for the current image to finish saving, then try again.', true);
             return;
           }
-          if (!approved || approved !== stamp()) {
-            publishingStatus('Preview the current page before creating it.', true);
-            return;
+          if (!resumeOnly) {
+            const errors = M.allErrors(state);
+            if (errors.length) {
+              showErrors(errors);
+              return;
+            }
+            if (!approved || approved !== stamp()) {
+              publishingStatus('Preview the current page before creating it.', true);
+              return;
+            }
           }
           publishing = true;
           $('agent-form').inert = true;
           $('steps').inert = true;
+          draftMenu.inert = true;
           $('preview-card').disabled = true;
           try {
-            const result = await publisher.publish(
+            await publisher.publish(
               JSON.parse(JSON.stringify(state)),
-              pictures,
+              new Map(pictures),
               publishingStatus,
               (journal) => {
+                if (!draftActive) throw Error('Reopen this draft to continue publishing.');
                 state.publication = JSON.parse(JSON.stringify(journal));
-                save();
-              }
+                store.save(state);
+              },
+              resumeOnly
             );
-            state.publication = { ...result.journal, complete: true };
-            state.ready = true;
-            save();
-            publishingStatus('Created ' + result.title + ' and its selected pages on the wiki. ');
-            for (const [i, title] of result.pages.entries()) {
-              const link = element(
-                'a',
-                null,
-                i ? ' · ' + title.split('/').pop() : 'Open agent page'
-              );
-              link.href = mw.util.getUrl(title);
-              link.target = '_blank';
-              link.rel = 'noopener';
-              $('finish-status').append(link);
-            }
-            const another = element('a', null, ' · Create another agent');
-            another.href = mw.util.getUrl('Agent Studio');
-            $('finish-status').append(another);
+            $('draft-editor').hidden = true;
+            draftMenu.replaceChildren();
+            resultView(state);
           } catch (error) {
             approved = null;
-            publishingStatus(
-              error.message +
-                (state.publication?.pages?.length
-                  ? ' Pages already created are listed below. Retry after previewing, or continue in the wiki editor.'
-                  : ''),
-              true
-            );
-            if (state.publication?.pages?.length) {
-              const list = element('ul');
-              for (const page of state.publication.pages) {
-                const li = element('li'),
-                  a = element('a', null, page.title);
-                a.href = mw.util.getUrl(page.title);
-                li.append(a);
-                list.append(li);
-              }
-              $('finish-status').append(list);
+            if (state.publication && !state.publication.complete) {
+              state.publication.status = state.publication.pages?.length ? 'partial' : 'failed';
+              save();
             }
+            renderPublicationFailure(error);
           } finally {
             publishing = false;
             $('agent-form').inert = false;
             $('steps').inert = false;
+            draftMenu.inert = false;
             $('preview-card').disabled = false;
             publicationReview();
           }
@@ -4019,8 +4605,8 @@
         });
         function save() {
           try {
-            state.updatedAt = new Date().toISOString();
-            localStorage.setItem(STORAGE, JSON.stringify(state));
+            if (!draftActive) return;
+            store.save(state);
             $('save-status').textContent =
               'Saved on this device · ' +
               new Date(state.updatedAt).toLocaleTimeString('en-GB', {
@@ -4181,6 +4767,7 @@
             allowWiki = !pngOnly;
           const label = {
             portrait: 'Portrait',
+            agentIcon: 'Homepage roster icon',
             mindscape: 'Mindscape artwork',
             titleIcon: 'Title badge icon',
             attributeIcon: 'Custom attribute icon',
@@ -4238,19 +4825,22 @@
           const input = box.querySelector('input[type=file]');
           box.querySelector('[data-choose]').addEventListener('click', () => input.click());
           input.addEventListener('change', () => {
-            if (input.files[0]) attach(kind, input.files[0]);
+            const file = input.files[0];
+            if (file) changeImage(() => attach(kind, file));
             input.value = '';
           });
-          box.querySelector('[data-remove]').addEventListener('click', async () => {
-            await imageStore(kind, null).catch(() => {});
-            pictures.delete(kind);
-            if (urls.has(kind)) URL.revokeObjectURL(urls.get(kind));
-            urls.delete(kind);
-            state.images[kind] = { mode: 'none' };
-            imageMessages.delete(kind);
-            box.querySelector('.image-thumb').replaceChildren();
-            changed();
-          });
+          box.querySelector('[data-remove]').addEventListener('click', () =>
+            changeImage(async () => {
+              await imageStore(kind, null).catch(() => {});
+              pictures.delete(kind);
+              if (urls.has(kind)) URL.revokeObjectURL(urls.get(kind));
+              urls.delete(kind);
+              state.images[kind] = { mode: 'none' };
+              imageMessages.delete(kind);
+              box.querySelector('.image-thumb').replaceChildren();
+              changed();
+            })
+          );
           const drop = box.querySelector('.image-drop');
           drop.addEventListener('dragover', (e) => {
             e.preventDefault();
@@ -4260,7 +4850,8 @@
           drop.addEventListener('drop', (e) => {
             e.preventDefault();
             drop.classList.remove('is-dragging');
-            if (e.dataTransfer.files[0]) attach(kind, e.dataTransfer.files[0]);
+            const file = e.dataTransfer.files[0];
+            if (file) changeImage(() => attach(kind, file));
           });
           method(allowWiki && state.images[kind].mode === 'wiki' ? 'wiki' : 'local');
           renderImageInfo(kind);
@@ -4291,6 +4882,10 @@
                   ? e.message
                   : 'This file could not be opened as an image.'
               );
+            }
+            if (kind === 'agentIcon' && img.naturalWidth !== img.naturalHeight) {
+              URL.revokeObjectURL(url);
+              throw Error('Choose a square image for the homepage card.');
             }
             if (urls.has(kind)) URL.revokeObjectURL(urls.get(kind));
             urls.set(kind, url);
@@ -4366,6 +4961,7 @@
           box.querySelector('.image-status').dataset.error = String(message.error);
         }
         imagePicker('portrait');
+        imagePicker('agentIcon');
         imagePicker('mindscape');
         imagePicker('titleIcon');
         identityUI = window.AgentIdentityControls.mount({
@@ -4747,7 +5343,8 @@
               dialog.close();
           }
         });
-        $('finish-draft').addEventListener('click', publishDraft);
+        $('finish-draft').addEventListener('click', () => publishDraft());
+        $('resume-publication').addEventListener('click', () => publishDraft(true));
         coreUI = window.AgentCombatControls.mount({
           state,
           field,

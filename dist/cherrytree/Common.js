@@ -177,7 +177,12 @@ mw.loader.using('mediawiki.util', function () {
         72:{costs:{Coins:2000000000,"Hatchet of the Gods":10,"Rabbits Foot":25},rewards:{"Soul Gem":100}},
         73:{costs:{Coins:2000000000,"Burnt Shrimp":25000,"Burnt Snail":25000},rewards:{"Challenge Coin":50}},
         74:{costs:{Coins:2000000000,"Ring Fragments":5000,"Ring of Souls (E)":1},rewards:{"Casket of Treasure":1000}},
-        75:{costs:{Coins:2000000000,"Gold Coin":5000000,"Eternal Berserker Ring":10},rewards:{"Casket of Treasure":5000}}
+        75:{costs:{Coins:2000000000,"Gold Coin":5000000,"Eternal Berserker Ring":10},rewards:{"Casket of Treasure":5000}},
+        76:{costs:{Coins:500000000000,"Ring Fragments":50000,"Ancient Elven Book":200},rewards:{"Casket of Eventhoria":2}},
+        77:{costs:{Coins:1000000000000,"Blessed Eternal Sacrifice":3,"Elven Crystals":20000},rewards:{"Challenge Coin":50}},
+        78:{costs:{Coins:2000000000000,"Soul Reaper Gloves (E)":2,"Soul Reaper Boots (E)":2},rewards:{"Casket of Eventhoria":2}},
+        79:{costs:{Coins:3000000000000,"Book of Death":250,"Rod of Copina (E6)":1},rewards:{"Challenge Coin":150}},
+        80:{costs:{Coins:5000000000000,"Scythe of Aurial (E5)":1,"Bracelet of Aurial":1},rewards:{"Casket of Eventhoria":5}}
     };
 
     markers.forEach(m => m.appendChild(ui()));
@@ -186,8 +191,8 @@ mw.loader.using('mediawiki.util', function () {
         const d = document.createElement('div');
         d.innerHTML = `
             <h3>Base Camp Calculator</h3>
-            Current: <input type="number" class="cur" min="1" max="75" value="1">
-            Target: <input type="number" class="tar" min="1" max="75" value="10">
+            Current: <input type="number" class="cur" min="1" max="80" value="1">
+            Target: <input type="number" class="tar" min="1" max="80" value="10">
             <button class="go">Calculate</button>
             <div class="out"></div>
         `;

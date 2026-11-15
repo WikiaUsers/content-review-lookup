@@ -397,8 +397,8 @@ function fetchRarityCards(rarity, callback) {
 					searchResultsBox.innerHTML = '<div class="sword-search-noresult">No swords found.</div>';
 				} else {
 					searchResultsBox.innerHTML = matches.slice(0, 20).map(function (item) {
-						return '<div class="sword-search-result" data-rarity="' + item.rarity + '">' +
-							item.name + ' <span class="sword-search-result-rarity">(' + item.rarity + ')</span></div>';
+						return '<div class="sword-search-result" data-rarity="' + mw.html.escape(item.rarity) + '">' +
+							mw.html.escape(item.name) + ' <span class="sword-search-result-rarity">(' + mw.html.escape(item.rarity) + ')</span></div>';
 					}).join('');
 				}
 				searchResultsBox.style.display = 'block';

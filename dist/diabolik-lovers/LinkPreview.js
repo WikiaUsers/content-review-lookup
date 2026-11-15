@@ -128,18 +128,18 @@
 
                     ${thumbnail ? `
                     <div class="mwe-popups-thumbnail">
-                        <img src="${thumbnail}">
+                        <img src="${mw.html.escape(thumbnail)}">
                     </div>
                     ` : ""}
 
                     <div class="mwe-popups-content">
 
                         <div class="mwe-popups-title">
-                            <strong>${templateData.customTitle || ""}</strong>
+                            <strong>${mw.html.escape(templateData.customTitle || "")}</strong>
                         </div>
 
                         <div class="mwe-popups-extract">
-                            <small>${templateData.customText || ""}</small>
+                            <small>${mw.html.escape(templateData.customText || "")}</small>
                         </div>
 
                     </div>
@@ -231,18 +231,18 @@ function createPagePreviewWidget() {
 
                 ${thumbnail ? `
                 <div class="mwe-popups-thumbnail">
-                    <img src="${thumbnail}">
+                    <img src="${mw.html.escape(thumbnail)}">
                 </div>
                 ` : ""}
 
                 <div class="mwe-popups-content">
 
                     <div class="mwe-popups-title">
-                        <strong>${title}</strong>
+                        <strong>${mw.html.escape(title)}</strong>
                     </div>
 
                     <div class="mwe-popups-extract">
-                        <small>${text}</small>
+                        <small>${mw.html.escape(text)}</small>
                     </div>
 
                 </div>

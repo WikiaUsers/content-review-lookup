@@ -47,7 +47,7 @@ $(function () {
 $(function () {
     if (mw.config.get('wgCanonicalNamespace') === 'Unit-ship') {
         $('.page-header__title-wrapper').append(
-            '<div class="page-header__page-subtitle">Land Units and Sea Ships page</div>'
+            '<div class="page-header__page-subtitle">Units and Ships page</div>'
         );
     }
 });
@@ -56,7 +56,7 @@ $(function () {
 $(function () {
     if (mw.config.get('wgCanonicalNamespace') === 'Research') {
         $('.page-header__title-wrapper').append(
-            '<div class="page-header__page-subtitle">Research page</div>'
+            '<div class="page-header__page-subtitle">Researches page</div>'
         );
     }
 });

@@ -1,5 +1,5 @@
 /**
- * MediaWiki:出场.js — appearance panel, version 2.0.2.
+ * MediaWiki:出场.js — appearance panel, version 2.2.0.
  *
  * Input: .ql-ap-source elements rendered by Module:出场. Each source contains
  * one season and its episode records in data-* attributes.
@@ -25,11 +25,12 @@
         B: '客串',
         G: '政治段客串',
         X: '外维度出场',
+        T: '预告',
         N: '未出场',
         U: '形式待标注'
     };
-    var shorts = { Y: '主', S: '半', B: '客', G: '政', X: '外', N: '无', U: '—' };
-    var codes = ['Y', 'S', 'B', 'G', 'X', 'N'];
+    var shorts = { Y: '主', S: '半', B: '客', G: '政', X: '外', T: '预', N: '无', U: '—' };
+    var codes = ['Y', 'S', 'B', 'G', 'X', 'T', 'N'];
     var instances = new WeakMap();
     var serial = 0;
 
@@ -61,7 +62,16 @@
     }
 
     // Read and validate the records that Lua has already rendered on this page.
-    // kinds[0] carries the primary category chosen by Lua (Y > S > B > G > X).
+    // Y and S take visual precedence. Other forms share equally sized bands
+    // in B/G/X/T order, and every recorded form remains available to filters.
+    function displayKinds(kinds) {
+        if (kinds.indexOf('Y') !== -1) return ['Y'];
+        if (kinds.indexOf('S') !== -1) return ['S'];
+        var visible = ['B', 'G', 'X', 'T'].filter(function (code) {
+            return kinds.indexOf(code) !== -1;
+        });
+        return visible.length ? visible : [kinds[0]];
+    }
     function readSeason(node) {
         var seen = new Set();
         var records = Array.from(node.querySelectorAll('.ql-ap-tile'))
@@ -292,13 +302,15 @@
         }
         function makeTile(record, contextCode) {
             var item = el('div', 'ql-ap-item');
-            // A G/X filter may include a record whose primary category is Y/S/B.
-            // The tile keeps that primary category; the detail lists all kinds.
-            var code = record.status;
+            var visible = displayKinds(record.kinds);
+            var code = visible[0];
             item.dataset.status = code;
+            item.dataset.displayKinds = visible.join(',');
+            if (visible.length > 1) item.classList.add('ql-ap-multi');
             var tile = button('ql-ap-tile');
             tile.dataset.episode = record.id;
             tile.dataset.status = code;
+            tile.dataset.displayKinds = visible.join(',');
             var tileId = componentId + '-detail-' + tiles.length;
             tile.setAttribute('aria-controls', tileId);
             tile.setAttribute('aria-expanded', 'false');
@@ -318,7 +330,10 @@
             if (!/^\d+$/.test(record.label)) {
                 number.classList.add('ql-ap-special-number');
             }
-            tile.append(number, el('span', 'ql-ap-short', shorts[record.status]));
+            var abbreviation = visible.map(function (kind) {
+                return shorts[kind];
+            }).join('·');
+            tile.append(number, el('span', 'ql-ap-short', abbreviation));
             tile.addEventListener('click', function () {
                 choose(record, tile);
             });
@@ -470,14 +485,11 @@
             tiles = [];
             var counts = {
                 all: current().records.length,
-                related: 0,
-                Y: 0,
-                S: 0,
-                B: 0,
-                G: 0,
-                X: 0,
-                N: 0
+                related: 0
             };
+            codes.forEach(function (code) {
+                counts[code] = 0;
+            });
             current().records.forEach(function (r) {
                 r.kinds.forEach(function (c) {
                     if (counts[c] !== undefined) {
@@ -516,9 +528,13 @@
                 });
                 content.appendChild(records.length ? grid : el('div', 'ql-ap-empty', '暂无记录'));
             } else {
-                ['Y', 'S', 'B', 'G', 'X'].forEach(function (c) {
-                    content.appendChild(makeGroup(c));
-                });
+                codes
+                    .filter(function (code) {
+                        return code !== 'N';
+                    })
+                    .forEach(function (code) {
+                        content.appendChild(makeGroup(code));
+                    });
                 if (
                     current().records.some(function (r) {
                         return r.kinds.indexOf('U') !== -1;
@@ -649,7 +665,7 @@
         });
     }
     window.QLAppearances = {
-        version: '2.0.2',
+        version: '2.2.0',
         init: init,
         get: function (node) {
             return instances.get(node);

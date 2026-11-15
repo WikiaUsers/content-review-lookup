@@ -4,7 +4,7 @@
 	window.reportArticleConfig = {
 		group: ['sysop', 'content-moderator'],		// string or array; also supports `groups: [...]`
 		namespaces: [0, 6],							// namespace IDs where the button is shown (default: [0])
-														// accepts negative IDs, 'all' and '*'
+														 accepts negative IDs, 'all' and '*'
 		title: 'Reported article: $1',				// optional; $1 = page name (plain text in title)
 		body:	'An article has been reported: $1'	// optional; $1 becomes a link in body
 	};
@@ -20,12 +20,11 @@
 */	
 mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(function () {
 	var currentUser = mw.config.get('wgUserName');
-	if (!currentUser) return; // only logged-in users
+	if (!currentUser) return;
 
 	var cfg = Object.assign({
 		group: 'sysop',
 		namespaces: [0]
-		// title and body are optional: when unset, translated defaults are used
 	}, window.reportArticleConfig || {});
 
 	var I18N_NAME = 'ReportArticle';
@@ -34,7 +33,6 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 
 	var i18n;
 
-	// Normalize group(s): accept cfg.group (string/array) or cfg.groups (array)
 	var targetGroups = Array.isArray(cfg.group)
 		? cfg.group
 		: (Array.isArray(cfg.groups) ? cfg.groups : [cfg.group || 'sysop']);
@@ -55,12 +53,10 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		});
 	}
 
-	// Only allow reporting on existing pages in the configured namespaces
 	function isReportablePage() {
 		var ns = mw.config.get('wgNamespaceNumber');
 		if (!isNamespaceAllowed(ns)) return false;
 		if (ns < 0) {
-			// Virtual namespaces's IDs = 0; require an actual special page
 			return ns !== -1 || !!mw.config.get('wgCanonicalSpecialPageName');
 		}
 		return !!mw.config.get('wgArticleId');
@@ -132,10 +128,36 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		return JSON.stringify(model);
 	}
 
-	function isExempt(username, groups) {
-		var norm = String(username).replace(/_/g, ' ').trim().toLowerCase();
-		if (norm === 'abuse filter') return true; // User:Abuse_filter normalized
-		if (norm === String(currentUser).replace(/_/g, ' ').trim().toLowerCase()) return true; // the reporter
+	function normalizeName(name) {
+		return String(name).replace(/_/g, ' ').trim().toLowerCase();
+	}
+
+	var abuseFilterName = null;
+
+	function getAbuseFilterName() {
+		if (!abuseFilterName) {
+			abuseFilterName = api.get({
+				action: 'query',
+				meta: 'allmessages',
+				ammessages: 'abusefilter-blocker',
+				amlang: mw.config.get('wgContentLanguage'),
+				formatversion: 2
+			}).then(function (data) {
+				var message = data.query && data.query.allmessages && data.query.allmessages[0];
+				return message && typeof message.content === 'string' ? normalizeName(message.content) : '';
+			}, function (error) {
+				console.warn('ReportArticle: could not read the name of the Abuse Filter account', error);
+				return '';
+			});
+		}
+		return abuseFilterName;
+	}
+
+	function isExempt(username, groups, filterName) {
+		var norm = normalizeName(username);
+		if (norm === 'abuse filter') return true;
+		if (filterName && norm === filterName) return true;
+		if (norm === normalizeName(currentUser)) return true;
 		if (Array.isArray(groups) && groups.indexOf('bot') !== -1) return true;
 		return false;
 	}
@@ -178,7 +200,6 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		return chain.then(function () { return ok; });
 	}
 
-	// Throttle helpers: check, mark and release the per-page, per-day flag
 	function reportKey(pageName) {
 		return 'reportArticle:' + pageName + ':' + new Date().toISOString().slice(0, 10);
 	}
@@ -187,7 +208,7 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		try {
 			return !!localStorage.getItem(reportKey(pageName));
 		} catch (e) {
-			return false; // storage blocked → don't hard-fail
+			return false;
 		}
 	}
 
@@ -203,7 +224,6 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		} catch (e) { /* storage blocked, ignore */ }
 	}
 
-	// Fetch all members of a group
 	function getAllGroupMembers(group) {
 		var users = [];
 		function loop(aufrom) {
@@ -254,12 +274,11 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 		var pageDisplay = pageName.replace(/_/g, ' ');
 		var pageHref = wikiHref(pageName);
 
-		// Confirm + collect reason (required)
 		var reason = window.prompt(
 			t('prompt-question', pageDisplay, targetGroups.join(', ')) + '\n\n' + t('prompt-reason'),
 			''
 		);
-		if (reason === null) return; // canceled
+		if (reason === null) return;
 		reason = reason.trim();
 		if (!reason) {
 			mw.notify(t('reason-required'), { type: 'warn' });
@@ -270,7 +289,12 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 
 		var report = buildReport(pageDisplay, pageHref, reason);
 
-		Promise.all(targetGroups.map(getAllGroupMembers)).then(function (results) {
+		Promise.all([
+			Promise.all(targetGroups.map(getAllGroupMembers)),
+			getAbuseFilterName()
+		]).then(function (loaded) {
+			var results = loaded[0];
+			var filterName = loaded[1];
 			var byName = Object.create(null);
 			results.forEach(function (list) {
 				list.forEach(function (u) { byName[u.name] = u; });
@@ -278,7 +302,7 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 
 			var targets = Object.keys(byName)
 				.map(function (k) { return byName[k]; })
-				.filter(function (u) { return u.userid && !isExempt(u.name, u.groups); });
+				.filter(function (u) { return u.userid && !isExempt(u.name, u.groups, filterName); });
 
 			if (!targets.length) {
 				clearReportedToday(pageName);
@@ -288,7 +312,7 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 
 			return postInBatches(targets, report.title, report.bodyHtml).then(function (ok) {
 				if (!ok) {
-					clearReportedToday(pageName); // allow a retry if nothing was delivered
+					clearReportedToday(pageName);
 					mw.notify(t('failed-none'), { type: 'error' });
 					return;
 				}
@@ -304,7 +328,6 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 	function addButton() {
 		if (document.getElementById('ca-report-article')) return;
 
-		// Try common portlets in order; first one that exists wins
 		var portlets = ['p-cactions', 'p-views', 'p-tb'];
 		var link = null;
 		for (var i = 0; i < portlets.length && !link; i++) {
@@ -316,7 +339,7 @@ mw.loader.using(['mediawiki.api', 'mediawiki.user', 'mediawiki.util']).then(func
 				t('button-tooltip')		// tooltip
 			);
 		}
-		if (!link) return; // no suitable portlet found
+		if (!link) return;
 
 		link.classList.add('js-report-article');
 

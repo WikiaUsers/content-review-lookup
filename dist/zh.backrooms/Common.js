@@ -147,29 +147,6 @@
         });
 
     });
-
-    // CSS预览
-    if (
-        wgPageName &&
-        config.get('wgPageContentModel') === 'css' &&
-        !$(`style[data-injected-from="${CSS.escape(wgPageName)}"]`).length
-    ) {
-        fetch(
-            mw.util.getUrl(wgPageName, {
-                action: 'raw',
-                ctype: 'text/css'
-            }),
-            { credentials: 'same-origin' }
-        )
-            .then(res => res.text())
-            .then(css => {
-                $('<style>', {
-                    'data-injected-from': wgPageName,
-                    text: css
-                })
-                    .appendTo($head);
-            })
-            .catch(() => { });
-    }
 })();
+
 /* </nowiki> */

@@ -209,7 +209,7 @@
 
         if (result.status === "exists") {
             log(
-                i18n.msg("modalExists", link).escape() +
+                i18n.msg("modalExists", link).plain() +
                 (result.registration
                     ? "&nbsp;(" + mw.html.escape(result.registration) + ")"
                     : "")
@@ -224,7 +224,7 @@
             title: i18n.msg("modalVerify").plain()
         }, "?");
 
-        log(i18n.msg("modalUnclaimed", link).escape() + "&nbsp;[" + verify + "]");
+        log(i18n.msg("modalUnclaimed", link).plain() + "&nbsp;[" + verify + "]");
     }
 
     function search() {

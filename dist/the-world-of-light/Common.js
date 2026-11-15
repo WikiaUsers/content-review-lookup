@@ -956,3 +956,111 @@
         if (enabled()) play();
     }
 })();
+
+
+/* =====================================================
+   WORLD OF LIGHT — ICONS ONLY (NO DOM REORDERING)
+   Original Home Grid Organizer replaced to prevent
+   layout conflicts.
+   ===================================================== */
+
+(function () {
+    'use strict';
+
+    if (!window.mw || !mw.config ||
+        !mw.config.get('wgIsMainPage') ||
+        mw.config.get('wgAction') !== 'view') return;
+
+    var paths = {
+        'characters':
+            '<circle cx="8" cy="8" r="3"/>' +
+            '<circle cx="17" cy="9" r="2.5"/>' +
+            '<path d="M2 21v-2a6 6 0 0 1 12 0v2M15 15a5 5 0 0 1 7 5v1"/>',
+
+        'cosmology':
+            '<ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-33 12 12)"/>' +
+            '<ellipse cx="12" cy="12" rx="8" ry="3" transform="rotate(40 12 12)"/>' +
+            '<circle cx="12" cy="12" r="2"/>',
+
+        'locations':
+            '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/>' +
+            '<circle cx="12" cy="10" r="3"/>',
+
+        'organizations':
+            '<path d="M5 22V2M5 3h15l-3 5 3 5H5"/>' +
+            '<path d="m11 6 2 4 2-4"/>',
+
+        'sorcery':
+            '<path d="M12 2c4 6 1 8 5 11 2 2 2 4 1 6-2 4-9 5-12 1-3-5 1-10 6-18Z"/>' +
+            '<path d="M12 12c2 4-3 5-1 9"/>',
+
+        'ability arts':
+            '<path d="M3 3 21 21M21 3 3 21M4 9l5-5M15 20l5-5M15 4l5 5M4 15l5 5"/>',
+
+        'magik':
+            '<path d="M12 21c-3-3-7-3-10-3V5c4 0 7 1 10 4 3-3 6-4 10-4v13c-3 0-7 0-10 3ZM12 9v12"/>' +
+            '<path d="m17 1 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/>',
+
+        'storylines':
+            '<path d="M4 4h5v17H4zM11 2h5v19h-5zM18 5h4v16h-4z"/>' +
+            '<path d="M5 8h3M12 7h3M19 10h2"/>',
+
+        'mission archives':
+            '<path d="M2 7V5h8l2 3h10v12H2V7Z"/>' +
+            '<path d="M2 11h20"/>',
+
+        'volumes':
+            '<path d="M12 21c-3-3-7-3-10-3V4c4 0 7 1 10 4 3-3 6-4 10-4v14c-3 0-7 0-10 3ZM12 8v13"/>',
+
+        'chapters':
+            '<path d="m12 2 10 5-10 5L2 7 12 2ZM2 12l10 5 10-5M2 17l10 5 10-5"/>'
+    };
+
+    function insertIcons() {
+        var home = document.querySelector('.wol-home-shell');
+        if (!home) return;
+
+        home.querySelectorAll('.wol-article-row').forEach(function (row) {
+            if (row.querySelector('.wol-card-icon')) return;
+
+            var title = row.querySelector('.wol-article-title');
+            if (!title) return;
+
+            var name = title.textContent
+                .toLowerCase()
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            if (name === 'chapter') name = 'chapters';
+            if (!paths[name]) return;
+
+            var icon = document.createElement('span');
+
+            icon.className = 'wol-card-icon';
+            icon.setAttribute('aria-hidden', 'true');
+
+            icon.innerHTML =
+                '<svg viewBox="0 0 24 24" ' +
+                'xmlns="http://www.w3.org/2000/svg" ' +
+                'fill="none" stroke="currentColor" ' +
+                'stroke-width="1.6" stroke-linecap="round" ' +
+                'stroke-linejoin="round">' +
+                paths[name] +
+                '</svg>';
+
+            row.insertBefore(icon, row.firstChild);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener(
+            'DOMContentLoaded',
+            insertIcons,
+            { once: true }
+        );
+    } else {
+        insertIcons();
+    }
+
+    mw.hook('wikipage.content').add(insertIcons);
+})();

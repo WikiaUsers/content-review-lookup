@@ -197,10 +197,10 @@ var dungeonModifiers = [
 /* -------- 2.2 -------- */
 /* Input fields and checkboxes */
 
-createHeaderLabel({ labelText: 'Dungeon Info', labelID: "header1" });
+createHeaderLabel({ labelText: 'General Info', labelID: "header1" });
 // Dungeons
 createSelectField({
-  labelText: "Select a Dungeon",
+  labelText: "<span class='new'>*</span>Select a Dungeon",
   selectFieldID: "dungeonExp",
   options: dungeonList,
   nameKey: "name",
@@ -214,7 +214,7 @@ document.getElementById('dungeonExp').onchange = function () {
   var selectedText = this.options[this.selectedIndex].text;
   var calamityRowSpacing = document.getElementById('calamityBoost-exp-calculator-spacing');
 
-  var supportedChaosDungeons = ["Raided Village: Chaos", "Sunken Fortress: Chaos", "Cursed Marshes: Chaos", "Ragnarök's Descent: Chaos", "Thundering Peaks: Chaos", "Fallen Paradise: Chaos", "Eternal Domain: Chaos", "Stardust Citadel: Chaos", "Ethereal Farlands: Chaos", "Hellbound Sanctum: Chaos", "Forsaken Limbo: Chaos", "Neon District: Chaos", "The First Sanctuary: Chaos"]; // Dungeons that support the calamity exp gain
+  var supportedChaosDungeons = ["Raided Village: Chaos", "Sunken Fortress: Chaos", "Cursed Marshes: Chaos", "Ragnarök's Descent: Chaos", "Thundering Peaks: Chaos", "Fallen Paradise: Chaos", "Eternal Domain: Chaos", "Stardust Citadel: Chaos", "Ethereal Farlands: Chaos", "Hellbound Sanctum: Chaos", "Forsaken Limbo: Chaos", "Neon District: Chaos", "The First Sanctuary: Chaos", "Subliminal Dreamscape: Chaos"]; // Dungeons that support the calamity exp gain
 
   var increasedExpGain = ["The First Sanctuary: Chaos"];
 
@@ -235,10 +235,10 @@ document.getElementById('dungeonExp').onchange = function () {
 };
 
 // Current Level
-createInputField({ labelText: "Current Level", inputFieldID: "currentLevel" });
+createInputField({ labelText: "<span class='new'>*</span>Current Level", inputFieldID: "currentLevel" });
 
 // Goal Level
-createInputField({ labelText: "Goal Level", inputFieldID: "goalLevel" });
+createInputField({ labelText: "<span class='new'>*</span>Goal Level", inputFieldID: "goalLevel" });
 
 // Run Time
 createInputField({
@@ -390,45 +390,45 @@ calcBtn.onclick = function () {
   
   var modifierExceptionText = document.getElementById('dungeonExp');
   var selectedText = modifierExceptionText.options[modifierExceptionText.selectedIndex].text;
-  var modifierExceptions = ["Raided Village: Normal", "Raided Village: Expert", "Raided Village: Chaos", "Subliminal Dreamscape: Normal", "Subliminal Dreamscape: Expert", "Subliminal Dreamscape: Chaos"]; // Dungeons + difficulties that do not support dungeon modifiers
+  var modifierExceptions = ["Raided Village: Normal", "Raided Village: Expert", "Raided Village: Chaos"]; // Dungeons + difficulties that do not support dungeon modifiers
 
 
   // Error messages
   if (isNaN(currentLevel) || isNaN(goalLevel)) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Both current level and goal level must contain numbers.`;
+    resultDiv.innerHTML = `Please fill all the required fields!`;
     return;
   } else if (currentLevel < 1 || goalLevel < 1) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Levels cannot be lower than 1.`;
+    resultDiv.innerHTML = `Levels cannot be lower than <b>1</b>!`;
     return;
   } else if (currentLevel > 500 || goalLevel > 500) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Exceeded level cap! Levels cannot be higher than 500.`;
+    resultDiv.innerHTML = `Exceeded level cap! Levels cannot be higher than <b>500</b>!`;
     return;
   } else if (currentLevel >= goalLevel) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Your goal level (${goalLevel}) cannot be equal or lower than your current level (${currentLevel}).`;
+    resultDiv.innerHTML = `Your goal level - <b>${goalLevel}</b> cannot be equal or lower than your current level - <b>${currentLevel}</b>!`;
     return;
   } else if (avgTime < 25) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Average run time cannot be shorter than 25 seconds.`;
+    resultDiv.innerHTML = `Average run time cannot be shorter than <b>25 seconds</b>!`;
     return;
   } else if (avgTime > 3600) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> Average run time cannot be longer than 1 hour.`;
+    resultDiv.innerHTML = `Average run time cannot be longer than <b>1 hour</b>!`;
     return;
   } else if (ringSubstatBoost > 18) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> The Bonus EXP cannot be higher than 18%.`;
+    resultDiv.innerHTML = `The Bonus EXP cannot be higher than <b>18%</b>!`;
     return;
   } else if (ringSubstatBoost < 0) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> The Bonus EXP cannot be lower than 0%.`;
+    resultDiv.innerHTML = `The Bonus EXP cannot be lower than <b>0%</b>!`;
     return;
   } else if ((modifierExceptions.includes(selectedText)) && dungeonModifierExpBoost != 1) {
     resultDiv.className = "exp-calculator-result-error";
-    resultDiv.innerHTML = `<b>Error!</b> This dungeon does not have dungeon modifiers.`;
+    resultDiv.innerHTML = `This dungeon does not have dungeon modifiers!`;
     return;
   }
 

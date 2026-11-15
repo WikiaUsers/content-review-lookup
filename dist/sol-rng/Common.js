@@ -29,17 +29,17 @@ window.UserTagsJS = {
 };
 
 UserTagsJS.modules.custom = {
-    'NoobieAtCode': ['fandomcontributor'],
     'MattPlays607': ['fandomcontributor'],
+    'NoobieAtCode': ['fandomcontributor'],
     'Zzombie Noel': ['fandomcontributor'],
     'CraftyCookie': ['fandomcontributor'],
     'Mr Robloxiancat': ['fandomcontributor'],
-    'OccraD': ['fandomcontributor'],
     'KDA Killed': ['fandomcontributor'],
-    'Arcsanta': ['fandomcontributor'],
     'IcySpriggan': ['fandomcontributor'],
     'Rainworth': ['fandomcontributor'],
     'F PsinFand0m': ['fandomcontributor'],
+    'OnlyAnAva': ['fandomcontributor'],
+    'MINORXTORIY': ['fandomcontributor'],
     //'UserName1': ['fandomcontributor'],
 }
 

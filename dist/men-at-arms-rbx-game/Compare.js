@@ -1,15 +1,17 @@
 /*
   Compare panel for item tables.
 
-  - Add the class av-comparable to a wikitable. Arg 1 is the item name,
-    the other columns are stats
-  - Tick items, then press Compare to see them side by side in a bottom panel.
-    The better number in each row is highlighted
+  - Add the class av-comparable to a wikitable.
+  - Plain tables: one item per row, name in the first column.
+  - Grouped tables (made by Module:Gear): several items per row. The table carries
+    data-av-span, the number of cells in one item (name + stats).
+  - Click an item to pick it, then press Compare to see two items side by side.
+    Better numbers are highlighted.
   - Optional on a header cell: data-better="low" (lower wins) or
-    data-better="none" (no highlight). The default is higher wins
+    data-better="none" (no highlight). The default is higher wins.
 
-  No network requests. Does not touch location.hash
-  Without JS, the tables are unchanged
+  No network requests. Does not touch location.hash.
+  Without JS, the tables are unchanged.
  */
 ( function () {
     'use strict';
@@ -17,6 +19,9 @@
     // Items that can be compared at once (raise MAX_ITEMS later for multi-item comparison)
     const MAX_ITEMS = 2;
     const MIN_ITEMS = 2;
+
+    const itemByCell = new WeakMap();
+    const itemByBox  = new WeakMap();
 
     let picked     = [];
     let bar        = null;
@@ -36,32 +41,60 @@
         return match ? parseFloat( match[ 0 ] ) : null;
     }
 
-    function getHeaders( table ) {
-        const headRow = table.tHead && table.tHead.rows.length ? table.tHead.rows[ 0 ] : table.rows[ 0 ];
-        return Array.from( headRow.cells );
+    // The heading row: no data cells, and not the row of group headings
+    function findHeadRow( table ) {
+        return Array.from( table.rows ).find( row => {
+            return !row.querySelector( 'td' ) && !row.querySelector( 'th.av-group' );
+        } ) || null;
     }
 
-    // Read one table row into a name plus a list of stats
-    function describe( row ) {
-        const table   = row.closest( 'table' );
-        const headers = getHeaders( table );
-        const cells   = Array.from( row.cells );
-        const stats   = [];
-
-        cells.forEach( ( cell, index ) => {
-            if ( index === 0 || !headers[ index ] ) {
-                return;
+    // One entry per column, so a heading that spans two columns appears twice
+    function expandHeaders( headRow ) {
+        const columns = [];
+        Array.from( headRow.cells ).forEach( cell => {
+            for ( let index = 0; index < cell.colSpan; index++ ) {
+                columns.push( cell );
             }
-            const text = cellText( cell );
-            stats.push( {
-                label:  cellText( headers[ index ] ),
-                text:   text,
-                number: getNumber( text ),
-                better: headers[ index ].dataset.better || 'high'
-            } );
+        } );
+        return columns;
+    }
+
+    // Cut a row into blocks of cells, one block per item (span 0 means the whole row)
+    function splitRow( row, span ) {
+        const blocks = [];
+        let column   = 0;
+
+        Array.from( row.cells ).forEach( cell => {
+            const index = span > 0 ? Math.floor( column / span ) : 0;
+            if ( !blocks[ index ] ) {
+                blocks[ index ] = { index: index, start: index * span, cells: [] };
+            }
+            blocks[ index ].cells.push( cell );
+            column += cell.colSpan;
+        } );
+        return blocks.filter( Boolean );
+    }
+
+    // Read one item into a name, a group label and a list of stats
+    function describe( item ) {
+        const stats = [];
+        let column  = item.start;
+
+        item.cells.forEach( ( cell, index ) => {
+            const head = item.headers[ column ];
+            if ( index > 0 && head ) {
+                const text = cellText( cell );
+                stats.push( {
+                    label:  cellText( head ),
+                    text:   text,
+                    number: getNumber( text ),
+                    better: head.dataset.better || 'high'
+                } );
+            }
+            column += cell.colSpan;
         } );
 
-        return { name: cellText( cells[ 0 ] ), stats: stats };
+        return { name: item.name, group: item.group, stats: stats };
     }
 
     // The winning number for one stat row, or null when there is nothing to highlight
@@ -100,6 +133,11 @@
         items.forEach( item => {
             const th = document.createElement( 'th' );
             th.textContent = item.name;
+            if ( item.group ) {
+                const small = document.createElement( 'small' );
+                small.textContent = item.group;
+                th.append( document.createElement( 'br' ), small );
+            }
             headRow.appendChild( th );
         } );
 
@@ -164,7 +202,7 @@
         if ( !bar ) {
             buildBar();
         }
-        const names   = picked.map( row => cellText( row.cells[ 0 ] ) ).join( ' vs ' );
+        const names   = picked.map( item => item.name ).join( ' vs ' );
         const missing = MIN_ITEMS - picked.length;
 
         statusEl.textContent = missing > 0 && picked.length > 0
@@ -174,7 +212,12 @@
         bar.classList.toggle( 'av-open', picked.length > 0 );
     }
 
-        function openPanel() {
+    // Tint (or untint) every cell of an item
+    function setPicked( item, on ) {
+        item.cells.forEach( cell => cell.classList.toggle( 'av-picked', on ) );
+    }
+
+    function openPanel() {
         if ( picked.length < MIN_ITEMS ) {
             return;
         }
@@ -184,7 +227,7 @@
         const items = picked.map( describe );
 
         // Remember where to return focus, then build the table and clear the picks
-        lastFocus = picked[ picked.length - 1 ].querySelector( '.av-pick' );
+        lastFocus = picked[ picked.length - 1 ].box;
         panelBody.replaceChildren( buildTable( items ) );
         clearAll();
 
@@ -203,61 +246,96 @@
     }
 
     function clearAll() {
-        picked.forEach( row => {
-            row.classList.remove( 'av-picked' );
-            row.querySelector( '.av-pick' ).checked = false;
+        picked.forEach( item => {
+            setPicked( item, false );
+            item.box.checked = false;
         } );
         picked = [];
         updateBar();
     }
 
-    // Add a checkbox to each data row, inside its first cell (no extra column)
-        // Add a hidden checkbox to each data row; the whole row acts as the click target
+    // Turn every item of a table into something pickable
     function initTable( table ) {
         if ( table.dataset.avReady ) {
             return;
         }
         table.dataset.avReady = '1';
 
+        const headRow = findHeadRow( table );
+        if ( !headRow ) {
+            return;
+        }
+
+        const headers    = expandHeaders( headRow );
+        const span       = Number( table.dataset.avSpan ) || 0;
+        const groupHeads = Array.from( table.querySelectorAll( 'th.av-group' ) );
+
         Array.from( table.rows ).forEach( row => {
             if ( !row.querySelector( 'td' ) ) {
                 return;
             }
-            const first = row.cells[ 0 ];
-            const box   = document.createElement( 'input' );
+            splitRow( row, span ).forEach( block => {
+                const nameCell = block.cells[ 0 ];
+                const name     = cellText( nameCell );
 
-            box.type = 'checkbox';
-            box.className = 'av-pick';
-            box.setAttribute( 'aria-label', 'Compare ' + cellText( first ) );
-            first.insertBefore( box, first.firstChild );
-            row.classList.add( 'av-pickrow' );
+                // Padding cells in a shorter group have no name, so they are not items
+                if ( name === '' ) {
+                    return;
+                }
+
+                const box  = document.createElement( 'input' );
+                const head = groupHeads[ block.index ];
+                const item = {
+                    name:    name,
+                    group:   head ? cellText( head ) : '',
+                    cells:   block.cells,
+                    start:   block.start,
+                    headers: headers,
+                    box:     box
+                };
+
+                box.type = 'checkbox';
+                box.className = 'av-pick';
+                box.setAttribute( 'aria-label', 'Compare ' + name );
+                nameCell.insertBefore( box, nameCell.firstChild );
+                nameCell.classList.add( 'av-itemname' );
+
+                item.cells.forEach( cell => {
+                    cell.classList.add( 'av-pickcell' );
+                    itemByCell.set( cell, item );
+                } );
+                itemByBox.set( box, item );
+            } );
         } );
     }
 
-    // Tick or untick a row (the oldest pick is dropped when the limit is reached)
+    // Tick or untick an item (the oldest pick is dropped when the limit is reached)
     document.addEventListener( 'change', event => {
         const box = event.target;
         if ( !box.classList || !box.classList.contains( 'av-pick' ) ) {
             return;
         }
-        const row = box.closest( 'tr' );
+        const item = itemByBox.get( box );
+        if ( !item ) {
+            return;
+        }
 
         if ( box.checked ) {
-            picked.push( row );
-            row.classList.add( 'av-picked' );
+            picked.push( item );
+            setPicked( item, true );
             while ( picked.length > MAX_ITEMS ) {
                 const dropped = picked.shift();
-                dropped.classList.remove( 'av-picked' );
-                dropped.querySelector( '.av-pick' ).checked = false;
+                setPicked( dropped, false );
+                dropped.box.checked = false;
             }
         } else {
-            picked = picked.filter( item => item !== row );
-            row.classList.remove( 'av-picked' );
+            picked = picked.filter( other => other !== item );
+            setPicked( item, false );
         }
         updateBar();
     } );
-    
-        // Clicks: outside the panel closes it, otherwise a row click picks that row
+
+    // Clicks: outside the panel closes it, otherwise a click on an item picks it
     document.addEventListener( 'click', event => {
         if ( panel && panel.classList.contains( 'av-open' ) ) {
             if ( !event.target.closest( '.av-compare, .av-compare-bar' ) ) {
@@ -266,8 +344,8 @@
             return;
         }
 
-        const row = event.target.closest( 'tr.av-pickrow' );
-        if ( !row ) {
+        const cell = event.target.closest( 'td.av-pickcell' );
+        if ( !cell ) {
             return;
         }
         if ( event.target.closest( 'a, button, input, label, select, textarea' ) ) {
@@ -276,8 +354,19 @@
         if ( window.getSelection().toString() ) {
             return;
         }
-        row.querySelector( '.av-pick' ).click();
+        itemByCell.get( cell ).box.click();
     } );
+
+    // Hover: light up every cell of the item under the pointer
+    function setHover( event, on ) {
+        const cell = event.target.closest ? event.target.closest( 'td.av-pickcell' ) : null;
+        if ( !cell ) {
+            return;
+        }
+        itemByCell.get( cell ).cells.forEach( member => member.classList.toggle( 'av-hover', on ) );
+    }
+    document.addEventListener( 'mouseover', event => setHover( event, true ) );
+    document.addEventListener( 'mouseout', event => setHover( event, false ) );
 
     document.addEventListener( 'keydown', event => {
         if ( event.key === 'Escape' ) {

@@ -1,247 +1,349 @@
 /**
- * UsernameAvailability/code.js
- * @file Allows users to check for extant usernames in modal
- * @author Eizen <dev.fandom.com/wiki/User_talk:Eizen>
+ * UsernameAvailability/code.js (revised)
+ * @file Lets users check whether a username already exists, from a modal
+ *	   opened through the "My Tools" menu.
+ * @author Eizen <dev.fandom.com/wiki/User_talk:Eizen> (original script)
  * @external "mediawiki.util"
+ * @external "mediawiki.api"
+ * @external "mediawiki.Title"
  * @external "jQuery"
- * @external "wikia.ui.factory"
- * @external "wikia.window"
  * @external "mw"
  */
 
 /*jslint browser, this:true */
-/*global mw, jQuery, window, require, wk, ui */
+/*global mw, jQuery, importArticles, dev */
 
-(function () {
-    "use strict";
+(function ($, mw) {
+	"use strict";
 
-    if (
-        window.isUsernameAvailabilityLoaded ||
-        jQuery("#usernameavailability-a").length !== 0
-    ) {
-        return;
-    }
-    window.isUsernameAvailabilityLoaded = true;
-    
-    importArticles({
-        type: "script",
-        articles: [
-            "u:dev:MediaWiki:I18n-js/code.js",
-            "u:dev:MediaWiki:ShowCustomModal.js"
-        ]
-    });
+	if (
+		window.isUsernameAvailabilityLoaded ||
+		$("#usernameavailability-a").length !== 0
+	) {
+		return;
+	}
+	window.isUsernameAvailabilityLoaded = true;
 
-    var $i18n;
+	importArticles({
+		type: "script",
+		articles: [
+			"u:dev:MediaWiki:I18n-js/code.js",
+			"u:dev:MediaWiki:ShowCustomModal.js"
+		]
+	});
 
-    /**
-     * @class UsernameAvailability
-     * @classdesc The central UsernameAvailability class
-     */
-    var UsernameAvailability = {
+	var MAX_LENGTH = 30;
 
-        /**
-         * @method constructItem
-         * @description Returns a link element inside a list element to be
-         *              prepended to the toolbar/toolbox
-         * @param {string} $text
-         * @returns {element}
-         */
-        constructItem: function ($text) {
-            return mw.html.element("li", {
-                "class": "overflow",
-                "id": "usernameavailability-li"
-            }, new mw.html.Raw(
-                mw.html.element("a", {
-                    "id": "usernameavailability-a",
-                    "href": "#",
-                    "title": $text
-                }, $text)
-            ));
-        },
+	// Characters that can never be part of a username
+	var INVALID_CHARS = /[#<>\[\]|{}\/@:]/;
 
-        /**
-         * @method displayModal
-         * @description Displays a user interface using wikia.ui.factory modal
-         *              styles. Differs from previous jQuery modal UI
-         *              implementation.
-         * @param {string} $modalHTML
-         * @returns {void}
-         */
-        displayModal: function ($modalHTML) {
-            var that = this;
+	var COMMUNITY_CONTRIBS = "https://community.fandom.com/wiki/Special:Contributions/";
+	var i18n;
 
-            mw.util.addCSS(
-                "#ua-modal {" +
-                    "width: 500px !important;" +
-                "}" +
-                "#ua-input-value {" +
-                    "height: 30px;" +
-                    "width: 100%;" +
-                    "padding: 0;" +
-                "}" +
-                "#ua-log {" +
-                    "height: 100px;" +
-                    "width: 98%;" +
-                    "border: 1px solid;" +
-                    "font-family: monospace;" +
-                    "background: #fff;" +
-                    "color: #aeaeae;" +
-                    "overflow: scroll;" +
-                    "padding:5px;" +
-                "}"
-            );
+	function normalize(name) {
+		return String(name)
+			.replace(/_/g, " ")
+			.replace(/\s+/g, " ")
+			.trim();
+	}
 
-            var $modal = dev.showCustomModal($i18n.msg("itemTitle").escape(), {
-                id: "ua-modal",
-                content: $modalHTML,
-                buttons: [{
-                    message: $i18n.msg("modalCancel").escape(),
-                    handler: function() {
-                        dev.showCustomModal.closeModal($modal);
-                    }
-                }, {
-                    message: $i18n.msg("modalSearch").escape(),
-                    handler: function() {
-                        var $value = jQuery("#ua-input-value").val();
+	function comparable(name) {
+		return normalize(name).toLowerCase();
+	}
 
-                        if (mw.Title.newFromText($value)) {
-                            that.getData($value, that.handleData);
-                        } else {
-                            jQuery("#ua-log").prepend(
-                                $i18n.msg("modalError").escape() + "<br />"
-                            );
-                        }
+	function formatDate(iso) {
+		var date;
 
-                        jQuery("#ua-input-value").val();
-                    },
-                }]
-            });
-        },
+		if (!iso) {
+			return "";
+		}
 
-        /**
-         * @method getData
-         * @description Queries data concerning username input, passes to
-         *              callback (handleData)
-         * @param {string} $username
-         * @param {callback} callback
-         * @returns {void}
-         */
-        getData: function ($username, callback) {
-            var server = mw.config.get('wgServer');
+		date = new Date(iso);
+		if (isNaN(date.getTime())) {
+			return String(iso);
+		}
 
-            jQuery.ajax({
-                url: server + '/wikia.php',
-                data: {
-                    controller: 'UserApiController',
-                    method: 'getUsersByName',
-                    query: $username
-                }
-            }).then(function(data) {
-                // we only care about the first user
-                if (data.users.length === 0) {
-                    callback($username, null);
-                    return;
-                }
+		try {
+			return date.toLocaleDateString(mw.config.get("wgContentLanguage"), {
+				year: "numeric",
+				month: "long",
+				day: "numeric",
+				timeZone: "UTC"
+			});
+		} catch (e) {
+			return date.toISOString().slice(0, 10);
+		}
+	}
 
-                var user = data.users[0];
+	function warn(message, detail) {
+		if (window.console && window.console.warn) {
+			window.console.warn("[UsernameAvailability] " + message, detail || "");
+		}
+	}
 
-                if (user.name.toLowerCase() !== $username.toLowerCase()) {
-                    // wrong user
-                    callback($username, null);
-                    return;
-                }
+	function log(html) {
+		$("#ua-log").prepend(html + "<br />");
+	}
 
-                // fetch registration date
-                // user.name is the source of truth from this point on
-                jQuery.ajax({
-                    url: server + '/wikia.php',
-                    data: {
-                        controller: 'UserProfile',
-                        method: 'getUserData',
-                        userId: user.id,
-                        format: 'json'
-                    }
-                }).then(function(data) {
-                    callback(user.name, data.userData);
-                });
-            });
-        },
+	function lookupModern(name) {
+		return new mw.Api().get({
+			action: "query",
+			list: "users",
+			ususers: name,
+			usprop: "registration"
+		}).then(function (data) {
+			var user = data && data.query && data.query.users &&
+				data.query.users[0];
 
-        /**
-         * @method handleData
-         * @description Callback handler for data queried on username input.
-         *              Adds log entry to log field. Previous implementation
-         *              appended entries and displayed a link at the end. New
-         *              implementation replaces "This username" with the input
-         *              username itself and prepends to the log. Furthermore, if
-         *              the user's registration date is a legit value, it is
-         *              displayed after the entry.
-         * @param {string} $user
-         * @returns {void}
-         */
-        handleData: function (username, userData) {
-            var $registration;
-            var $userPageLink = mw.html.element("a", {
-                target: "_blank",
-                href: mw.util.getUrl(
-                    "User:" + mw.util.wikiUrlencode(username)
-                )
-            }, username);
+			if (!user) {
+				return $.Deferred().reject("empty-response").promise();
+			}
+			if (user.invalid !== undefined) {
+				return {status: "invalid", name: name};
+			}
+			if (user.missing !== undefined) {
+				return {status: "unclaimed", name: user.name || name};
+			}
+			return {
+				status: "exists",
+				name: user.name,
+				registration: formatDate(user.registration)
+			};
+		});
+	}
 
-            if (userData && userData.registration) {
-                $registration = "&nbsp;(" + userData.registration + ")";
-            } else {
-                $registration = "";
-            }
+	// Fallback
+	function lookupLegacy(name) {
+		var server = mw.config.get("wgServer");
 
-            jQuery("#ua-log").prepend(
-                $i18n.msg("modal" + (userData === null
-                    ? "Unclaimed"
-                    : "Exists"), $userPageLink).plain() +
-                $registration + "<br />"
-            );
-        },
+		return $.ajax({
+			url: server + "/wikia.php",
+			dataType: "json",
+			data: {
+				controller: "UserApiController",
+				method: "getUsersByName",
+				query: name
+			}
+		}).then(function (data) {
+			var users = (data && data.users) || [];
+			var wanted = comparable(name);
+			var match = null;
+			var i;
+			var dfd;
 
-        /**
-         * @method init
-         * @description Assembles contents and handles click events
-         * @returns {void}
-         */
-        init: function ($lang) {
-            var that = this;
+			for (i = 0; i < users.length; i += 1) {
+				if (comparable(users[i].name) === wanted) {
+					match = users[i];
+					break;
+				}
+			}
 
-            $i18n = $lang;
-            $i18n.useContentLang();
+			if (!match) {
+				return {status: "unclaimed", name: name};
+			}
 
-            var $element = this.constructItem($i18n.msg("itemTitle").escape());
-            var $location = "#my-tools-menu";
+			dfd = $.Deferred();
+			$.ajax({
+				url: server + "/wikia.php",
+				dataType: "json",
+				data: {
+					controller: "UserProfile",
+					method: "getUserData",
+					userId: match.id,
+					format: "json"
+				}
+			}).done(function (profile) {
+				dfd.resolve({
+					status: "exists",
+					name: match.name,
+					registration: (profile && profile.userData &&
+						profile.userData.registration) || ""
+				});
+			}).fail(function () {
+				dfd.resolve({
+					status: "exists",
+					name: match.name,
+					registration: ""
+				});
+			});
+			return dfd.promise();
+		});
+	}
 
-            var $modalHTML =
-                "<form id='ua-modal-form' class='WikiaForm '>" +
-                    "<fieldset>" +
-                        "<p>" + $i18n.msg("modalTitle").escape() + "<br />" +
-                            "<input type='textbox' id='ua-input-value'" +
-                                "maxlength='30' placeholder='" +
-                                    $i18n.msg("modalSearch").escape() +
-                            "'/>" +
-                        "</p>" +
-                    "</fieldset><br />" + "<hr />" +
-                "</form>" +
-                "<div id='ua-log'></div>";
+	function lookup(name) {
+		var dfd = $.Deferred();
 
-            jQuery($location).prepend($element).click(function () {
-                that.displayModal($modalHTML);
-            });
-        }
-    };
+		lookupModern(name).done(function (result) {
+			dfd.resolve(result);
+		}).fail(function (code) {
+			warn("Standard API failed, trying legacy endpoint.", code);
+			lookupLegacy(name).done(function (result) {
+				dfd.resolve(result);
+			}).fail(function (err) {
+				dfd.reject(err);
+			});
+		});
 
-    // some more sophisticated dep management would be in order
-    mw.hook("dev.showCustomModal").add(function() {
-        mw.hook("dev.i18n").add(function($i18n) {
-            jQuery.when(
-                $i18n.loadMessages("UsernameAvailability"),
-                mw.loader.using("mediawiki.util")
-            ).done(jQuery.proxy(UsernameAvailability.init, UsernameAvailability));
-        });
-    });
-})();
+		return dfd.promise();
+	}
+
+	function msgWithLink(key, linkHtml) {
+		var placeholder = "UAUSERLINK0";
+
+		return i18n.msg(key, placeholder)
+			.escape()
+			.split(placeholder)
+			.join(linkHtml);
+	}
+
+	function handleResult(result) {
+		var link;
+		var verify;
+
+		if (result.status === "invalid") {
+			log(i18n.msg("modalError").escape());
+			return;
+		}
+
+		link = mw.html.element("a", {
+			target: "_blank",
+			rel: "noopener",
+			href: mw.util.getUrl("User:" + result.name)
+		}, result.name);
+	
+		if (result.status === "exists") {
+			log(
+				msgWithLink("modalExists", link) +
+				(result.registration
+					? "&nbsp;(" + mw.html.escape(result.registration) + ")"
+					: "")
+			);
+			return;
+		}
+
+		verify = mw.html.element("a", {
+			target: "_blank",
+			rel: "noopener",
+			href: COMMUNITY_CONTRIBS + mw.util.wikiUrlencode(result.name),
+			title: i18n.msg("modalVerify").plain()
+		}, "?");
+
+		log(msgWithLink("modalUnclaimed", link) + "&nbsp;[" + verify + "]");
+	}
+
+	function search() {
+		var $input = $("#ua-input-value");
+		var name = normalize($input.val() || "");
+
+		if (
+			!name ||
+			name.length > MAX_LENGTH ||
+			INVALID_CHARS.test(name) ||
+			!mw.Title.newFromText(name)
+		) {
+			log(i18n.msg("modalError").escape());
+			return;
+		}
+
+		$input.val("").focus();
+
+		lookup(name).done(handleResult).fail(function (err) {
+			warn("Lookup failed.", err);
+			log(i18n.msg("modalLookupFailed").escape());
+		});
+	}
+
+	function buildModalHTML() {
+		return "<div id='ua-modal-body'>" +
+			"<p>" + i18n.msg("modalTitle").escape() + "<br />" +
+			"<input type='text' id='ua-input-value' autocomplete='off' " +
+			"maxlength='" + MAX_LENGTH + "' placeholder='" +
+			i18n.msg("modalSearch").escape() + "' />" +
+			"</p><hr />" +
+			"</div>" +
+			"<div id='ua-log'></div>";
+	}
+
+	function displayModal() {
+		var $modal = dev.showCustomModal(i18n.msg("itemTitle").escape(), {
+			id: "ua-modal",
+			content: buildModalHTML(),
+			buttons: [{
+				message: i18n.msg("modalCancel").escape(),
+				handler: function () {
+					dev.showCustomModal.closeModal($modal);
+				}
+			}, {
+				message: i18n.msg("modalSearch").escape(),
+				handler: search
+			}]
+		});
+
+		setTimeout(function () {
+			$("#ua-input-value").focus();
+		}, 100);
+	}
+
+	function constructItem(text) {
+		return mw.html.element("li", {
+			"class": "overflow",
+			"id": "usernameavailability-li"
+		}, new mw.html.Raw(
+			mw.html.element("a", {
+				"id": "usernameavailability-a",
+				"href": "#",
+				"title": text
+			}, text)
+		));
+	}
+
+	function init(lang) {
+		var $item;
+
+		i18n = lang;
+		i18n.useContentLang();
+
+		mw.util.addCSS(
+			"#ua-modal { width: 500px !important; }" +
+			"#ua-input-value { height: 30px; width: 100%; padding: 0 5px;" +
+				"box-sizing: border-box; }" +
+			"#ua-log { height: 100px; width: 100%; box-sizing: border-box;" +
+				"border: 1px solid var(--theme-border-color, #ccc);" +
+				"font-family: monospace; background: transparent;" +
+				"color: inherit; overflow: auto; padding: 5px; }"
+		);
+
+		$(document)
+			.off("keydown.usernameAvailability")
+			.on("keydown.usernameAvailability", "#ua-input-value", function (e) {
+				if (e.which === 13) {
+					e.preventDefault();
+					search();
+				}
+			});
+
+		$item = $(constructItem(i18n.msg("itemTitle").plain()));
+		$item.on("click", "a", function (e) {
+			e.preventDefault();
+			displayModal();
+		});
+		$("#my-tools-menu").prepend($item);
+	}
+
+	mw.hook("dev.showCustomModal").add(function () {
+		mw.hook("dev.i18n").add(function (i18nLib) {
+			$.when(
+				i18nLib.loadMessages("UsernameAvailability"),
+				mw.loader.using([
+					"mediawiki.util",
+					"mediawiki.api",
+					"mediawiki.Title"
+				])
+			).done(function (lang) {
+				init(lang);
+			}).fail(function (err) {
+				warn("Could not load dependencies.", err);
+			});
+		});
+	});
+}(jQuery, window.mediaWiki));

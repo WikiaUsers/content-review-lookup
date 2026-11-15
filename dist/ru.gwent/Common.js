@@ -237,6 +237,12 @@ $(function () {
   };
   var CAT_PREFIX = 'Категория:';
 
+  /* имя файла картинки: двоеточие -> дефис
+     «Димун: контрабандист» -> «Димун- контрабандист-Обычный.png» */
+  function imgName(title) {
+    return title.replace(/:/g, '-') + '-Обычный.png';
+  }
+
   function barBg(cats) {
     var f = [], i, name;
     for (i = 0; i < cats.length; i++) {
@@ -263,7 +269,7 @@ $(function () {
     a.title = c.title;
     var img = document.createElement('img');
     img.alt = c.title;
-    img.src = artPath.replace('$1', 'Special:FilePath/' + encodeURIComponent(c.title + '-Обычный.png')) + '?width=260';
+    img.src = artPath.replace('$1', 'Special:FilePath/' + encodeURIComponent(imgName(c.title))) + '?width=260';
     img.onerror = function () {
       img.onerror = null;
       var ph = document.createElement('div');

@@ -14,7 +14,7 @@ mw.hook('wikipage.content').add(function() {
 		
 		if (wait != 'none') {
 			css.disabled = true;
-			var timer = setTimeout(() => css.disabled = false, wait);
+			setTimeout(() => css.disabled = false, wait);
 		}
 		
 		if (portal != 'none') {
@@ -48,14 +48,14 @@ mw.hook('wikipage.content').add(function() {
 						audio.play();
 						const fadeIn = setInterval(() => {
 							audio.volume += 0.004 / fadeTime;
-							if (audio.volume == 1) clearInterval(fadeIn);
+							if (audio.volume === 1) clearInterval(fadeIn);
 						}, 4);
 						break;
 					case toggleFunction.includes('fade-out'):
 						audio.play();
 						const fadeOut = setInterval(() => {
 							audio.volume -= 0.004 / fadeTime;
-							if (audio.volume == 0) clearInterval(fadeOut);
+							if (audio.volume === 0) clearInterval(fadeOut);
 						}, 4);
 						break;
 					default:

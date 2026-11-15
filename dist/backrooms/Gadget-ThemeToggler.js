@@ -5,7 +5,7 @@ setTimeout(() => {
 		$('style.t-css').each(function() {
 			const css = this.sheet;
 			const portal = this.dataset.portal;
-			var portalOpened = false;
+			let portalOpened = false;
 			
 			if (!portal || portal == 'none' || portalOpened) {
 				$('.theme-toggler').click(() => css.disabled = !css.disabled);

@@ -4279,3 +4279,20 @@ mw.loader.using('mediawiki.util').then(function () {
   /* Teste */
   if (!lerNome()) abrir();
 });
+
+/* video de fundo */
+mw.hook('wikipage.content').add(function ($c) {
+  var m = $c[0].querySelector('.video-fundo');
+  if (!m || document.getElementById('video-fundo')) return;
+  var v = document.createElement('video');
+  v.id = 'video-fundo';
+  v.src = mw.config.get('wgArticlePath').replace('$1', 'Special:FilePath/' + encodeURIComponent(m.getAttribute('data-video')));
+  v.muted = true;
+  v.loop = true;
+  v.autoplay = true;
+  v.playsInline = true;
+  v.setAttribute('muted', '');
+  v.setAttribute('playsinline', '');
+  document.body.prepend(v);
+});
+/** video de fundo fim **/

@@ -24,10 +24,7 @@ mw.hook('wikipage.content').add(function () {
     if (!heads.length) return;
 
     // the scrollable box around the ToC (the ToC itself or its sticky wrapper)
-    var box = toc;
-    for (var el = toc; el && el !== document.body; el = el.parentElement) {
-        if (/auto|scroll/.test(getComputedStyle(el).overflowY)) { box = el; break; }
-    }
+    var box = toc; // only ever scroll the ToC itself, never the page
 
     function update() {
         ticking = false;
@@ -43,8 +40,10 @@ mw.hook('wikipage.content').add(function () {
         if (!link) return;
         link.classList.add('toc-active');
         var lr = link.getBoundingClientRect(), br = box.getBoundingClientRect();
-        if (lr.top < br.top || lr.bottom > br.bottom) {
-            box.scrollTop += (lr.top - br.top) - box.clientHeight / 2;
+        var canScroll = box.scrollHeight > box.clientHeight + 1 &&
+                        /auto|scroll/.test(getComputedStyle(box).overflowY);
+        if (canScroll && (lr.top < br.top || lr.bottom > br.bottom)) {
+            box.scrollTo({ top: box.scrollTop + (lr.top - br.top) - box.clientHeight / 2, behavior: 'instant' });
         }
     }
 

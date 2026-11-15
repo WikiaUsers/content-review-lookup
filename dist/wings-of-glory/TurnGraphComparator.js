@@ -8,8 +8,9 @@
  *   { "_info": {...}, "planes": { "PlaneKey": { "name", "nation", "speed", "ITR", "STR" } } }
  *
  * No third-party libraries are used. Aircraft names are inserted with textContent,
- * not interpreted as HTML. Two aircraft are graphed at one time; selectors use nation colors,
- * hover labels use short designations, and curves use smoothed paths with performance bands.
+ * not interpreted as HTML. Two aircraft are graphed at one time; the interface uses dark-gray
+ * panels with the original nation, graph, and performance colors. The Mach slider and numeric
+ * entry stay synchronized.
  */
 (function () {
   'use strict';
@@ -18,24 +19,25 @@
   window.__turnGraphComparatorBootstrapped = true;
 
   const DATA_PROMISES = new Map();
+  // Aircraft A and B retain their original, easily distinguishable graph colors.
   const COLORS = ['#38bdf8', '#fb923c'];
   const TIE_EPSILON = 0.05;
 
-  // Nation colors are used for the aircraft selectors. Britain is displayed as UK.
+  // Original nation colors are retained in the aircraft selectors.
+  // Britain is displayed as UK.
   const NATION_COLORS = {
-    USA: '#60a5fa',  // blue
-    USSR: '#ff6969',  // soviet red zzzzz
-    Germany: '#fb923c',  // orange
-    Britain: '#c4b5fd',  // purple, why is this duplicated (leave here just in case)
-    UK: '#c4b5fd',  // purple
-    France: '#ff99ff',  // pink
-    Japan: '#bc002d',  // japanese red, I don't really like plain white, too boring
-    Special: '#a3f3ff',  // cyan
-    Event: '#31ff2e'  // nope we're doing lime for events
-    // future: Sweden is yellow, #ffd503
+    USA: '#60a5fa',
+    USSR: '#ff6969',
+    Germany: '#fb923c',
+    Britain: '#c4b5fd',
+    UK: '#c4b5fd',
+    France: '#ff99ff',
+    Japan: '#bc002d',
+    Special: '#a3f3ff',
+    Event: '#31ff2e'
   };
 
-  // Five-degree performance bands, from weak (red) to strong (dark blue).
+  // Original five-degree performance bands: weak (red) through strong (blue).
   const TURN_BANDS = [
     'rgba(127, 29, 29, 0.38)',
     'rgba(185, 28, 28, 0.30)',
@@ -49,8 +51,24 @@
   ];
 
   const CSS = `
-    .tgc { --tgc-bg:#101827; --tgc-panel:#162235; --tgc-line:#33445e; --tgc-text:#e7eef9; --tgc-muted:#a9b7cc; --tgc-accent:#7dd3fc; --tgc-good:#86efac; --tgc-bad:#fca5a5;
-      color:var(--tgc-text); background:var(--tgc-bg); border:1px solid var(--tgc-line); border-radius:12px; padding:16px; margin:16px 0; font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; box-sizing:border-box; }
+    .tgc {
+      --tgc-bg:#202124;
+      --tgc-panel:#2b2d31;
+      --tgc-line:#50545c;
+      --tgc-text:#f1f3f4;
+      --tgc-muted:#b7bbc2;
+      --tgc-accent:#7dd3fc;
+      --tgc-good:#86efac;
+      --tgc-bad:#fca5a5;
+      color:var(--tgc-text);
+      background:var(--tgc-bg);
+      border:1px solid var(--tgc-line);
+      border-radius:12px;
+      padding:16px;
+      margin:16px 0;
+      font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      box-sizing:border-box;
+    }
     .tgc * { box-sizing:border-box; }
     .tgc h2,.tgc h3,.tgc p { margin:0; }
     .tgc h2 { font-size:19px; line-height:1.25; margin-bottom:4px; }
@@ -61,7 +79,10 @@
     .tgc .tgc-status { color:var(--tgc-muted); font-size:12px; overflow-wrap:anywhere; }
     .tgc .tgc-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:10px; align-items:end; margin-bottom:12px; }
     .tgc .tgc-field { display:flex; flex-direction:column; min-width:0; gap:5px; color:var(--tgc-muted); font-size:12px; }
-    .tgc input,.tgc select,.tgc button { min-width:0; max-width:100%; color:var(--tgc-text); background:#0b1220; border:1px solid #41536e; border-radius:7px; padding:8px 9px; font:inherit; }
+    .tgc input:not([type="range"]),.tgc select,.tgc button {
+      min-width:0; max-width:100%; color:var(--tgc-text); background:#191b1f;
+      border:1px solid #5b6068; border-radius:7px; padding:8px 9px; font:inherit;
+    }
     .tgc input:focus,.tgc select:focus,.tgc button:focus { outline:2px solid var(--tgc-accent); outline-offset:1px; }
     .tgc button { cursor:pointer; white-space:nowrap; }
     .tgc button:hover { border-color:var(--tgc-accent); }
@@ -71,26 +92,46 @@
     .tgc .tgc-panel { min-width:0; background:var(--tgc-panel); border:1px solid var(--tgc-line); border-radius:9px; padding:12px; }
     .tgc .tgc-panel-head { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; justify-content:space-between; margin-bottom:6px; }
     .tgc canvas { display:block; width:100%; height:270px; }
-    .tgc .tgc-readout { min-height:36px; padding-top:6px; color:#d4dfef; font-size:12px; overflow-wrap:anywhere; }
-    .tgc .tgc-legend { display:flex; flex-wrap:wrap; gap:8px 14px; color:#d4dfef; font-size:12px; }
+    .tgc .tgc-readout { min-height:36px; padding-top:6px; color:#e0e2e5; font-size:12px; overflow-wrap:anywhere; }
+    .tgc .tgc-legend { display:flex; flex-wrap:wrap; gap:8px 14px; color:#e0e2e5; font-size:12px; }
     .tgc .tgc-legend span { display:inline-flex; align-items:center; gap:6px; }
     .tgc .tgc-swatch { display:inline-block; width:17px; height:3px; border-radius:2px; }
     .tgc .tgc-section { margin-top:12px; }
     .tgc .tgc-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:8px; }
-    .tgc .tgc-metric { min-width:0; background:#0b1220; border:1px solid var(--tgc-line); border-radius:8px; padding:11px; overflow-wrap:anywhere; }
+    .tgc .tgc-metric { min-width:0; background:#202226; border:1px solid var(--tgc-line); border-radius:8px; padding:11px; overflow-wrap:anywhere; }
     .tgc .tgc-metric h3 { margin-bottom:7px; }
     .tgc .tgc-metric div { margin-top:3px; }
-    .tgc .tgc-h2h { display:grid; grid-template-columns:minmax(150px,220px) minmax(0,1fr); gap:12px; align-items:start; margin-top:8px; }
+    .tgc .tgc-h2h { display:grid; grid-template-columns:minmax(220px,300px) minmax(0,1fr); gap:12px; align-items:start; margin-top:8px; }
+    .tgc .tgc-speed-control { display:flex; flex-direction:column; gap:8px; }
+    .tgc .tgc-speed-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .tgc .tgc-speed-heading strong { color:var(--tgc-text); font-size:14px; font-variant-numeric:tabular-nums; }
+    .tgc .tgc-mach-number { width:88px; text-align:right; font-variant-numeric:tabular-nums; }
+    .tgc .tgc-slider-range { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--tgc-muted); font-size:11px; }
+    .tgc input[type="range"] { display:block; width:100%; margin:7px 0 2px; padding:0; border:0; border-radius:0; background:transparent; accent-color:#c7cbd1; cursor:pointer; }
+    .tgc input[type="range"]:focus { outline:2px solid var(--tgc-accent); outline-offset:4px; }
+    .tgc input[type="range"]::-webkit-slider-runnable-track { height:6px; border-radius:999px; background:#666b73; }
+    .tgc input[type="range"]::-webkit-slider-thumb { appearance:none; width:17px; height:17px; margin-top:-5.5px; border:2px solid #858b94; border-radius:50%; background:#f1f3f4; }
+    .tgc input[type="range"]::-moz-range-track { height:6px; border-radius:999px; background:#666b73; }
+    .tgc input[type="range"]::-moz-range-thumb { width:13px; height:13px; border:2px solid #858b94; border-radius:50%; background:#f1f3f4; }
     .tgc .tgc-pair-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-    .tgc .tgc-pair { min-width:0; border:1px solid var(--tgc-line); border-radius:8px; background:#0b1220; padding:11px; overflow-wrap:anywhere; }
+    .tgc .tgc-pair { min-width:0; border:1px solid var(--tgc-line); border-radius:8px; background:#202226; padding:11px; overflow-wrap:anywhere; }
     .tgc .tgc-pair h3 { margin-bottom:7px; }
     .tgc .tgc-positive { color:var(--tgc-good); }
     .tgc .tgc-negative { color:var(--tgc-bad); }
     .tgc .tgc-warning { color:#fcd34d; }
     .tgc .tgc-footnote { color:var(--tgc-muted); font-size:12px; margin-top:10px; }
-    .tgc .tgc-error { border:1px solid #9f4545; background:#351d25; border-radius:8px; color:#fee2e2; padding:12px; overflow-wrap:anywhere; }
-    @media (max-width:760px) { .tgc .tgc-plots { grid-template-columns:1fr; } .tgc .tgc-fields { grid-template-columns:1fr 1fr; } .tgc .tgc-fields button { grid-column:1/-1; } .tgc .tgc-h2h { grid-template-columns:1fr; } }
-    @media (max-width:480px) { .tgc { padding:10px; } .tgc .tgc-metrics,.tgc .tgc-pair-results { grid-template-columns:1fr; } .tgc canvas { height:245px; } }
+    .tgc .tgc-error { border:1px solid #737982; background:#303238; border-radius:8px; color:#f1f3f4; padding:12px; overflow-wrap:anywhere; }
+    @media (max-width:760px) {
+      .tgc .tgc-plots { grid-template-columns:1fr; }
+      .tgc .tgc-fields { grid-template-columns:1fr 1fr; }
+      .tgc .tgc-fields button { grid-column:1/-1; }
+      .tgc .tgc-h2h { grid-template-columns:1fr; }
+    }
+    @media (max-width:480px) {
+      .tgc { padding:10px; }
+      .tgc .tgc-metrics,.tgc .tgc-pair-results { grid-template-columns:1fr; }
+      .tgc canvas { height:245px; }
+    }
   `;
 
   function addStyles() {
@@ -137,7 +178,7 @@
   }
 
   function nationColor(nation) {
-    return NATION_COLORS[nation] || '#cbd5e1';
+    return NATION_COLORS[nation] || '#d1d5db';
   }
 
   // Extract the aircraft designation at the start of its full display name.
@@ -293,7 +334,7 @@
     const byKey = new Map(planes.map(function (plane) { return [plane.key, plane]; }));
     const preferredA = byKey.has('F15C') ? 'F15C' : planes[0].key;
     const preferredB = byKey.has('F16ADF') ? 'F16ADF' : (planes.find(function (p) { return p.key !== preferredA; }) || planes[0]).key;
-    const state = { a: preferredA, b: preferredB, hover: { ITR: null, STR: null } };
+    const state = { a: preferredA, b: preferredB, mach: 0.80, hover: { ITR: null, STR: null } };
 
     root.replaceChildren();
     root.classList.add('tgc');
@@ -313,7 +354,14 @@
         <section class="tgc-panel"><div class="tgc-panel-head"><h3>Sustained turn rate (STR)</h3><span class="tgc-muted">°/s vs Mach</span></div><canvas data-chart="STR" aria-label="Sustained turn rate chart" role="img"></canvas><div class="tgc-readout" data-readout="STR">Move the pointer over the chart to inspect both aircraft at one Mach.</div><div class="tgc-legend" data-legend="STR"></div></section>
       </div>
       <section class="tgc-section"><h3>Sampled turning peaks</h3><div class="tgc-metrics" data-role="metrics"></div><p class="tgc-footnote">Peak values are the highest recorded samples, not fitted theoretical maxima. A Mach interval means the peak is tied across multiple samples.</p></section>
-      <section class="tgc-section"><h3>Same-speed head-to-head</h3><div class="tgc-h2h"><label class="tgc-field">Mach number<input data-role="mach" type="number" min="0" max="3" step="0.01" value="0.80"></label><div class="tgc-pair-results" data-role="pair-results"></div></div><p class="tgc-footnote">Intermediate values use linear interpolation. If the chosen Mach is outside either aircraft’s sampled speed range, the comparison is marked unavailable rather than extrapolated.</p></section>
+      <section class="tgc-section"><h3>Same-speed head-to-head</h3><div class="tgc-h2h">
+        <div class="tgc-speed-control">
+          <div class="tgc-speed-heading"><span>Compare speed (Mach)</span><strong data-role="mach-value">0.80 M</strong></div>
+          <input data-role="mach" type="range" min="0" max="1.20" step="0.01" value="0.80" aria-label="Select Mach number for comparison">
+          <div class="tgc-slider-range"><span>0.00 M</span><label>Exact value <input class="tgc-mach-number" data-role="mach-number" type="number" min="0" max="1.20" step="0.01" value="0.80" aria-label="Enter Mach number"></label><span>1.20 M</span></div>
+        </div>
+        <div class="tgc-pair-results" data-role="pair-results"></div></div>
+        <p class="tgc-footnote">Use the slider or enter a Mach value directly (0.00–1.20). Intermediate values use linear interpolation. A comparison is unavailable when either aircraft has no sampled data at the selected Mach; values are never extrapolated.</p></section>
       <p class="tgc-footnote" data-role="source-info"></p>
     `;
 
@@ -336,13 +384,13 @@
           option.value = plane.key;
           option.textContent = nationLabel(plane.nation) + ': ' + plane.name;
           option.style.color = nationColor(plane.nation);
-          option.style.backgroundColor = '#0b1220';
+          option.style.backgroundColor = '#191b1f';
           select.appendChild(option);
         });
         if (!byKey.has(previous)) state[key] = (key === 'a' ? preferredA : preferredB);
         select.value = state[key];
         const selectedPlane = byKey.get(state[key]);
-        select.style.color = selectedPlane ? nationColor(selectedPlane.nation) : '#e7eef9';
+        select.style.color = selectedPlane ? nationColor(selectedPlane.nation) : '#d1d5db';
       });
     }
 
@@ -385,10 +433,9 @@
       let xMin = Math.min.apply(null, xValues), xMax = Math.max.apply(null, xValues);
       if (xMax - xMin < 0.02) { xMin -= 0.01; xMax += 0.01; }
 
-      // Keep a consistent 0–45°/s scale so the colored performance zones mean the same thing.
-      // If future data exceeds 45°/s, expand in 5° increments rather than clipping it.
+      // Fit the Y-axis to the current comparison in five-degree increments.
       const dataMaximum = Math.max.apply(null, yValues);
-      const yMax = Math.max(5, Math.ceil(dataMaximum / 5) * 5);  // change to (45, Math.ceil(stuff)) if full
+      const yMax = Math.max(5, Math.ceil(dataMaximum / 5) * 5);
       const xPos = function (x) { return left + (x - xMin) / (xMax - xMin) * (right - left); };
       const yPos = function (y) { return bottom - (y / yMax) * (bottom - top); };
 
@@ -405,8 +452,8 @@
 
       ctx.font = '11px system-ui, sans-serif';
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(190, 205, 225, 0.28)';
-      ctx.fillStyle = '#c5d2e5';
+      ctx.strokeStyle = 'rgba(190, 190, 190, 0.25)';
+      ctx.fillStyle = '#d1d5db';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       for (let y = 0; y <= yMax; y += 5) {
@@ -426,9 +473,9 @@
       ctx.translate(12, (top + bottom) / 2);
       ctx.rotate(-Math.PI / 2);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#e0e9f5'; ctx.fillText('Turn rate (°/s)', 0, 0);
+      ctx.fillStyle = '#e5e7eb'; ctx.fillText('Turn rate (°/s)', 0, 0);
       ctx.restore();
-      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#e0e9f5'; ctx.fillText('Mach', (left + right) / 2, height - 1);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#e5e7eb'; ctx.fillText('Mach', (left + right) / 2, height - 1);
 
       // Smooth, symbol-free curves with a transparent fill beneath each aircraft.
       chosen.forEach(function (plane, planeIndex) {
@@ -461,7 +508,7 @@
       const hoverMach = state.hover[field];
       if (Number.isFinite(hoverMach) && hoverMach >= xMin && hoverMach <= xMax) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(245, 248, 255, 0.85)';
+        ctx.strokeStyle = 'rgba(245, 245, 245, 0.85)';
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.moveTo(xPos(hoverMach), top); ctx.lineTo(xPos(hoverMach), bottom); ctx.stroke();
@@ -478,7 +525,7 @@
           ctx.fillStyle = COLORS[planeIndex];
           ctx.fill();
           ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#f8fafc';
+          ctx.strokeStyle = '#f1f3f4';
           ctx.stroke();
         });
       }
@@ -520,7 +567,7 @@
       const target = q('pair-results');
       target.replaceChildren();
       const a = byKey.get(state.a), b = byKey.get(state.b);
-      const mach = Number(q('mach').value);
+      const mach = state.mach;
       if (!a || !b || !Number.isFinite(mach)) {
         target.appendChild(el('div', 'tgc-pair tgc-warning', 'Choose two aircraft and enter a valid Mach number.'));
         return;
@@ -558,7 +605,26 @@
     q('plane-a').addEventListener('change', function (event) { state.a = event.target.value; renderAll(); });
     q('plane-b').addEventListener('change', function (event) { state.b = event.target.value; renderAll(); });
     q('swap').addEventListener('click', function () { const oldA = state.a; state.a = state.b; state.b = oldA; renderAll(); });
-    q('mach').addEventListener('input', renderPair);
+    q('mach').addEventListener('input', function (event) {
+      state.mach = Math.round(Number(event.target.value) * 100) / 100;
+      q('mach-number').value = state.mach.toFixed(2);
+      q('mach-value').textContent = state.mach.toFixed(2) + ' M';
+      renderPair();
+    });
+    q('mach-number').addEventListener('input', function (event) {
+      if (event.target.value.trim() === '') return;
+      const entered = Number(event.target.value);
+      if (!Number.isFinite(entered)) return;
+      const clamped = Math.max(0, Math.min(1.20, entered));
+      state.mach = Math.round(clamped * 100) / 100;
+      q('mach').value = state.mach.toFixed(2);
+      q('mach-value').textContent = state.mach.toFixed(2) + ' M';
+      if (Math.abs(state.mach - entered) > 1e-9) event.target.value = state.mach.toFixed(2);
+      renderPair();
+    });
+    q('mach-number').addEventListener('change', function (event) {
+      event.target.value = state.mach.toFixed(2);
+    });
     ['ITR', 'STR'].forEach(function (field) {
       chart(field).addEventListener('pointermove', function (event) { showHover(field, event); });
       chart(field).addEventListener('pointerleave', function () {

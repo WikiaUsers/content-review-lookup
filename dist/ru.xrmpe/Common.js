@@ -143,3 +143,123 @@ window.mapsExtendedConfig = {
         }
     ]
 };
+
+
+/* Переключение главной карточки релиза в блоке «История развития» при наведении на версии в хронологии */
+(function () {
+function initChronicles() {
+var roots = document.querySelectorAll('.xrmpe-chronicle');
+
+roots.forEach(function (root) {
+if (root.dataset.chronicleInitialized === 'true') return;
+
+var panels = root.querySelectorAll('.xrmpe-chronicle__release-panel');
+var events = root.querySelectorAll('.xrmpe-chronicle__event');
+
+if (!panels.length || !events.length) return;
+
+function activate(version) {
+var targetPanel = null;
+
+panels.forEach(function (panel) {
+var active = panel.getAttribute('data-version') === version;
+panel.classList.toggle('is-active', active);
+
+if (active) targetPanel = panel;
+});
+
+if (!targetPanel) return;
+
+events.forEach(function (event) {
+var active = event.getAttribute('data-version') === version;
+
+event.classList.toggle('is-active', active);
+event.setAttribute('aria-pressed', active ? 'true' : 'false');
+});
+}
+
+events.forEach(function (event) {
+event.addEventListener('mouseenter', function () {
+activate(event.getAttribute('data-version'));
+});
+
+event.addEventListener('click', function () {
+activate(event.getAttribute('data-version'));
+});
+
+event.addEventListener('keydown', function (e) {
+if (e.key === 'Enter' || e.key === ' ') {
+e.preventDefault();
+activate(event.getAttribute('data-version'));
+}
+});
+});
+
+activate('0.9');
+root.dataset.chronicleInitialized = 'true';
+});
+}
+
+if (document.readyState === 'loading') {
+document.addEventListener('DOMContentLoaded', initChronicles);
+} else {
+initChronicles();
+}
+})();
+
+/* =========================================================
+   Автоматическое раскрытие версии по якорю
+   ========================================================= */
+
+(function ($, mw) {
+    'use strict';
+
+    function openChangelogVersion() {
+        var hash = decodeURIComponent(window.location.hash.substring(1));
+        var match = hash.match(/^version-([a-z0-9]+)$/i);
+
+        if (!match) {
+            return;
+        }
+
+        var version = match[1];
+        var box = document.getElementById(
+            'mw-customcollapsible-update' + version
+        );
+
+        if (!box) {
+            return;
+        }
+
+        mw.loader.using('jquery.makeCollapsible').then(function () {
+            var $box = $(box);
+
+            if (!$box.data('mw-made-collapsible')) {
+                $box.makeCollapsible();
+            }
+
+            var collapsible = $box.data('mw-collapsible');
+
+            if (collapsible && box.classList.contains('mw-collapsed')) {
+                collapsible.expand();
+            }
+
+            window.setTimeout(function () {
+                var anchor = document.getElementById(hash);
+                var target = anchor || box.querySelector('.xrmpe-changelog-header') || box;
+
+                target.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }, 150);
+        });
+    }
+
+    $(function () {
+        openChangelogVersion();
+    });
+
+    window.addEventListener('hashchange', openChangelogVersion);
+
+})(jQuery, mw);

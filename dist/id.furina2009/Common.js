@@ -1,12 +1,6 @@
 /* JavaScript yang ada di sini akan diterapkan untuk semua kulit. */
 
-/* ============================================================
-
-============================================================
-
-*/
-
-
+// [[Mediawiki:ImportJS]]
 
 // =======================================================================
 // NoLicenseWarning script
@@ -23,18 +17,16 @@ window.dev.editSummaries = {
 	select: 'MediaWiki:Custom-StandardEditSummaries'
 };
 
-const logoLinks = [
-	document.querySelector("a.mw-wiki-logo, header .branding-box a"),
-	document.querySelector('a.[href="/"]')
-].filter(l => l);
-if (logoLinks.length !== 0) {
-	const namespace = mw.config.get("wgNamespaceNumber") - mw.config.get("wgNamespaceNumber") % 2;
-	let link = {
-	}[namespace];
-	
-	if (link) {
-		for (const logoLink of logoLinks) {
-			logoLink.href = link;
-		}
-	}
-}
+window.RatingSystemConfig = {
+	ledgerTitle: 'Project:Ratings',
+	shard: false,
+	namespaces: [0],
+	minWidth: 768,
+	maxRetries: 3,
+	disable: false
+};
+
+
+window.nukeDeleteReason = "Cleanup of pages created by $1";
+window.nukeDelay = 1000;
+window.nukeTitle = "Mass delete all pages created by this user";

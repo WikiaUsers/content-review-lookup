@@ -61,6 +61,11 @@
 			info: '[<a href="../Category:Emblem_Heroes" target=_blank>?</a>]',
 		},
 		{
+			data: 'chosen',
+			label: '<img alt="" src="' + imageUrl + '1/1e/Icon_Hero_Type_Chosen.png/revision/latest/scale-to-width-down/20?cb=20251206002702" decoding="async" width="20" height="20" data-image-name="Icon Hero Type Emblem.png" data-image-key="Icon_Hero_Type_Emblem.png" data-src="' + imageUrl + '1/1e/Icon_Hero_Type_Chosen.png/revision/latest/scale-to-width-down/20?cb=20251206002702" class=" lazyloaded"> Chosen',
+			info: '[<a href="../Chosen_Heroes" target=_blank>?</a>]',
+		},
+		{
 			data: 'duo',
 			label: '<img alt="" src="' + imageUrl + 'd/de/Icon_Hero_Type_Duo.png/revision/latest/scale-to-width-down/20?cb=20220410030228" decoding="async" width="20" height="20" data-image-name="Icon Hero Type Duo.png" data-image-key="Icon_Hero_Type_Duo.png" data-src="' + imageUrl + 'd/de/Icon_Hero_Type_Duo.png/revision/latest/scale-to-width-down/20?cb=20220410030228" class=" lazyloaded"> Duo',
 			info: '[<a href="../Category:Duo_Heroes" target=_blank>?</a>]',
@@ -87,8 +92,18 @@
 		},
 		{
 			data: 'aided',
-			label: '<img alt="" src="' + imageUrl + '5/56/Icon_tamer.webp/revision/latest/scale-to-width-down/20?cb=20240917051537" decoding="async" width="20" height="20" data-image-name="Icon Attuned Skill.png" data-image-key="' + imageUrl + '5/56/Icon_tamer.webp/revision/latest/scale-to-width-down/20?cb=20240917051537" class=" lazyloaded"> Attuned',
+			label: '<img alt="" src="' + imageUrl + '5/56/Icon_tamer.webp/revision/latest/scale-to-width-down/20?cb=20240917051537" decoding="async" width="20" height="20" data-image-name="Icon Attuned Skill.png" data-image-key="' + imageUrl + '5/56/Icon_tamer.webp/revision/latest/scale-to-width-down/20?cb=20240917051537" class=" lazyloaded"> Aided',
 			info: '[<a href="../Category:Aided_Heroes" target=_blank>?</a>]',
+		},
+		{
+			data: 'entwined',
+			label: '<img alt="" src="' + imageUrl + '0/08/Icon_Connect_7.webp/revision/latest/scale-to-width-down/20?cb=20250916042918" decoding="async" width="20" height="20" data-image-name="Icon Attuned Skill.png" data-image-key="' + imageUrl + '0/08/Icon_Connect_7.webp/revision/latest/scale-to-width-down/20?cb=20250916042918" class=" lazyloaded"> Entwined',
+			info: '[<a href="../Category:Entwined_Heroes" target=_blank>?</a>]',
+		},
+		{
+			data: 'vista',
+			label: '<img alt="" src="' + imageUrl + '0/0f/Vignette.png/revision/latest/scale-to-width-down/20?cb=20260908031057" decoding="async" width="20" height="20" data-image-name="Icon Attuned Skill.png" data-image-key="' + imageUrl + '0/0f/Vignette.png/revision/latest/scale-to-width-down/20?cb=20260908031057" class=" lazyloaded"> Vista',
+			info: '[<a href="../Category:Vista_Heroes" target=_blank>?</a>]',
 		}
 	];
 

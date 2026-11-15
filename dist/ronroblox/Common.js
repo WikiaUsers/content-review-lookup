@@ -153,7 +153,10 @@ UserTagsJS.modules.custom = {
 	'The Ukulele Man': ['former-cm'],
 	'Alan Builder': ['former-cm'],
 	'Kaisergluck': ['former-cm'],
+	'DarkTonics': ['former-cm'],
 	'Therealusman': ['former-cm'],
+	'Zarc.0724': ['former-cm'],
+	'Quinncm': ['former-cm'],
 	'DragooNit': ['former-cm'],
 	'Silkened': ['former-cm'],
 	
@@ -192,6 +195,209 @@ mw.loader.using('mediawiki.api').then(function () {
             setTimeout(function () { busy = false; }, 5000);
         });
     });
+});
+
+/* =============================================
+   MODIFIER CALCULATOR RIGHT RAIL & MODAL 
+   ============================================= */
+mw.loader.using(['mediawiki.util', 'mediawiki.api']).then(function() {
+    
+    var modalHTML = `
+    <div id="mc-modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.9); z-index: 99999; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box;">
+        <div id="mc-modal-content" style="position: relative; width: 100%; height: 100%; max-width: 1400px; background: #111; border: 2px solid #800000; border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 0 30px rgba(0,0,0,0.9);">
+            
+            <div id="mc-modal-header" style="position: relative; z-index: 10; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background: #1a1a1b; border-bottom: 1px solid #3a3a3b; color: white; flex-shrink: 0;">
+                <span style="font-weight: bold; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; display: flex; align-items: center;">
+                    <span class="mc-beta-badge">BETA</span>Modifier Calculator
+                </span>
+                <div style="display: flex; align-items: center;">
+                    <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #aaa; cursor: pointer; margin-right: 20px; user-select: none;">
+                        <input type="checkbox" id="mc-sticky-controls-toggle" style="width: 14px; height: 14px; accent-color: #800000; cursor: pointer;">
+                        Pin Controls
+                    </label>
+                    <a href="/wiki/Modifier_Calculator" target="_blank" rel="noopener" style="color: #86abe5; text-decoration: none; margin-right: 15px; font-size: 13px;">View Documentation ↗</a>
+                    <button id="mc-close-modal" style="background: none; border: none; color: #888; font-size: 28px; cursor: pointer; line-height: 1;">&times;</button>
+                </div>
+            </div>
+
+            <div id="mc-modal-body" style="flex: 1; background: #111; color: #fff; padding: 20px; box-sizing: border-box; opacity: 0; transition: opacity 0.1s ease-in-out; overflow-y: auto; position: relative;">
+                <div style="text-align: center; color: #888; margin-top: 50px;">Loading calculator...</div>
+            </div>
+        </div>
+    </div>`;
+    $('body').append(modalHTML);
+
+    var $overlay = $('#mc-modal-overlay');
+    var $body = $('#mc-modal-body');
+    var hasLoaded = false;
+    var $stickyWrapper = null;
+
+    function updateStickyState() {
+        if (!$stickyWrapper || !$stickyWrapper.length) return;
+        var isEnabled = $('#mc-sticky-controls-toggle').prop('checked');
+        var hasModifiers = $stickyWrapper.closest('#mc-wrap').find('#mc-sections .mc-section').length > 0;
+
+        if (isEnabled && hasModifiers) {
+            $stickyWrapper.addClass('sticky-active');
+        } else {
+            $stickyWrapper.removeClass('sticky-active');
+        }
+        
+        localStorage.setItem('mcStickyControls', isEnabled ? 'true' : 'false');
+    }
+
+    $(document).on('change', '#mc-sticky-controls-toggle', updateStickyState);
+
+    function wrapControls() {
+        if ($body.find('#mc-sticky-controls').length > 0) return;
+        
+        var $wrap = $body.find('#mc-wrap');
+        if ($wrap.length === 0) return;
+        
+        var $controls = $wrap.find('> .mc-page-header, > .mc-row, > #mc-loaded-chips, > #mc-current-rp-selector, > .mc-result-card, > .mc-tabs');
+        
+        if ($controls.length > 0) {
+            var $wrapper = $('<div id="mc-sticky-controls" class="mc-sticky-wrapper"></div>');
+            
+            $wrapper.append($controls);
+            
+            var $panelToggle = $wrap.find('> #mc-panel-toggle');
+            var $filtersAndSearch = $panelToggle.children().not('.mc-global-select, #mc-selected-list, #mc-sections');
+            $wrapper.append($filtersAndSearch);
+            
+            $wrap.prepend($wrapper);
+            
+            $stickyWrapper = $wrapper;
+            
+            var $sections = $wrap.find('#mc-sections');
+            if ($sections.length > 0) {
+                var listObserver = new MutationObserver(function() {
+                    updateStickyState();
+                });
+                listObserver.observe($sections[0], { childList: true, subtree: true });
+            }
+
+            updateStickyState();
+            $body.css('opacity', '1');
+        }
+    }
+
+    $(document).on('click', '#mc-open-modal-btn', function(e) {
+        e.preventDefault();
+        
+        var isStickySaved = localStorage.getItem('mcStickyControls') !== 'false';
+        $('#mc-sticky-controls-toggle').prop('checked', isStickySaved);
+
+        $overlay.css('display', 'flex');
+        $('body').css('overflow', 'hidden');
+
+        if (!hasLoaded) {
+            $body.css('opacity', '0');
+            
+            new mw.Api().get({
+                action: 'parse',
+                page: 'Template:ModifierTool',
+                format: 'json'
+            }).done(function(data) {
+                if (data && data.parse && data.parse.text && data.parse.text['*']) {
+                    $body.html(data.parse.text['*']);
+                } else {
+                    $body.html('<div style="color: #f44336; text-align: center; margin-top: 50px;">Failed to load calculator data. Please try again.</div>');
+                    $body.css('opacity', '1');
+                    return;
+                }
+                hasLoaded = true;
+                mw.hook('wikipage.content').fire($body);
+
+                var observer = new MutationObserver(function(mutations) {
+                    if ($body.find('#mc-wrap > .mc-row').length > 0) {
+                        observer.disconnect();
+                        wrapControls();
+                    }
+                });
+                observer.observe($body[0], { childList: true, subtree: true });
+
+                setTimeout(function() { $body.css('opacity', '1'); }, 1000);
+
+            }).fail(function() {
+                $body.html('<div style="color: #f44336; text-align: center; margin-top: 50px;">Failed to load calculator data. Please try again.</div>');
+                $body.css('opacity', '1');
+            });
+        } else {
+            updateStickyState();
+            $body.css('opacity', '1');
+        }
+    });
+
+    function closeModal() {
+        $overlay.hide();
+        $('body').css('overflow', '');
+    }
+    $(document).on('click', '#mc-close-modal', closeModal);
+    $overlay.on('click', function(e) { if (e.target === e.currentTarget) closeModal(); });
+    $(document).on('keydown', function(e) { if (e.key === "Escape" && $overlay.is(':visible')) closeModal(); });
+
+    var railTries = 0;
+    var checkRail = setInterval(function() {
+        if (++railTries > 150) { clearInterval(checkRail); return; }
+        
+        var $rail = $('#WikiaRail');
+        
+        if ($rail.length) {
+            clearInterval(checkRail);
+            
+            if ($('#mc-open-modal-btn').length === 0) {
+                var railHTML = `
+                <div id="mc-custom-rail-module-wrapper" style="width: 100%;">
+                    <div id="mc-custom-rail-module" class="rail-module" style="background: #1a1a1b; border: 1px solid #3a3a3b; border-radius: 6px; padding: 16px; color: #fff; text-align: center; margin-bottom: 16px; box-sizing: border-box; width: 100% !important; min-width: 100% !important; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
+                        <h3 style="margin-top: 0; font-size: 15px; color: #fff; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; display: flex; justify-content: center; align-items: center;">
+                            <span class="mc-beta-badge">BETA</span>Modifier Calculator
+                        </h3>
+                        <p style="font-size: 13px; color: #888; margin-bottom: 16px; line-height: 1.4;">Calculate how modifiers affect your stats in-game.</p>
+                        <button id="mc-open-modal-btn" class="wds-button" style="width: 100%; background: #800000; color: #fff; border: none; padding: 10px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; box-sizing: border-box;">
+                            Launch Calculator
+                        </button>
+                    </div>
+                    <hr style="border: none !important; border-top: 1px solid #3a3a3b !important; margin: 15px 0 !important;">
+                </div>`;
+                
+                var $wrapper = $(railHTML);
+                
+                var enforcePosition = function() {
+                    var $discord = $rail.find('.discord-module, [class*="discord"]').first();
+                    var $recentImages = $rail.find('.rail-module').filter(function() {
+                        return $(this).text().toLowerCase().includes('recent images');
+                    }).first();
+
+                    if ($discord.length) {
+                        if ($wrapper.prev()[0] !== $discord[0]) {
+                            $wrapper.insertAfter($discord);
+                        }
+                    } else if ($recentImages.length) {
+                        if ($wrapper.next()[0] !== $recentImages[0]) {
+                            $wrapper.insertBefore($recentImages);
+                        }
+                    } else {
+                        if ($wrapper.parent().length === 0) {
+                            $rail.append($wrapper);
+                        }
+                    }
+                };
+
+                enforcePosition();
+
+                var observer = new MutationObserver(function() {
+                    enforcePosition();
+                });
+
+                observer.observe($rail[0], { childList: true });
+                
+                setTimeout(function() {
+                    observer.disconnect();
+                }, 5000);
+            }
+        }
+    }, 100); 
 });
 
 // Load External .js

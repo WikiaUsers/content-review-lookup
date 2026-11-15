@@ -12,8 +12,7 @@ window.DiscordBannerSettings = {
 // Extra modules for the right rail
 window.AddRailModule = [
     {page: 'Template:WikiRules', prepend: true},
-    'Template:ExtraDiscord',
-    'Template:Calculator'
+    'Template:ExtraDiscord'
 ];
 
 /*----------------------------------------*/

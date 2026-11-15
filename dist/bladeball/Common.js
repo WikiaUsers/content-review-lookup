@@ -27,10 +27,8 @@ importArticles({
     articles: ['MediaWiki:PageStatus.js']
 });
 
-if (mw.config.get('wgPageName') === 'Sword_Skins_TEST') {
+var swordPages = ['Sword_Skins', 'Sword_Skins_TEST'];
+if (swordPages.indexOf(mw.config.get('wgPageName')) !== -1) {
 	importArticle({ type: 'script', article: 'MediaWiki:HoverTooltip.js' });
-}
-
-if (mw.config.get('wgPageName') === 'Sword_Skins_TEST') {
 	importArticle({ type: 'script', article: 'MediaWiki:SwordFilter.js' });
 }

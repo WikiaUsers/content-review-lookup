@@ -85,3 +85,15 @@ importArticles({
         'u:dev:MediaWiki:UTCClock/code.js',
     ]
 });
+
+
+window.UserTagsJS = {
+    modules: {},
+    tags: {
+        sss2026first: { u: 'SPOOKY SHIVERING STORYTIME WINNER' }
+    }
+};
+
+UserTagsJS.modules.custom = {
+    'Chaoscrafted': ['sss2026first']
+};

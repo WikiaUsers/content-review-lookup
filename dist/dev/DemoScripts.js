@@ -611,6 +611,16 @@
             styles: 'MediaWiki:Global_Lua_Modules/Quote.css'
         },
 
+        RatingSystem: {
+            page: 'RatingSystem',
+            scripts: 'MediaWiki:RatingSystem.js',
+            exec: function () {
+				window.RatingSystemConfig = {
+					ledgerTitle: 'RatingSystem/ledger',
+				};
+            }
+        },
+
         ReferencePopups: {
             page: 'ReferencePopups/demo',
             scripts: 'MediaWiki:ReferencePopups/custom.js',

@@ -54,7 +54,7 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function(){
         populateProfileEditor: function(data) {
             var $liEdit,
                 $anchorEdit;
-            $anchorEdit = $('<a href ="/wiki/' + data.title + '?diff=' + data.revid + '">' + data.timestamp.split('T')[0] + '</a>')
+            $anchorEdit = $('<a href ="/wiki/' + mw.html.escape(data.title) + '?diff=' + data.revid + '">' + data.timestamp.split('T')[0] + '</a>')
             $liEdit = $('<li class = "editDate"><p>Joined Wiki since: </p>' + '</li>');
             $liEdit.find('p').append($anchorEdit);
             $newul.append($liEdit);

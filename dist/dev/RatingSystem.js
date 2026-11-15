@@ -17,7 +17,7 @@ Optional configuration:
 	};
 
 Hook for add-ons: mw.hook('RatingSystem.voted') is fired after each saved vote, once the widget shows the new
-score, with { page, user, vote, previousVote, ledgerTitle }. vote and previousVote are 1, -1 or 0 (no vote).
+score, with { page, user, vote, previousVote, ledgerTitle, score }. vote and previousVote are 1, -1 or 0 (no vote).
 
 */
 mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
@@ -451,7 +451,8 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
 				user: userName,
 				vote: result.vote,
 				previousVote: result.previousVote,
-				ledgerTitle: result.ledgerTitle
+				ledgerTitle: result.ledgerTitle,
+				score: state.score
 			});
 		} catch (error) {
 			console.error('[RatingSystem] A RatingSystem.voted handler failed:', error);

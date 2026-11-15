@@ -23,7 +23,7 @@ $(document).ready(function() {
     $("span#battleInput").html('<select id="expBattle" style="background-color:var(--theme-page-background-color--secondary,hsl(var(--page-background--dark))); color:white; font-family: rubik,helvetica,arial,sans-serif; border: 1px solid var(--theme-border-color); border-radius: 5px;"><option value="1">Wild</option><option value="1.5">Trainer</option><option value="3">Corrupt</option></select>');
     $("span#loomianIDInput").html('<input type="checkbox" id="expLoomianID"></input>');
     $("span#masteryInput").html('<input onClick="this.select();" type="text" value="0" id="expMastery" style="text-align: right; width: 30px; background-color:var(--theme-page-background-color--secondary,hsl(var(--page-background--dark))); color:white; font-family: rubik,helvetica,arial,sans-serif; border: 1px solid var(--theme-border-color); border-radius: 5px;"></input>');
-	$("span#participationInput").html('<select id="expParticipation" style="background-color:var(--theme-page-background-color--secondary,hsl(var(--page-background--dark))); color:white; font-family: rubik,helvetica,arial,sans-serif; border: 1px solid var(--theme-border-color); border-radius: 5px;"><option value="1">Participated</option><option value="0">In Party</option><option value="0.25">On Bench</option></select>');
+	$("span#participationInput").html('<select id="expParticipation" style="background-color:var(--theme-page-background-color--secondary,hsl(var(--page-background--dark))); color:white; font-family: rubik,helvetica,arial,sans-serif; border: 1px solid var(--theme-border-color); border-radius: 5px;"><option value="1">Participated</option><option value="0.5">In Party</option><option value="1">On Bench</option></select>');
 	$("span#carolInput").html('<input type="checkbox" id="expCarol"></input>');
 	
 	// Input Interpreter and Result Displayer
@@ -63,12 +63,7 @@ $(document).ready(function() {
     		var expParticipation = 1;
     	}
     	else if(document.getElementById("expBoost").checked) {
-    		if(document.getElementById("expParticipation").selectedIndex == 1) {
-    			var expParticipation = 0.5;
-    		}
-    		else {
-    			var expParticipation = 0.75;
-    		}
+    		var expParticipation = 1;
     	}
     	else {
     		var expParticipation = document.getElementById("expParticipation").value;
