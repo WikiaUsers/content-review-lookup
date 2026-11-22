@@ -7,14 +7,14 @@ var pageName = mw.config.get('wgPageName');
 var elementsII = document.getElementsByClassName("IntegrationInstagram");
 for (var e=0; e<elementsII.length; e++){
 	var username = elementsII[e].getAttribute("data-username");
-    $(elementsII[e]).append('<iframe src="https://www.instagram.com/'+username+'/embed" width=100% height=820 frameborder="0" allowfullscreen="allowfullscreen"></iframe>');
+    $(elementsII[e]).append('<iframe src="https://www.instagram.com/'+encodeURIComponent(username)+'/embed" width=100% height=820 frameborder="0" allowfullscreen="allowfullscreen"></iframe>');
 }
 
 // Pour tous les balises "IntegrationTiktok", intégrer un embed selon leur username
 var elementsIT = document.getElementsByClassName("IntegrationTiktok");
 for (var e=0; e<elementsIT.length; e++){
 	var username = elementsIT[e].getAttribute("data-username");
-    $(elementsIT[e]).append('<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@'+username+'" data-unique-id="'+username+'" data-embed-type="creator" style="max-width: 780px; min-width: 288px;" > <section> <a target="_blank" href="https://www.tiktok.com/@'+username+'?refer=creator_embed">@'+username+'</a> </section> </blockquote> <script async src="https://www.tiktok.com/embed.js"></script>');
+    $(elementsIT[e]).append('<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@'+encodeURIComponent(username)+'" data-unique-id="'+encodeURIComponent(username)+'" data-embed-type="creator" style="max-width: 780px; min-width: 288px;" > <section> <a target="_blank" href="https://www.tiktok.com/@'+encodeURIComponent(username)+'?refer=creator_embed">@'+encodeURIComponent(username)+'</a> </section> </blockquote> <script async src="https://www.tiktok.com/embed.js"></script>');
 }
 
 /************************************************************************/

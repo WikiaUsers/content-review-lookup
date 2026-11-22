@@ -189,4 +189,34 @@ mw.hook('wikipage.content').add(function($content) {
     });
 });
 
+// ---------------------------------------------------------------------
+//          DIALOGUE BOX SWITCH
+// ---------------------------------------------------------------------
+
+$(document).on('click', '.dialogue-tab', function (e) {
+
+	const type = $(this).data('type');
+	const wrapper = $(this).closest('.dialogue-wrapper')[0];
+
+	if (!wrapper) return;
+
+	wrapper.querySelectorAll(
+		'.dialogue-eng, .dialogue-kanji, .dialogue-romaji'
+	).forEach(function (el) {
+		el.style.display = 'none';
+	});
+
+	const target = wrapper.querySelector('.dialogue-' + type);
+
+	if (target) {
+		target.style.display = 'block';
+	}
+
+	wrapper.querySelectorAll('.dialogue-tab').forEach(function (el) {
+		el.classList.remove('dialogue-tab-active');
+	});
+
+	this.classList.add('dialogue-tab-active');
+});
+
 // </syntax type="javascript">

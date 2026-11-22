@@ -158,5 +158,5 @@ $('.spoiler_on').click(function () {
 
 /* Configurazione dell'orologio */ 
 window.UTCClockConfig = {
-    format: '%2I:%2M:%2S %p %{Domenica;Lunedì;Martedì;Mercoledì;Giovedì;Venerdì;Sabato}w, %2d %{Gennaio;Febbraio;Marzo;Aprile;Maggio;Giugno;Luglio;Agosto;Settembre;Ottobre;Novembre;Dicembre}m %Y (UTC+1)',
+    format: '%2I:%2M:%2S %p %{Domenica;Lunedì;Martedì;Mercoledì;Giovedì;Venerdì;Sabato}w, %2d %{Gennaio;Febbraio;Marzo;Aprile;Maggio;Giugno;Luglio;Agosto;Settembre;Ottobre;Novembre;Dicembre}m %Y (UTC)',
 }

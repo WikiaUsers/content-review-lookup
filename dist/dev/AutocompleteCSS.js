@@ -1,6 +1,6 @@
 /**
  * @file AutocompleteCSS.js ([[w:c:dev:MediaWiki:AutocompleteCSS.js]])
- * @file Database ([[w:c:dev:MediaWiki:Custom-AutocompleteCSS/presets.json]])
+ * @file Database ([[w:c:dev:MediaWiki:Custom-AutocompleteCSS.json]])
  * @author 0.Phixley ([[User:0.Phixley]])
  * @version 1.0.0
  * @license CC BY-SA 3.0
@@ -54,7 +54,7 @@
  * // Configure AutocompleteCSS before loading the script.
  * window.AutocompleteCSS = {
  *     settings: {
- *         propertiesPage: 'MediaWiki:Custom-AutocompleteCSS/presets.json',
+ *         propertiesPage: 'MediaWiki:Custom-AutocompleteCSS.json',
  *         menuGap: 1,
  *         offsetX: 0,
  *         offsetY: 0,
@@ -91,7 +91,7 @@
     AutocompleteCSS.settings = AutocompleteCSS.settings || {};
     AutocompleteCSS.colors = AutocompleteCSS.colors || {};
     const defaultSettings = {
-        propertiesPage: 'MediaWiki:Custom-AutocompleteCSS/presets.json',
+        propertiesPage: 'MediaWiki:Custom-AutocompleteCSS.json',
         menuGap: 1,
         offsetX: 0,
         offsetY: 0,

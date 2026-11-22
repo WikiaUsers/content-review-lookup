@@ -1140,3 +1140,14 @@ $(function() {
     });
 });
 /* END OF BOSS DIFFICULTY SYSTEM RELATED SCRIPTS */
+
+/* START OF EXPERIENCE SHARING CALCULATOR */
+$(function () {
+    if (mw.config.get('wgPageName') === 'Experience_Sharing') {
+        importArticles({
+            type: 'script',
+            article: 'MediaWiki:Experience_Sharing.js'
+        });
+    }
+});
+/* END OF EXPERIENCE SHARING CALCULATOR */

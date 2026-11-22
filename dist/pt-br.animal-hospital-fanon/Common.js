@@ -44,3 +44,21 @@ window.RatingSystemConfig = {
 window.RatedReasonsConfig = {
     notify: false
 };
+window.DeleteRatingsConfig = {
+	adminGroups : ['sysop', 'content-moderator', 'threadmoderator']
+};
+window.RatingMilestonesConfig = {
+	disable: false,
+	leaderboardTitle: 'Ranking de Classificação',
+	maxEntries: 100,
+	minScore: 1
+};
+
+window.RatingMilestonesTiers = [
+	{ name: 'Bronze', score: 1, color: '#a66b42' },
+	{ name: 'Prata', score: 6, color: '#929da8' },
+	{ name: 'Ouro', score: 9, color: '#c49a32' },
+	{ name: 'Platina', score: 12, color: '#428b9b' },
+	{ name: 'Diamante', score: 18, color: '#537fc7' },
+	{ name: 'Lendário', score: 30, color: '#8556b8' }
+];

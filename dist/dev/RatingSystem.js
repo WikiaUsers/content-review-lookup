@@ -1,9 +1,9 @@
 /*
 Rating System
-Author: [[User:!Davin012613]]
+Author: [[User:!Davin012613]] and [[User:Eroll5]]
 Description: Adds a rating system to every page. You can dislike or like pages.
 (This script was taken from the JTOH wiki but was expanded on so it had a dislike system as well)
-
+CSS Page: [[MediaWiki:RatingSystem.css]]
 
 Optional configuration:
 

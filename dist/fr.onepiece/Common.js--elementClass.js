@@ -1,7 +1,7 @@
-/* Test if an element has a certain class **************************************
+/* Teste si un élément a une certaine classe **************************************
  *
- * Description: Uses regular expressions and caching for better performance.
- * Maintainers: User:Mike Dillon, User:R. Koot, User:SG
+ * Description : Utilise des expressions régulières et la mise en cache pour améliorer les performances.
+ * Maintenance : Utilisateur:Mike Dillon, Utilisateur:R. Koot, Utilisateur:SG
  */
  
 var hasClass = (function () {
@@ -24,7 +24,7 @@ function getElementsByClass (node, className, tagName) {
 	return array;
  }
  
-/* Creates the method getElementsByClass, if unsupported from the browser */
+/* Crée la méthode getElementsByClass si elle n'est pas prise en charge par le navigateur */
 if(!document.getElementsByClass) document.getElementsByClass = function(className) {
 	return getElementsByClass(document, className, '*');
 };

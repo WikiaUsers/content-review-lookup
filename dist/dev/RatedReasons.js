@@ -1,3 +1,4 @@
+
 /*
 Authors: !Davin012613 and Eroll5
 Description: An Addon for RatingSystem that allows Users to send their messages to sysop members.
@@ -6,14 +7,14 @@ It listens to mw.hook('RatingSystem.voted'), which RatingSystem fires after each
 the reasons in the same ledger. It also uses the maxRetries option of window.RatingSystemConfig.
 
     window.RatedReasonsConfig = {
-        notify: true,              // false: only save the reason, do not send it to anyone
-        selectRecipients: false,   // true: the voter chooses who receives the reason (loads AdminSelect);
-                                   // false: it is sent to everyone in the groups below
-        group: 'sysop',            // user group(s) that receive the reason: 'sysop' or ['sysop', 'bureaucrat']
-        exempt: []                 // extra user names that never receive it, e.g. ['Some bot']
+        notify: true,
+        selectRecipients: false,
+        group: 'sysop',
+        additional: [],
+        exempt: []
     };
-
 */
+
 mw.loader.using([
     'mediawiki.api',
     'mediawiki.util'
@@ -29,6 +30,7 @@ mw.loader.using([
         notify: true,
         selectRecipients: false,
         group: 'sysop',
+        additional: [],
         exempt: []
     }, window.RatedReasonsConfig);
 
@@ -36,32 +38,53 @@ mw.loader.using([
         return String(name).replace(/_/g, ' ').trim().toLowerCase();
     }
 
-    const exemptNames = [].concat(reasonsConfig.exempt || []).map(normalizeName).filter(Boolean);
+    function normalizeUser(name) {
+        return String(name).replace(/%2C/gi, ',').trim().replace(/_/g, ' ');
+    }
+
+    const exemptNames = [].concat(reasonsConfig.exempt || [])
+        .map(normalizeName)
+        .filter(Boolean);
+
+    const additionalNames = [].concat(reasonsConfig.additional || [])
+        .map(function (name) {
+            return String(name).trim().replace(/_/g, ' ');
+        })
+        .filter(Boolean);
 
     const targetGroups = (function () {
+        if (reasonsConfig.group === null) {
+            return [];
+        }
+
         const raw = Array.isArray(reasonsConfig.group)
             ? reasonsConfig.group
-            : [reasonsConfig.group || 'sysop'];
+            : [reasonsConfig.group];
 
-        const groups = raw
+        return raw
             .map(function (group) {
                 return String(group).trim();
             })
             .filter(function (group, index, list) {
                 return group && list.indexOf(group) === index;
             });
-
-        return groups.length ? groups : ['sysop'];
     }());
 
-    const maxRetries = $.extend({ maxRetries: 3 }, window.RatingSystemConfig).maxRetries;
+    const maxRetries = $.extend(
+        { maxRetries: 3 },
+        window.RatingSystemConfig
+    ).maxRetries;
 
     function usesSelector() {
         return Boolean(reasonsConfig.notify && reasonsConfig.selectRecipients) &&
             typeof window.RatedReasonsRecipientSelector === 'function';
     }
 
-    if (reasonsConfig.notify && reasonsConfig.selectRecipients && typeof importArticles === 'function') {
+    if (
+        reasonsConfig.notify &&
+        reasonsConfig.selectRecipients &&
+        typeof importArticles === 'function'
+    ) {
         importArticles({
             type: 'script',
             articles: [
@@ -124,11 +147,6 @@ mw.loader.using([
         });
     }
 
-    // Same normalisation as RatingSystem
-    function normalizeUser(name) {
-        return name.replace(/%2C/gi, ',').trim().replace(/_/g, ' ');
-    }
-
     function getLedger(title) {
         return request(api.get({
             action: 'query',
@@ -143,7 +161,11 @@ mw.loader.using([
             const page = data.query && data.query.pages && data.query.pages[0];
 
             if (page && page.missing) {
-                return { content: '', timestamp: null, startTimestamp: data.curtimestamp };
+                return {
+                    content: '',
+                    timestamp: null,
+                    startTimestamp: data.curtimestamp
+                };
             }
 
             const revision = page && page.revisions && page.revisions[0];
@@ -170,7 +192,9 @@ mw.loader.using([
         if (reasonsConfig.notify) {
             question += usesSelector()
                 ? '\n\nYou will be able to choose which administrator(s) receive your reason.'
-                : '\n\nYour reason will be sent to: ' + targetGroups.join(', ') + '.';
+                : '\n\nYour reason will be sent to: ' +
+                    (targetGroups.length ? targetGroups.join(', ') : 'additional users only') +
+                    '.';
         }
 
         const reason = window.prompt(question, '');
@@ -252,10 +276,7 @@ mw.loader.using([
             const params = {
                 action: 'edit',
                 title: title,
-                summary:
-                    'Added rating reason for [[' +
-                    pageName +
-                    ']]',
+                summary: 'Added rating reason for [[' + pageName + ']]',
                 text: updatedLines.join('\n'),
                 minor: true,
                 watchlist: 'nochange',
@@ -370,9 +391,57 @@ mw.loader.using([
             aulimit: 'max',
             auprop: 'groups'
         }).then(null, function (error) {
-            console.warn('RatingsNotifications: could not list the members of "' + group + '"', error);
+            console.warn(
+                'RatedReasons: could not list members of "' + group + '"',
+                error
+            );
             return [];
         });
+    }
+
+    function getAdditionalUsers() {
+        if (!additionalNames.length) {
+            return Promise.resolve([]);
+        }
+
+        const uniqueNames = additionalNames.filter(function (name, index, list) {
+            return list.findIndex(function (item) {
+                return normalizeName(item) === normalizeName(name);
+            }) === index;
+        });
+
+        const users = [];
+
+        function fetchUsers(names) {
+            if (!names.length) {
+                return Promise.resolve(users);
+            }
+
+            const batch = names.splice(0, 50);
+
+            return request(api.get({
+                action: 'query',
+                list: 'users',
+                ususers: batch.join('|'),
+                usprop: 'groups',
+                formatversion: 2
+            })).then(function (data) {
+                const results =
+                    data.query && data.query.users
+                        ? data.query.users
+                        : [];
+
+                results.forEach(function (user) {
+                    if (user.userid && user.name) {
+                        users.push(user);
+                    }
+                });
+
+                return fetchUsers(names);
+            });
+        }
+
+        return fetchUsers(uniqueNames.slice());
     }
 
     let abuseFilterName = null;
@@ -386,11 +455,18 @@ mw.loader.using([
                 amlang: mw.config.get('wgContentLanguage'),
                 formatversion: 2
             })).then(function (data) {
-                const message = data.query && data.query.allmessages && data.query.allmessages[0];
+                const message = data.query &&
+                    data.query.allmessages &&
+                    data.query.allmessages[0];
 
-                return message && typeof message.content === 'string' ? normalizeName(message.content) : '';
+                return message && typeof message.content === 'string'
+                    ? normalizeName(message.content)
+                    : '';
             }, function (error) {
-                console.warn('RatingsNotifications: could not read the name of the Abuse filter account', error);
+                console.warn(
+                    'RatedReasons: could not read Abuse filter account name',
+                    error
+                );
                 return '';
             });
         }
@@ -398,7 +474,6 @@ mw.loader.using([
         return abuseFilterName;
     }
 
-    // Users who must not receive the message
     function isExempt(username, groups, filterName) {
         const norm = normalizeName(username);
 
@@ -420,15 +495,18 @@ mw.loader.using([
     function getRecipients() {
         return Promise.all([
             Promise.all(targetGroups.map(getGroupMembers)),
+            getAdditionalUsers(),
             getAbuseFilterName()
         ]).then(function (loaded) {
-            const results = loaded[0];
-            const filterName = loaded[1];
+            const groupResults = loaded[0];
+            const additionalResults = loaded[1];
+            const filterName = loaded[2];
+
             const byName = Object.create(null);
 
-            results.forEach(function (list) {
+            groupResults.concat([additionalResults]).forEach(function (list) {
                 list.forEach(function (user) {
-                    byName[user.name] = user;
+                    byName[normalizeName(user.name)] = user;
                 });
             });
 
@@ -441,18 +519,21 @@ mw.loader.using([
                 });
 
             if (recipients.length && usesSelector()) {
-                return Promise.resolve(window.RatedReasonsRecipientSelector(recipients)).then(function (selected) {
+                return Promise.resolve(
+                    window.RatedReasonsRecipientSelector(recipients)
+                ).then(function (selected) {
                     if (!Array.isArray(selected)) {
                         return null;
                     }
 
                     const allowed = Object.create(null);
+
                     recipients.forEach(function (user) {
-                        allowed[user.name] = user;
+                        allowed[normalizeName(user.name)] = user;
                     });
 
                     return selected.map(function (name) {
-                        return allowed[String(name)] || null;
+                        return allowed[normalizeName(name)] || null;
                     }).filter(Boolean);
                 });
             }
@@ -536,17 +617,18 @@ mw.loader.using([
 
         return getRecipients().then(function (recipients) {
             if (recipients === null) {
-                mw.notify('Rating reason saved. Notification skipped.', { type: 'success' });
+                mw.notify(
+                    'Rating reason saved. Notification skipped.',
+                    { type: 'success' }
+                );
                 return;
             }
 
             if (!recipients.length) {
                 mw.notify(
-                    'The rating was saved, but there is nobody to notify in the group(s): ' +
-                    targetGroups.join(', ') + '.',
+                    'The rating was saved, but there are no eligible recipients.',
                     { type: 'warn' }
                 );
-
                 return;
             }
 
@@ -563,7 +645,8 @@ mw.loader.using([
                     );
                 } else {
                     mw.notify(
-                        'Rating reason sent to ' + sent + ' of ' + recipients.length + ' users.',
+                        'Rating reason sent to ' + sent + ' of ' +
+                        recipients.length + ' users.',
                         { type: 'warn' }
                     );
                 }
@@ -580,7 +663,6 @@ mw.loader.using([
         }));
     }
 
-    // { vote, ledgerTitle, ... } from the RatingSystem.voted hook
     function handleVote(data) {
         if (!data || !data.vote) {
             return Promise.resolve();
@@ -610,7 +692,7 @@ mw.loader.using([
         queue = queue.then(function () {
             return handleVote(data);
         }).then(null, function (error) {
-            console.error('RatingsNotifications:', error);
+            console.error('RatedReasons:', error);
 
             mw.notify(
                 'The vote was saved, but the rating reason could not be processed.',

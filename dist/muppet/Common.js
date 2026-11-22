@@ -141,3 +141,30 @@ sels.forEach((sel)=>{$(sel).html((_, c)=>c.replace(/^[\s\n\r\t]+/, '').replace(/
 })(window, document, jQuery);
 
 /* INTERNAL LINKS END */
+
+
+/* TABLE CELL LINKS BEGIN */
+
+$(function() {
+    $('.celllinks tr').each(function() {
+        var row = $(this);
+        var link = row.find('td:first a').first();
+
+        if (link.length) {
+            var url = link.attr('href');
+
+            link.hide();
+            row.css('cursor', 'pointer');
+
+            row.find('td').on('click', function(e) {
+                if ($(e.target).closest('a').length) {
+                    return;
+                }
+
+                window.location.href = url;
+            });
+        }
+    });
+});
+
+/* TABLE CELL LINKS END */

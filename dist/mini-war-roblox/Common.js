@@ -1081,20 +1081,28 @@ mw.hook('wikipage.content').add(function ($content) {
       var m = Math.floor((left % 3600) / 60);
       var s = left % 60;
       if (el.classList.contains('mw-cd-boxes')) {
-        el.innerHTML =
-          (pre ? '<span class="mw-cd-pre">' + pre + '</span>' : '') +
-          '<span class="mw-cd-cell"><b>' +
-          d +
-          '</b><i>days</i></span>' +
-          '<span class="mw-cd-cell"><b>' +
-          pad(h) +
-          '</b><i>hours</i></span>' +
-          '<span class="mw-cd-cell"><b>' +
-          pad(m) +
-          '</b><i>min</i></span>' +
-          '<span class="mw-cd-cell"><b>' +
-          pad(s) +
-          '</b><i>sec</i></span>';
+        // built with DOM nodes and textContent, so data-prefix can never inject HTML
+        while (el.firstChild) {
+          el.removeChild(el.firstChild);
+        }
+        if (pre) {
+          var preNode = document.createElement('span');
+          preNode.className = 'mw-cd-pre';
+          preNode.textContent = pre;
+          el.appendChild(preNode);
+        }
+        var parts = [[String(d), 'days'], [pad(h), 'hours'], [pad(m), 'min'], [pad(s), 'sec']];
+        for (var p = 0; p < parts.length; p++) {
+          var cell = document.createElement('span');
+          cell.className = 'mw-cd-cell';
+          var num = document.createElement('b');
+          num.textContent = parts[p][0];
+          var label = document.createElement('i');
+          label.textContent = parts[p][1];
+          cell.appendChild(num);
+          cell.appendChild(label);
+          el.appendChild(cell);
+        }
       } else {
         el.textContent = pre + (d > 0 ? d + 'd ' : '') + pad(h) + 'h ' + pad(m) + 'm ' + pad(s) + 's';
       }
@@ -6333,9 +6341,17 @@ $(function () {
   }
 
   function planeSvg() {
-    return '<svg viewBox="0 0 64 32" width="64" height="32" aria-hidden="true">' +
-      '<path d="M2 14 L40 14 L52 4 L58 4 L52 14 L62 14 L62 18 L52 18 L58 28 L52 28 L40 18 L2 18 Z" fill="currentColor"/>' +
-      '</svg>';
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 64 32');
+    svg.setAttribute('width', '64');
+    svg.setAttribute('height', '32');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M2 14 L40 14 L52 4 L58 4 L52 14 L62 14 L62 18 L52 18 L58 28 L52 28 L40 18 L2 18 Z');
+    path.setAttribute('fill', 'currentColor');
+    svg.appendChild(path);
+    return svg;
   }
 
   function mount(root) {
@@ -6349,7 +6365,7 @@ $(function () {
     var box = el('div', 'mwbm');
     var sky = el('div', 'mwbm-sky');
     var plane = el('div', 'mwbm-plane');
-    plane.innerHTML = planeSvg();
+    plane.appendChild(planeSvg());
     var crate = el('div', 'mwbm-crate');
     sky.appendChild(plane);
     sky.appendChild(crate);
@@ -6587,13 +6603,41 @@ $(function () {
   }
 })();
 
-/* trend arrows */
+/* trend arrows (text nodes are split, no HTML is ever re-parsed) */
+function wrapTrendArrows(root) {
+  var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+  var found = [];
+  var node;
+  while ((node = walker.nextNode())) {
+    if (/[▲▼]/.test(node.nodeValue)) {
+      found.push(node);
+    }
+  }
+  for (var i = 0; i < found.length; i++) {
+    var pieces = found[i].nodeValue.split(/([▲▼])/);
+    var frag = document.createDocumentFragment();
+    for (var j = 0; j < pieces.length; j++) {
+      if (pieces[j] === '') {
+        continue;
+      }
+      if (pieces[j] === '▲' || pieces[j] === '▼') {
+        var arrow = document.createElement('span');
+        arrow.className = 'mw-trend ' + (pieces[j] === '▲' ? 'is-up' : 'is-down');
+        arrow.textContent = pieces[j];
+        frag.appendChild(arrow);
+      } else {
+        frag.appendChild(document.createTextNode(pieces[j]));
+      }
+    }
+    found[i].parentNode.replaceChild(frag, found[i]);
+  }
+}
 mw.hook('wikipage.content').add(function ($content) {
   var cells = $content.find('td, .mw-trend-cell');
   cells.each(function () {
     if (this.getAttribute('data-trend') || !/[▲▼]/.test(this.textContent)) return;
     this.setAttribute('data-trend', '1');
-    this.innerHTML = this.innerHTML.replace(/▲/g, '<span class="mw-trend is-up">▲</span>').replace(/▼/g, '<span class="mw-trend is-down">▼</span>');
+    wrapTrendArrows(this);
   });
   var arrows = $content.find('.mw-trend').get();
   if (!('IntersectionObserver' in window)) { arrows.forEach(function (a) { a.classList.add('is-in'); }); return; }

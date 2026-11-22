@@ -1,10 +1,69 @@
 /* <nowiki> */
-(function () {
+// = [[T:CSS]]相关 & css-toggler =
+(() => {
+    const tCSS = window.tCSS = window.tCSS || {};
+    let masterEnabled = !!tCSS.masterEnabled; // 默认为false
+
+    Object.defineProperty(tCSS, 'masterEnabled', { // 允许从外部调控masterEnabled并实时更新
+        configurable: true,
+        enumerable: true,
+        get: () => masterEnabled,
+        set: value => {
+            masterEnabled = !!value;
+            $('style.import-css').each(function () { // 更新全部
+                $(this).data('tCSSUpdate')();
+            });
+        }
+    });
+
+    // Core
+    mw.hook('wikipage.content').add(() => {
+        $(document)
+            .off('click.tCSSMaster', '.css-toggler').on('click.tCSSMaster', '.css-toggler', () => {
+                tCSS.masterEnabled = !tCSS.masterEnabled;
+            });
+        $('.css-toggler').css('cursor', 'pointer');
+
+        $('span.import-css').each(function () {
+            const $this = $(this),
+                css = mw.util.addCSS($this.attr('data-css')),
+                trigger = $this.attr('data-trigger'),
+                hasTrigger = !!trigger && trigger !== 'none',
+                $trigger = hasTrigger
+                    ? $(`.csstrigger-${trigger}`).css('cursor', 'pointer')
+                    : $();
+            let triggerEnabled = !hasTrigger;
+            const update = () => {
+                css.disabled = !masterEnabled || !triggerEnabled; // masterEnabled将覆盖style的启用状态
+            };
+
+            $(css.ownerNode)
+                .addClass('import-css')
+                .attr({
+                    'data-css-hash': $this.attr('data-css-hash'),
+                    'data-from': $this.attr('data-from'),
+                    'data-trigger': trigger
+                })
+                .data('tCSSUpdate', update); // 暴露以便外部更新
+
+            if ($trigger.length) {
+                $trigger.on('click.tCSSTrigger', () => { // 允许一个trigger控制多个style
+                    triggerEnabled = !triggerEnabled;
+                    update();
+                });
+            }
+
+            update();
+        });
+    });
+})();
+
+// = 其他 =
+(() => {
     'use strict';
     const $body = $('body'),
         $head = $('head'),
         config = mw.config,
-        wgPageName = config.get('wgPageName'),
         wgCategories = config.get('wgCategories'),
         wgScript = config.get('wgScript');
 
@@ -43,7 +102,6 @@
     })();
 
     mw.hook('wikipage.content').add(() => {
-
         // [[Template:JSImport]]
         if (wgCategories.includes('引入JS脚本的页面')) {
             $('span.import-js').each(function () {
@@ -62,43 +120,15 @@
             });
         }
 
-        // [[Template:CSS]]
-        $('span.import-css').each(function () {
-            const $this = $(this),
-                css = mw.util.addCSS($this.attr('data-css')),
-                $style = $(css.ownerNode),
-                trigger = $this.attr('data-trigger');
-            $style
-                .addClass('import-css')
-                .attr({
-                    'data-css-hash': $this.attr('data-css-hash'),
-                    'data-from': $this.attr('data-from'),
-                    'data-trigger': trigger
-                });
-            let triggerOpened = false;
-            if (trigger !== 'none') {
-                css.disabled = true;
-                $(`.csstrigger-${trigger}`)
-                    .css('cursor', 'pointer')
-                    .on('click', () => {
-                        css.disabled = !css.disabled;
-                        triggerOpened = true;
-                    });
-            }
-            $('.css-toggler').on('click', () => {
-                if (trigger !== 'none' && !triggerOpened) return;
-                css.disabled = !css.disabled;
-            });
-        });
-
         // 页顶音频控件
-        $('.audio-toggler').on('click', () => {
-            $('audio').each(function () {
-                this.paused || this.ended
-                    ? this.play()
-                    : this.pause();
+        $(document)
+            .off('click.audioToggler', '.audio-toggler').on('click.audioToggler', '.audio-toggler', () => {
+                $('audio').each(function () {
+                    this.paused || this.ended
+                        ? this.play()
+                        : this.pause();
+                });
             });
-        });
 
         // 遥控音频
         $('.js-action-play').each(function () {
@@ -107,7 +137,7 @@
             if (!target) return;
             $button
                 .css('cursor', 'pointer')
-                .on('click', () => {
+                .off('click.audioPlay').on('click.audioPlay', () => {
                     target.paused || target.ended
                         ? target.play()
                         : target.pause();
@@ -127,10 +157,10 @@
                     $tabs.hide().eq(no - 1).show();
                     $tabNo.text(no);
                 };
-            $container.find('.sitenotice-tab-arrow.prev')
-                .on('click', () => switchTab(-1));
-            $container.find('.sitenotice-tab-arrow.next')
-                .on('click', () => switchTab(1));
+            $container.find('.sitenotice-tab-arrow .prev')
+                .off('click.sitenoticeTab').on('click.sitenoticeTab', () => switchTab(-1));
+            $container.find('.sitenotice-tab-arrow .next')
+                .off('click.sitenoticeTab').on('click.sitenoticeTab', () => switchTab(1));
         });
 
         // 修复讨论板链接
@@ -141,12 +171,9 @@
                 if (
                     url.origin === location.origin &&
                     (url.pathname === '/zh/f' || url.pathname.startsWith('/zh/f/'))
-                )
-                    $this.removeAttr('target');
+                ) $this.removeAttr('target');
             } catch (e) { }
         });
-
     });
 })();
-
 /* </nowiki> */

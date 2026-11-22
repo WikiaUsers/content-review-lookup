@@ -286,40 +286,36 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util', 'mediawiki.Title'], () => {
 					sett = [
 						{
 							track: 'discussions',
-							class: '',
 							link: '/f',
 							text: 'Discuss',
 							icon: '<svg class="wds-icon wds-icon-small" aria-hidden="true" focusable="false"><use xlink:href="#wds-icons-discussions-small"></use></svg>'
 						},
 						{
 							track: 'recent-changes',
-							class: '',
 							link: '/wiki/Special:RecentChanges',
 							text: 'Recent Changes',
 							icon: '<svg class="wds-icon wds-icon-small" aria-hidden="true" focusable="false"><use xlink:href="#wds-icons-activity-small"></use></svg>'
 						},
 						{
-							track: 'theme-switch-light',
-							class: 'wiki-tools__theme-switch',
-							link: '#',
-							text: 'Switch to Light Theme',
-							icon: '<svg class="wds-icon wds-icon-small" aria-hidden="true" focusable="false"><use xlink:href="#wds-icons-sun-small"></use></svg>'
+							// Theme switch requires 'track' and 'class' for the default functionality to activate
+							track: 'theme-switch-'+{dark:'light', light:'dark'}[mw.user.options.values.theme],
+							'class': 'wiki-tools__theme-switch',
+							text: {dark:'Light', light:'Dark'}[mw.user.options.values.theme]+' Theme',
+							icon: '<svg class=\"wds-icon wds-icon-small\"><use xlink:href=\"#wds-icons-'+{dark:'sun', light:'moon'}[mw.user.options.values.theme]+'-small\"></use></svg>'
 						},
 						{
 							track: 'add-new-page',
-							class: 'wiki-tools__add-new-page',
+							'class': 'wiki-tools__add-new-page',
 							link: '/wiki/Special:CreatePage',
 							text: 'Add New Page'
 						},
 						{
 							track: 'upload-new-file',
-							class: '',
 							link: '/wiki/Special:Upload',
 							text: 'Upload New File'
 						},
 						{
 							track: 'special-pages',
-							class: '',
 							link: '/wiki/Special:SpecialPages',
 							text: 'Special Pages'
 						}
@@ -354,10 +350,10 @@ mw.loader.using(['mediawiki.api', 'mediawiki.util', 'mediawiki.Title'], () => {
 						$('#community-navigation .wiki-tools > .wds-dropdown ul').append(
 							$('<li>', {'class':(item.icon ? 'wiki-tool-in-dropdown' : '')}).append(
 								$('<a>', {
-									href: item.link,
-									'class': item.class,
+									href: item.link || '#',
+									'class': item.class || '',
 									title: item.title || item.text || 'Unknown',
-									'data-tracking-label': item.track
+									'data-tracking-label': item.track || ''
 								}).append(
 									(item.icon ? (item.icon+'&nbsp;') : ''),
 									item.text

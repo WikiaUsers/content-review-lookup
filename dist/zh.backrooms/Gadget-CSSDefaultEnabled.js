@@ -1,0 +1,1 @@
+/* the loading order doesn't matter */ (window.tCSS = window.tCSS || {} /* avoid typeerror */).masterEnabled = true /* enable [[T:CSS]] by default */;

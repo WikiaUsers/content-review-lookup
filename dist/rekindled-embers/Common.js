@@ -1,5 +1,23 @@
 / Any JavaScript here will be loaded for all users on every page load. /
 
+// for [[:Category:Element bearers]] only
+if (mw.config.get('wgPageName') === 'Category:Element bearers') {
+	const emberglow = document.querySelector('a[href="/wiki/Emberglow"]');
+	const lofty = document.querySelector('a[href="/wiki/Lofty Tale"]');
+	const topaz = document.querySelector('a[href="/wiki/Topaz Glitter"]');
+	const heartwing = document.querySelector('a[href="/wiki/Heartwing"]');
+	const terminus = document.querySelector('a[href="/wiki/Terminus Flash"]');
+	const rarity = document.querySelector('a[href="/wiki/Rarity"]');
+	
+	if(emberglow){emberglow.style.color = "var(--element-honesty-color)"}
+	if(lofty){lofty.style.color = "var(--element-generosity-color)"}
+	if(topaz){topaz.style.color = "var(--element-laughter-color)"}
+	if(heartwing){heartwing.style.color = "var(--element-loyalty-color)"}
+	if(terminus){terminus.style.color = "var(--element-kindness-color)"}
+	if(rarity){rarity.style.color = "var(--magic-magic-color)"}
+
+}
+
 /* For [[Template:TopIcon]] */
 $(function () {
 	const currentPageName = mw.config.get('wgPageName');

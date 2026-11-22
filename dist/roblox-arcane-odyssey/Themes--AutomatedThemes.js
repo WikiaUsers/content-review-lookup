@@ -10,6 +10,8 @@ const defaultHomepageLogo = 'https://static.wikia.nocookie.net/roblox-arcane-ody
 const defaultSiteLogo = 'https://static.wikia.nocookie.net/roblox-arcane-odyssey/images/e/e6/Site-logo.png/revision/latest?cb=20221121011328&format=original';
 const halloweenLogo = 'https://static.wikia.nocookie.net/roblox-arcane-odyssey/images/b/b0/Logolast_Halloween.png/revision/latest?cb=20261013164541&format=original';
 const halloweenSiteLogo = 'https://static.wikia.nocookie.net/roblox-arcane-odyssey/images/0/0d/Site-logo_Halloween.png/revision/latest?cb=20261014095048&format=original';
+const christmasLogo = defaultHomepageLogo;
+const christmasSiteLogo = defaultSiteLogo;
 
 /** Automated **/
 function applyTheme(name) {
@@ -134,6 +136,9 @@ $(function () {
 		switch(activeTheme) {
 			case 'theme-halloween':
 				importScriptPage('MediaWiki:Themes/Effects/Halloween.js');
+				break;
+			case 'theme-christmas':
+				importScriptPage('MediaWiki:Themes/Effects/Christmas.js');
 				break;
 		}
 	}

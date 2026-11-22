@@ -1,4 +1,3 @@
-
 /* ===== SURVIVE YOUR IDEAS - WORD CHECKLIST ===== */
 
 (function () {
@@ -6,6 +5,57 @@
 
     var PREFIX = "syi-word-checklist-";
     var initialized = new WeakSet();
+
+    /* ===== COLOR SPECIFIC TEXT ===== */
+
+    function colorSpecificText() {
+        var targetText = "New Discord Server";
+        var walker = document.createTreeWalker(
+            document.body,
+            NodeFilter.SHOW_TEXT
+        );
+
+        var nodes = [];
+        var node;
+
+        while (node = walker.nextNode()) {
+            var parent = node.parentElement;
+
+            if (
+                parent &&
+                !parent.closest("script, style, noscript, textarea, input, code, pre") &&
+                node.nodeValue.includes(targetText)
+            ) {
+                nodes.push(node);
+            }
+        }
+
+        nodes.forEach(function (textNode) {
+            var parts = textNode.nodeValue.split(targetText);
+            var fragment = document.createDocumentFragment();
+
+            parts.forEach(function (part, index) {
+                fragment.appendChild(document.createTextNode(part));
+
+                if (index < parts.length - 1) {
+                    var blueText = document.createElement("span");
+
+                    blueText.textContent = targetText;
+                    blueText.style.setProperty(
+                        "color",
+                        "#3498DB",
+                        "important"
+                    );
+
+                    fragment.appendChild(blueText);
+                }
+            });
+
+            textNode.parentNode.replaceChild(fragment, textNode);
+        });
+    }
+
+    /* ===== WORD CHECKLIST ===== */
 
     function initializeWordLists() {
         var lists = document.querySelectorAll("[data-word-list]");
@@ -166,7 +216,7 @@
                 updateProgress();
             }
 
-            /* Search filter */
+            /* Search filter: match only the beginning of the first word */
             function filterWords() {
                 if (!searchInput) {
                     return;
@@ -183,10 +233,11 @@
                         return;
                     }
 
-                    var wordText = row.textContent.toLowerCase();
+                    var wordText = row.textContent.trim().toLowerCase();
+                    var firstWord = wordText.split(/[\s-]+/)[0];
 
                     row.style.display =
-                        wordText.includes(searchText) ? "" : "none";
+                        firstWord.startsWith(searchText) ? "" : "none";
                 });
             }
 
@@ -233,15 +284,21 @@
         });
     }
 
-    /* Initialize once the page is ready */
+    /* ===== INITIALIZATION ===== */
+
+    function initialize() {
+        colorSpecificText();
+        initializeWordLists();
+    }
+
     if (document.readyState === "loading") {
         document.addEventListener(
             "DOMContentLoaded",
-            initializeWordLists,
+            initialize,
             { once: true }
         );
     } else {
-        initializeWordLists();
+        initialize();
     }
 
 })();

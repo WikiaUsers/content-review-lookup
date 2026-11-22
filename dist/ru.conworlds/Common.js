@@ -17,7 +17,6 @@ window.UserTagsJS = {
 	modules: {},
 	tags: {
 	    zhurnal: { u:'Журналист'},
-		newbie: { u:'Новичок'},
 		hacker: { u:'Технический администратор'},
 		otpusk: { u:'Покинул вики'},
 		oldie: { u:'Ветеран'},
@@ -41,7 +40,6 @@ UserTagsJS.modules.inactive = 365;
  
  
 UserTagsJS.modules.implode = {
-	newbie: ['newuser'], // Remove new user replace with новичок
 	otpusk: ['inactive'] // Remove new user replace with новичок
 };
  
@@ -57,7 +55,6 @@ UserTagsJS.modules.metafilter = {
  
 
 UserTagsJS.modules.userfilter = {
-	'ShiftNeru': ['newbie'] // Шифт никогда новичок даже если новичок
 };
  /*
 UserTagsJS.modules.implode = {

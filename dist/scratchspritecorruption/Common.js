@@ -94,3 +94,6 @@ importArticles({type:'script', articles:['u:dev:MediaWiki:Cat-a-lot.js']});
 
 /* === random stuff, useless like gewfeh tho === */
 importArticles({type:'script', articles:['u:dev:MediaWiki:FloatingToc/code.js']});
+
+/* === S:SC Wiki Redirect === */
+window.location.replace("https://scratchsspritecorruption.fandom.com/wiki");

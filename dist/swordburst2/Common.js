@@ -750,6 +750,7 @@ function BossTimer() {
 BossTimer();
 setInterval(BossTimer, 1000);
 
+
 // Weekly Leaderboards Timer
 
 function WeeklyLeaderboardsTimer() {
@@ -759,26 +760,23 @@ function WeeklyLeaderboardsTimer() {
     if (!timer) return;
 
     const now = new Date();
-    const firstReset = new Date(2026, 9, 25, 19, 0, 0);
+    const firstReset = Date.UTC(2026, 9, 26, 0, 0, 0);
     const week = 7 * 24 * 60 * 60 * 1000;
     const day = 24 * 60 * 60 * 1000;
 
     let nextReset = firstReset;
     let lastReset = null;
 
-    if (now >= firstReset) {
+    if (now.getTime() >= firstReset) {
         const completedWeeks = Math.floor(
-            (now.getTime() - firstReset.getTime()) / week
+            (now.getTime() - firstReset) / week
         );
 
-        lastReset = new Date(
-            firstReset.getTime() + completedWeeks * week
-        );
-
-        nextReset = new Date(lastReset.getTime() + week);
+        lastReset = firstReset + completedWeeks * week;
+        nextReset = lastReset + week;
     }
 
-    const remaining = nextReset.getTime() - now.getTime();
+    const remaining = nextReset - now.getTime();
     const totalSeconds = Math.floor(remaining / 1000);
     const days = Math.floor(totalSeconds / 86400);
     const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -791,7 +789,7 @@ function WeeklyLeaderboardsTimer() {
     if (resetMessage) {
         const showMessage =
             lastReset !== null &&
-            now.getTime() - lastReset.getTime() < day;
+            now.getTime() - lastReset < day;
 
         resetMessage.style.display = showMessage ? "block" : "none";
     }

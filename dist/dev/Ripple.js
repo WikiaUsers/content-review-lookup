@@ -295,7 +295,8 @@ mw.hook('wikipage.content').add(function() {
   var observer = new MutationObserver(function(mutations) {
     mutations.forEach(function(mutation) {
       mutation.addedNodes.forEach(function(elem) {
-        var lazyElements = new Set(Array.from(elem.querySelectorAll(':is(.wds-button, .user-profile-navigation__link, .wds-floating-button, .wds-dropdown__toggle, .ViewMoreReplies, .content-size-toggle, [class^="ActionItem_action-item"], li, [class*="EntityTopBar_icon-trash-open"], .rich-text-editor__toolbar__icon-controls, .rich-text-editor__toolbar__icon-wrapper, button, .wikiEditor-ui-toolbar .oo-ui-buttonElement-button, .editOptions .oo-ui-buttonElement-button, .oo-ui-tool-link, .oo-ui-popupToolGroup-handle, .ui-button, .wikiEditor-ui-toolbar .page-characters div span, .wikiEditor-ui-toolbar .booklet > .index > div, .ve-fd-header__actions a, .ve-ui-summaryPanel-checkboxActionRow .oo-ui-buttonElement-button, .ve-ui-summaryPanel-checkboxActionRow .oo-ui-buttonElement):not(.has-ripple, .has-ripple.no-ink)')));
+      	if(!elem.querySelectorAll) return;
+        var lazyElements = new Set(Array.from(elem.querySelectorAll(':is(.wds-button, .user-profile-navigation__link, .wds-floating-button, .wds-dropdown__toggle, .ViewMoreReplies, .content-size-toggle, [class^="ActionItem_action-item"], [class*="EntityTopBar_icon-trash-open"], .rich-text-editor__toolbar__icon-controls, .rich-text-editor__toolbar__icon-wrapper, button, .wikiEditor-ui-toolbar .oo-ui-buttonElement-button, .editOptions .oo-ui-buttonElement-button, .oo-ui-tool-link, .oo-ui-popupToolGroup-handle, .ui-button, .wikiEditor-ui-toolbar .page-characters div span, .wikiEditor-ui-toolbar .booklet > .index > div, .ve-fd-header__actions a, .ve-ui-summaryPanel-checkboxActionRow .oo-ui-buttonElement-button, .ve-ui-summaryPanel-checkboxActionRow .oo-ui-buttonElement):not(.has-ripple, .has-ripple.no-ink)')));
         lazyElements.forEach(function(elem) {
           ripplesInit(elem);
         });

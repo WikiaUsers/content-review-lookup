@@ -611,16 +611,6 @@
             styles: 'MediaWiki:Global_Lua_Modules/Quote.css'
         },
 
-        RatingSystem: {
-            page: 'RatingSystem',
-            scripts: 'MediaWiki:RatingSystem.js',
-            exec: function () {
-				window.RatingSystemConfig = {
-					ledgerTitle: 'RatingSystem/ledger',
-				};
-            }
-        },
-
         ReferencePopups: {
             page: 'ReferencePopups/demo',
             scripts: 'MediaWiki:ReferencePopups/custom.js',
@@ -878,7 +868,7 @@
             page: 'WdsTooltips',
             styles: ['MediaWiki:WdsTooltips.css', 'MediaWiki:WdsTooltips/demo.css']
         },
-
+        
         WikiaCommunityCentralTheme: {
             page: 'WikiaCommunityCentralTheme',
             styles: 'MediaWiki:WikiaCommunityCentralTheme.css'

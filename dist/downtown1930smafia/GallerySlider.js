@@ -4,6 +4,11 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
 
     (() => {
       const entranceThreshold = 0.9;
+      const defaultAutoAdvanceDelay = 5000;
+      const thumbnailFrameDelay = 340;
+      const thumbnailStagger = 150;
+      const thumbnailFrameDuration = 650;
+      const playerSelector = "video, audio";
 
       // Responsive image sources
       function prepareGalleryImage(image, thumbnail) {
@@ -62,12 +67,23 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         const thumbnails = Array.from(strip.querySelectorAll(":scope > .thumb-wrapper"));
         if (!slides.length || thumbnails.length !== slides.length) return;
 
+        const slideMedia = `img, ${playerSelector}`;
         const media = slides.map((slide) =>
           Array.from(slide.children).find(
-            (child) => child.matches("img") || child.querySelector("img")
+            (child) => child.matches(`.d1930-gallery-player, ${slideMedia}`) || child.querySelector(slideMedia)
           )
         );
-        if (media.includes(undefined) || thumbnails.some((thumb) => !thumb.querySelector("img"))) return;
+        if (media.includes(undefined) ||
+            thumbnails.some((thumb) => !thumb.querySelector("img, .d1930-gallery-media-thumbnail"))) return;
+
+        const players = media.map((element) =>
+          element.matches(playerSelector) ? element : element.querySelector(playerSelector)
+        );
+        const mediaKinds = media.map((element, index) =>
+          element.dataset.mediaKind || (players[index] && players[index].localName)
+        );
+        const canAutoAdvance = slides.length > 1 && !mediaKinds.some(Boolean);
+        const autoAdvanceDelay = Number(container.dataset.advanceMs) || defaultAutoAdvanceDelay;
 
         // Keep the gallery on screen if the fallback was already shown.
         const bounds = container.getBoundingClientRect();
@@ -94,24 +110,25 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         if (!container.hasAttribute("aria-label")) container.setAttribute("aria-label", "Gallery");
         strip.setAttribute("role", "group");
         strip.setAttribute("aria-label", "Gallery thumbnails");
+        const lastFrameDelay = thumbnailFrameDelay + (thumbnails.length - 1) * thumbnailStagger;
 
-        const imageFrames = media.map((element) => {
-          if (element.matches("img")) {
-            const frame = document.createElement("div");
-            frame.className = "d1930-gallery-media";
+        const mediaFrames = media.map((element, index) => {
+          let frame = element;
+          if (element.matches(slideMedia)) {
+            frame = document.createElement("div");
             element.before(frame);
             frame.append(element);
-            prepareGalleryImage(element, false);
-            return frame;
           }
-          element.classList.add("d1930-gallery-media");
-          prepareGalleryImage(element.querySelector("img"), false);
-          return element;
+          frame.classList.add("d1930-gallery-media");
+          if (!mediaKinds[index]) prepareGalleryImage(frame.querySelector("img"), false);
+          return frame;
         });
 
         let currentIndex = 0;
         let swipeStart = null;
         let lastThumbScroll = -Infinity;
+        let autoAdvanceTimer;
+        let pointerOverCard = false;
 
         function addControl(element, label, activate) {
           if (!element.matches("button")) {
@@ -132,8 +149,8 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
 
         // Keep controls aligned with the active image and thumbnail.
         function centerArrows() {
-          // The first row of the active slide contains only the image.
-          const height = imageFrames[currentIndex].offsetHeight;
+          // The first row of the active slide contains its media.
+          const height = mediaFrames[currentIndex].offsetHeight;
           if (height) stage.style.setProperty("--gallery-arrow-center", `${height / 2}px`);
         }
 
@@ -157,8 +174,11 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         }) : null;
 
         function goToSlide(index) {
-          const previousFrame = imageFrames[currentIndex];
-          currentIndex = (index + slides.length) % slides.length;
+          const previousFrame = mediaFrames[currentIndex];
+          const nextIndex = (index + slides.length) % slides.length;
+          const previousPlayer = players[currentIndex];
+          if (nextIndex !== currentIndex && previousPlayer && !previousPlayer.paused) previousPlayer.pause();
+          currentIndex = nextIndex;
           slider.style.transform = `translateX(-${currentIndex * 100}%)`;
 
           slides.forEach((slide, position) => {
@@ -173,7 +193,7 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
           });
 
           if (layoutObserver) {
-            const activeFrame = imageFrames[currentIndex];
+            const activeFrame = mediaFrames[currentIndex];
             if (previousFrame !== activeFrame) layoutObserver.unobserve(previousFrame);
             layoutObserver.observe(activeFrame);
           }
@@ -181,37 +201,43 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
           keepThumbnailVisible();
         }
 
-        // Prepare thumbnail images and both reveal passes.
+        // Give each thumbnail its reveal timing and accessible slide label.
         function prepareThumbnail(thumb, index) {
           const image = thumb.querySelector("img");
-          thumb.style.setProperty("--thumb-frame-delay", `${340 + index * 150}ms`);
-          thumb.style.setProperty("--thumb-photo-delay", `${(thumbnails.length - 1 - index) * 150}ms`);
-          thumb.dataset.state = "loading";
+          thumb.style.setProperty("--thumb-frame-delay", `${thumbnailFrameDelay + index * thumbnailStagger}ms`);
+          thumb.style.setProperty("--thumb-photo-delay", `${(thumbnails.length - 1 - index) * thumbnailStagger}ms`);
           const captionElement = slides[index].querySelector(".caption");
           const caption =
             slides[index].dataset.caption ||
             (captionElement && captionElement.textContent.trim());
-          const label = `Show slide ${index + 1} of ${slides.length}`;
+          const kind = mediaKinds[index];
+          const label = `Show ${kind ? `${kind} ` : ""}slide ${index + 1} of ${slides.length}`;
           addControl(thumb, caption ? `${label}: ${caption}` : label, () => goToSlide(index));
-          prepareGalleryImage(image, true);
-
-          let imageReady;
-          if (typeof image.decode === "function") {
-            imageReady = image.decode();
-          } else if (image.complete) {
-            imageReady = Promise.resolve();
-          } else {
-            imageReady = new Promise((resolve) => {
-              image.addEventListener("load", resolve, { once: true });
-              image.addEventListener("error", resolve, { once: true });
-            });
+          if (!image) {
+            thumb.dataset.state = "ready";
+            return;
           }
 
-          return imageReady.then(() => {
+          function updateThumbnailState() {
             thumb.dataset.state = image.naturalWidth > 0 ? "ready" : "error";
-          }, () => {
-            thumb.dataset.state = "error";
-          });
+          }
+          image.addEventListener("load", updateThumbnailState);
+          image.addEventListener("error", updateThumbnailState);
+          prepareGalleryImage(image, true);
+          if (image.complete) updateThumbnailState();
+        }
+
+        function scheduleAutoAdvance() {
+          clearTimeout(autoAdvanceTimer);
+          if (!canAutoAdvance || pointerOverCard || !container.classList.contains("is-entered")) return;
+          autoAdvanceTimer = setTimeout(() => {
+            if (!container.isConnected) return;
+            if (!swipeStart && performance.now() - lastThumbScroll >= 750 &&
+                !slides[currentIndex].contains(document.activeElement)) {
+              goToSlide(currentIndex + 1);
+            }
+            scheduleAutoAdvance();
+          }, autoAdvanceDelay);
         }
 
         function enter(animate) {
@@ -220,29 +246,35 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
           container.classList.add("is-entered");
           if (animate) {
             container.classList.add("is-entering");
-            const frameAnimations = thumbnails.flatMap((thumb) =>
-              typeof thumb.getAnimations === "function" ? thumb.getAnimations() : []);
-            // Start the reverse pass after all frames have landed and the photos are ready.
-            Promise.allSettled([...frameAnimations.map((animation) => animation.finished), ...thumbnailLoads])
-              .then(() => container.classList.add("has-thumbnail-photos"));
+            // Reveal after the frame pass, even if an individual image is still loading.
+            setTimeout(() => {
+              if (container.isConnected) container.classList.add("has-thumbnail-photos");
+            }, lastFrameDelay + thumbnailFrameDuration);
           }
 
-          const interval = setInterval(() => {
-            if (!container.isConnected) {
-              clearInterval(interval);
-              return;
-            }
-            if (swipeStart || performance.now() - lastThumbScroll < 750) return;
-            if (!slides[currentIndex].contains(document.activeElement)) goToSlide(currentIndex + 1);
-          }, 5000);
+          if (window.matchMedia("(hover: hover)").matches && card.matches(":hover")) {
+            pointerOverCard = true;
+          }
+          scheduleAutoAdvance();
         }
+
+        card.addEventListener("pointerenter", (event) => {
+          if (event.pointerType !== "mouse") return;
+          pointerOverCard = true;
+          clearTimeout(autoAdvanceTimer);
+        });
+        card.addEventListener("pointerleave", (event) => {
+          if (event.pointerType !== "mouse") return;
+          pointerOverCard = false;
+          scheduleAutoAdvance();
+        });
 
         // Swipe navigation for touch screens
         stage.addEventListener("pointerdown", (event) => {
           if (
             !event.isPrimary ||
             event.pointerType !== "touch" ||
-            event.target.closest("a, button, [role='button']")
+            event.target.closest(`a, button, [role='button'], ${playerSelector}`)
           ) return;
 
           swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -269,7 +301,7 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         stage.addEventListener("lostpointercapture", cancelSwipe);
         strip.addEventListener("scroll", () => { lastThumbScroll = performance.now(); }, { passive: true });
 
-        const thumbnailLoads = thumbnails.map(prepareThumbnail);
+        thumbnails.forEach(prepareThumbnail);
         addControl(leftArrow, "Previous slide", () => goToSlide(currentIndex - 1));
         addControl(rightArrow, "Next slide", () => goToSlide(currentIndex + 1));
         if (layoutObserver) layoutObserver.observe(strip);

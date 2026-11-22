@@ -1,5 +1,7 @@
-mw.hook('wikipage.content').add(function($content) {
-    var $root = ($content || $(document)).find('#char-build-calculator');
+(function($, mw) {
+    'use strict';
+
+    mw.hook('wikipage.content').add(function($content) {    var $root = ($content || $(document)).find('#char-build-calculator');
     if (!$root.length || $root.data('nte-init')) return;
     $root.data('nte-init', true);
     var HiddenCharacters = {};
@@ -27,14 +29,14 @@ mw.hook('wikipage.content').add(function($content) {
         "shinku": "1076", "elyms": "1090"
     };
     var CharPlanIdMap = {
-        "Adler": "1003", "Lacrimosa": "1004", "Cang": "1008",
-        "Mint": "1009", "Fadia": "1010", "Nanally": "1010",
-        "Sagiri": "1011", "Skia": "1012", "Haniel": "1014",
-        "Hathor": "1015", "Jin": "1016", "Kuhara": "1017",
-        "daffodill": "1018", "Chiichan": "1019", "Edgar": "1020",
-        "mitsuki": "1021", "zankou": "1036", "blackbird": "1042",
-        "Female": "1051", "Akane": "1057", "chaos": "1071",
-        "radio": "1072", "Exe": "1074", "oneiroi": "1075",
+        "Sagiri": "1003", "Lacrimosa": "1004", "Skia": "1008",
+        "Nanally": "1010", "Mint": "1019", "Haniel": "1020",
+        "Edgar": "1021", "Cang": "1023", "Hathor": "1025",
+        "Adler": "1033", "zankou": "1036", "Fadia": "1039",
+        "blackbird": "1042", "Female": "1051", "Jin": "1052",
+        "daffodill": "1054", "Kuhara": "1055", "Akane": "1057",
+        "mitsuki": "1070", "chaos": "1071", "radio": "1072",
+        "Chiichan": "1073", "Exe": "1074", "oneiroi": "1075",
         "shinku": "1076", "elyms": "1090"
     };
     var SlotsEffectMap = {
@@ -390,10 +392,9 @@ mw.hook('wikipage.content').add(function($content) {
         }
         return combined;
     }
-    var url1 = mw.util.getUrl('Template:CalcData.json', { action: 'raw', ctype: 'application/json', maxage: 0, smaxage: 0 });
-    var url2 = mw.util.getUrl('Template:CalcData2.json', { action: 'raw', ctype: 'application/json', maxage: 0, smaxage: 0 });
-    var url3 = mw.util.getUrl('Template:CalcData3.json', { action: 'raw', ctype: 'application/json', maxage: 0, smaxage: 0 });
-    var req3 = $.Deferred();
+    var url1 = mw.util.getUrl('Template:CalcData.json', { action: 'raw', ctype: 'application/json' });
+    var url2 = mw.util.getUrl('Template:CalcData2.json', { action: 'raw', ctype: 'application/json' });
+    var url3 = mw.util.getUrl('Template:CalcData3.json', { action: 'raw', ctype: 'application/json' });    var req3 = $.Deferred();
     $.getJSON(url3).done(function(d3) { req3.resolve(d3); }).fail(function() { req3.resolve({}); });
     $.when($.getJSON(url1), $.getJSON(url2), req3)
         .done(function(res1, res2, res3) {
@@ -622,7 +623,6 @@ mw.hook('wikipage.content').add(function($content) {
             '<option value="DamageUpPsycheBase">Psyche DMG%</option>' +
             '<option value="DamageUpIncantationBase">Incantation DMG%</option>' +
             '<option value="DamageUpPsychicallyBase">Mental DMG%</option>' +
-            '<option value="ChargeGetEfficiencyBase">Charge Efficiency%</option>' +
             '<option value="HealUpBase">Healing Bonus%</option>' +
             '<option value="MagBase">Cycle Intensity</option>' +
             '<option value="UnbalIntensityBase">Break Intensity</option>';
@@ -646,12 +646,11 @@ mw.hook('wikipage.content').add(function($content) {
             pukaOptionsHtml += '<option value="' + pl + '">Lv. ' + pl + '</option>';
         }
         if (!document.getElementById('nte-calc-dropdown-css')) {
-            var stEl = document.createElement('style');
-            stEl.id = 'nte-calc-dropdown-css';
-            stEl.textContent = '#nte-calc-wrap select, #nte-calc-wrap input[type="number"] { background: #1c1f29 !important; color: #f3f4f6 !important; border: 1px solid #3c4252 !important; } #nte-calc-wrap select option { background: #1c1f29; color: #f3f4f6; }';
-            document.head.appendChild(stEl);
-        }
-        var awakeCheckboxesHtml = '';
+            var styleNode = mw.util.addCSS('#nte-calc-wrap select, #nte-calc-wrap input[type="number"] { background: #1c1f29 !important; color: #f3f4f6 !important; border: 1px solid #3c4252 !important; } #nte-calc-wrap select option { background: #1c1f29; color: #f3f4f6; }');
+            if (styleNode) {
+                styleNode.id = 'nte-calc-dropdown-css';
+            }
+        }        var awakeCheckboxesHtml = '';
         for (var aw = 1; aw <= 6; aw++) {
             awakeCheckboxesHtml += '<label id="nte-awake-lbl-' + aw + '" style="display:inline-flex; align-items:center; gap:3px; cursor:pointer; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1);"><input type="checkbox" class="nte-awake-node" data-idx="' + aw + '" data-node="Effect' + aw + '"> <span>A' + aw + '</span></label>';
         }
@@ -728,7 +727,8 @@ mw.hook('wikipage.content').add(function($content) {
                                 '</div>',
                                 '<div id="nte-core-main-preview" style="margin-bottom:8px; font-size:0.83em; text-align:center; padding:5px 8px; border-radius:4px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.3); color:#fbbf24;"></div>',
                                 '<div style="padding:8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); margin-bottom:12px;">',
-                                    '<div style="font-size:0.78em; font-weight:bold; opacity:0.85; margin-bottom:6px;">Cartridge Sub-stats (Fixed by Rarity)</div>',
+                                    '<div style="font-size:0.78em; font-weight:bold; opacity:0.9; margin-bottom:2px;">Cartridge Sub-stats (Fixed by Rarity)</div>',
+                                    '<div style="font-size:0.73em; opacity:0.72; margin-bottom:6px;">Sub-stats unlock in order at +5, +10, +15, and +20 per Cartridge/Module.</div>',
                                     '<div id="nte-core-subs-list" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>',
                                 '</div>',
                                 '<div style="border-top:1px solid #2b303e; padding-top:10px;">',
@@ -746,6 +746,7 @@ mw.hook('wikipage.content').add(function($content) {
                                             '<label>Module Level (+0–20)<br><input type="number" id="nte-piece-lvl" value="0" min="0" max="20" style="width:100%; padding:5px; border-radius:4px;"></label>',
                                         '</div>',
                                         '<div id="nte-piece-preview" style="margin-top:6px; font-size:0.85em; opacity:0.85; text-align:center;"></div>',
+                                        '<div style="margin-top:4px; font-size:0.73em; opacity:0.72; text-align:center;">Sub-stats unlock in order at +5, +10, +15, and +20 per Cartridge/Module.</div>',
                                     '</div>',
                                     '<div style="display:flex; flex-direction:column; align-items:center; position:relative;">',
                                         '<div id="nte-grid-board" style="display:grid; grid-template-columns:repeat(7, 36px); grid-template-rows:repeat(7, 36px); gap:3px; padding:8px; background:#0d0f13; border:1px solid #333; border-radius:8px; user-select:none;"></div>',
@@ -823,9 +824,10 @@ mw.hook('wikipage.content').add(function($content) {
             },
             "Adler": {
                 "melee1": "Deliverance (1st Hit)", "melee2": "Deliverance (2nd Hit)", "melee3": "Deliverance (3rd Hit)", "melee4": "Deliverance (4th Hit)", "melee5": "Deliverance (5th Hit)",
-                "branch1": "Liberation (Aim)", "branch": "Liberation (Aim)",
-                "airattack1": "Ignorance (Plunge)", "perfectevade1": "Revelation (Critical Riposte)",
-                "skill1": "Evil's Bane (Impact)", "skill2": "Evil's Bane (DoT)",
+                "aim": "Liberation (Aim)", "branch1": "Liberation (Aim)", "branch": "Liberation (Aim)",
+                "airattack": "Ignorance (Plunge)", "airattack1": "Ignorance (Plunge)",
+                "perfectevade": "Revelation (Critical Riposte)", "perfectevade1": "Revelation (Critical Riposte)",
+                "skill": "Evil's Bane (1st Hit)", "skill1": "Evil's Bane (1st Hit)", "skill2": "Evil's Bane (2nd Hit)", "skill3": "Evil's Bane (3rd Hit)",
                 "qte": "Pristine Reflection (Support)", "qte1": "Pristine Reflection (Support)",
                 "ultraskill": "Tranquility (Ultimate)", "ultraskill1": "Tranquility (Ultimate)"
             },
@@ -1045,7 +1047,7 @@ mw.hook('wikipage.content').add(function($content) {
             var cleanKey = rawSuffix.toLowerCase().replace(/[^a-z0-9]/g, '');
             var charLabels = getRowCI(SkillLabelMap, charId);
             if (charLabels) {
-                var mapped = getRowCI(charLabels, cleanKey);
+                var mapped = getRowCI(charLabels, cleanKey) || getRowCI(charLabels, cleanKey + '1');
                 if (mapped) return mapped;
                 var hitMatch = cleanKey.match(/^([a-z]+\d+)(\d+)$/);
                 if (hitMatch) {
@@ -1116,7 +1118,6 @@ mw.hook('wikipage.content').add(function($content) {
             { id: "CritBase", label: "CRIT Rate%", isPct: true, orangeBase: 2.00 },
             { id: "CritDamageBase", label: "CRIT DMG%", isPct: true, orangeBase: 4.00 },
             { id: "DamageUpGeneralBase", label: "DMG%", isPct: true, orangeBase: 2.00 },
-            { id: "ChargeGetEfficiencyBase", label: "Charge Efficiency%", isPct: true, orangeBase: 3.00 },
             { id: "MagBase", label: "Cycle Intensity", isPct: false, orangeBase: 12 },
             { id: "UnbalIntensityBase", label: "Break Intensity", isPct: false, orangeBase: 12 }
         ];
@@ -1126,6 +1127,9 @@ mw.hook('wikipage.content').add(function($content) {
                 if (item && item.id === statId) return item;
             }
             return null;
+        }
+        function getUnlockedSubSlots(lvl) {
+            return Math.min(4, Math.max(0, Math.floor((parseInt(lvl, 10) || 0) / 5)));
         }
         function getFixedSubValue(statId, tier, tileCountOrCore) {
             var meta = findSubMeta(statId);
@@ -1149,30 +1153,39 @@ mw.hook('wikipage.content').add(function($content) {
             }).join('');
         }
         var coreSubs = ["none", "none", "none", "none"];
-        function formatSubListText(subIds, tier, tileCountOrCore) {
+        function formatSubListText(subIds, tier, tileCountOrCore, lvl) {
             var out = [];
-            (subIds || []).forEach(function(stId) {
+            var maxSlots = getUnlockedSubSlots(lvl);
+            for (var i = 0; i < maxSlots; i++) {
+                var stId = atIndex(subIds || [], i);
                 if (stId && stId !== 'none') {
                     var sMeta = findSubMeta(stId);
                     out.push((sMeta ? sMeta.label : stId) + ': ' + formatFixedSubValue(stId, tier, tileCountOrCore));
                 }
-            });
+            }
             return out;
         }
         function renderCoreSubsUI() {
             var cTier = $('#nte-core-tier').val() || 'ORANGE';
+            var cLvl = Math.max(0, Math.min(20, parseInt($('#nte-core-lvl').val(), 10) || 0));
+            var unlocked = getUnlockedSubSlots(cLvl);
             var optsHtml = buildSubOptionsHtml(cTier, 'CORE');
             var html = '';
             for (var i = 0; i < 4; i++) {
-                var curSub = atIndex(coreSubs, i) || 'none';
-                var valText = formatFixedSubValue(curSub, cTier, 'CORE');
-                html += '<div style="display:flex; gap:4px; align-items:center;">' +
-                    '<select class="nte-core-sub-stat" data-idx="' + i + '" style="flex:1; padding:4px; border-radius:4px; font-size:0.78em;">' + optsHtml + '</select>' +
-                    '<span style="min-width:56px; text-align:right; font-size:0.78em; font-weight:bold; color:#fbbf24;">' + valText + '</span>' +
-                '</div>';
+                var reqLvl = (i + 1) * 5;
+                if (i >= unlocked) {
+                    html += '<div style="padding:4px 6px; border-radius:4px; background:rgba(0,0,0,0.25); border:1px dashed #333; font-size:0.75em; opacity:0.55; text-align:center;">Slot ' + (i + 1) + ': Unlocks at +' + reqLvl + '</div>';
+                } else {
+                    var curSub = atIndex(coreSubs, i) || 'none';
+                    var valText = formatFixedSubValue(curSub, cTier, 'CORE');
+                    html += '<div style="display:flex; gap:4px; align-items:center;">' +
+                        '<select class="nte-core-sub-stat" data-idx="' + i + '" style="flex:1; padding:4px; border-radius:4px; font-size:0.78em;">' + optsHtml + '</select>' +
+                        '<span style="min-width:56px; text-align:right; font-size:0.78em; font-weight:bold; color:#fbbf24;">' + valText + '</span>' +
+                    '</div>';
+                }
             }
             $('#nte-core-subs-list').html(html);
-            for (var j = 0; j < 4; j++) {
+            for (var j = 0; j < unlocked; j++) {
                 $('#nte-core-subs-list .nte-core-sub-stat[data-idx="' + j + '"]').val(atIndex(coreSubs, j) || 'none');
             }
         }
@@ -1184,26 +1197,36 @@ mw.hook('wikipage.content').add(function($content) {
                 var qMeta = getProp(QualityInfo, p.tier) || { label: p.tier, color: '#fff' };
                 var mStats = getModuleDualStats(p.cells.length, p.tier, p.level);
                 var shapeName = getProp(ShapeLabels, p.shape) || p.shape;
+                var unlocked = getUnlockedSubSlots(p.level);
                 var modOptsHtml = buildSubOptionsHtml(p.tier, p.cells.length);
                 html += '<div style="padding:8px; margin-bottom:8px; border-radius:6px; background:rgba(255,255,255,0.03); border-left:4px solid ' + p.color + '; border-top:1px solid rgba(255,255,255,0.08); border-right:1px solid rgba(255,255,255,0.08); border-bottom:1px solid rgba(255,255,255,0.08);">' +
-                    '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:0.82em;">' +
-                        '<span><strong>Module #' + (idx + 1) + ': ' + mw.html.escape(shapeName) + '</strong> <span style="color:' + qMeta.color + ';">[' + qMeta.label + ' +' + p.level + ']</span> (+' + mStats.atk + ' ATK, +' + mStats.hp + ' HP)</span>' +
-                        '<button type="button" class="nte-btn-rem-mod" data-piece-id="' + p.id + '" style="padding:2px 7px; border-radius:4px; border:1px solid #a33; background:transparent; color:#f66; cursor:pointer; font-size:0.85em;">Remove</button>' +
+                    '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px; font-size:0.82em;">' +
+                        '<span><strong>Module #' + (idx + 1) + ': ' + mw.html.escape(shapeName) + '</strong> <span style="color:' + qMeta.color + ';">[' + qMeta.label + ']</span> <span class="nte-mod-dual-disp" data-piece-id="' + p.id + '">(+' + mStats.atk + ' ATK, +' + mStats.hp + ' HP)</span></span>' +
+                        '<div style="display:flex; align-items:center; gap:6px;">' +
+                            '<label style="margin:0; font-size:0.95em;">Lv: <input type="number" class="nte-mod-lvl-inp" data-piece-id="' + p.id + '" value="' + p.level + '" min="0" max="20" style="width:46px; padding:2px 4px; border-radius:3px; text-align:center;"></label>' +
+                            '<button type="button" class="nte-btn-rem-mod" data-piece-id="' + p.id + '" style="padding:2px 7px; border-radius:4px; border:1px solid #a33; background:transparent; color:#f66; cursor:pointer; font-size:0.85em;">Remove</button>' +
+                        '</div>' +
                     '</div>' +
                     '<div style="display:grid; grid-template-columns:1fr 1fr; gap:5px;">';
                 for (var s = 0; s < 4; s++) {
-                    var stId = atIndex(p.subs, s) || 'none';
-                    var sValText = formatFixedSubValue(stId, p.tier, p.cells.length);
-                    html += '<div style="display:flex; gap:4px; align-items:center;">' +
-                        '<select class="nte-mod-sub-stat" data-piece-id="' + p.id + '" data-idx="' + s + '" style="flex:1; padding:3px 4px; border-radius:4px; font-size:0.78em;">' + modOptsHtml + '</select>' +
-                        '<span style="min-width:52px; text-align:right; font-size:0.78em; font-weight:bold; color:#34d399;">' + sValText + '</span>' +
-                    '</div>';
+                    var reqLvl = (s + 1) * 5;
+                    if (s >= unlocked) {
+                        html += '<div style="padding:3px 5px; border-radius:4px; background:rgba(0,0,0,0.25); border:1px dashed #333; font-size:0.74em; opacity:0.55; text-align:center;">Slot ' + (s + 1) + ': Unlocks at +' + reqLvl + '</div>';
+                    } else {
+                        var stId = atIndex(p.subs, s) || 'none';
+                        var sValText = formatFixedSubValue(stId, p.tier, p.cells.length);
+                        html += '<div style="display:flex; gap:4px; align-items:center;">' +
+                            '<select class="nte-mod-sub-stat" data-piece-id="' + p.id + '" data-idx="' + s + '" style="flex:1; padding:3px 4px; border-radius:4px; font-size:0.78em;">' + modOptsHtml + '</select>' +
+                            '<span style="min-width:52px; text-align:right; font-size:0.78em; font-weight:bold; color:#34d399;">' + sValText + '</span>' +
+                        '</div>';
+                    }
                 }
                 html += '</div></div>';
             });
             $wrap.html(html);
             placedPieces.forEach(function(p) {
-                for (var s = 0; s < 4; s++) {
+                var unlocked = getUnlockedSubSlots(p.level);
+                for (var s = 0; s < unlocked; s++) {
                     var stId = atIndex(p.subs, s) || 'none';
                     $wrap.find('.nte-mod-sub-stat[data-piece-id="' + p.id + '"][data-idx="' + s + '"]').val(stId);
                 }
@@ -1298,8 +1321,10 @@ mw.hook('wikipage.content').add(function($content) {
             placedPieces = [];
             var planId = getProp(CharPlanIdMap, charId);
             var planRow = (planId ? getRowCI(db.equipPlans, planId) : null) || findCharEquipRow(db.equipPlans, charId);
-            if (!planRow) { alert('No recommended board preset found for ' + (getProp(CharNameMap, charId) || charId) + '.'); return; }
-            if (planRow.CoreID) {
+if (!planRow) {
+    mw.notify('No recommended board preset found for ' + (getProp(CharNameMap, charId) || charId) + '.', { type: 'warn' });
+    return;
+}            if (planRow.CoreID) {
                 var suitMatch = atIndex(planRow.CoreID.split('_'), 0) || '';
                 Object.keys(SuitMeta).forEach(function(sk) {
                     var meta = getProp(SuitMeta, sk);
@@ -1409,6 +1434,7 @@ mw.hook('wikipage.content').add(function($content) {
                     }
                     html += '<div class="nte-grid-cell" data-r="' + r + '" data-c="' + c + '" data-open="' + (isOpen ? '1' : '0') + '" ' +
                         (occ ? 'data-piece-id="' + occ.piece.id + '" ' : '') +
+                        (occ && occ.isAnchor ? 'data-anchor="1" ' : '') +
                         'style="width:36px; height:36px; border-radius:4px; background:' + bg + '; border:' + border + '; display:flex; align-items:center; justify-content:center; font-size:0.68em; font-weight:bold; color:#fff; cursor:' + cursor + '; box-sizing:border-box;">' + label + '</div>';
                 }
             }
@@ -1423,7 +1449,8 @@ mw.hook('wikipage.content').add(function($content) {
             var html = '';
             if (isCore) {
                 var cTier = $('#nte-core-tier').val() || 'ORANGE';
-                var cSubs = formatSubListText(coreSubs, cTier, 'CORE');
+                var cLvl = Math.max(0, Math.min(20, parseInt($('#nte-core-lvl').val(), 10) || 0));
+                var cSubs = formatSubListText(coreSubs, cTier, 'CORE', cLvl);
                 var cMainText = $('#nte-core-main-preview').text() || 'Cartridge Main Stat: None';
                 html = '<div style="font-weight:bold; color:#fbbf24; border-bottom:1px solid #2d3343; padding-bottom:4px; margin-bottom:4px;">Equipped Cartridge</div>' +
                     '<div style="color:#fcd34d;">' + mw.html.escape(cMainText) + '</div>' +
@@ -1433,7 +1460,7 @@ mw.hook('wikipage.content').add(function($content) {
                 if (!p) { $tip.hide(); return; }
                 var qMeta = getProp(QualityInfo, p.tier) || { label: p.tier, color: '#fff' };
                 var mStats = getModuleDualStats(p.cells.length, p.tier, p.level);
-                var subTexts = formatSubListText(p.subs, p.tier, p.cells.length);
+                var subTexts = formatSubListText(p.subs, p.tier, p.cells.length, p.level);
                 var shapeName = getProp(ShapeLabels, p.shape) || p.shape;
                 html = '<div style="font-weight:bold; border-left:3px solid ' + p.color + '; padding-left:6px; margin-bottom:4px;">' +
                         'Module: ' + mw.html.escape(shapeName) + '<br><span style="color:' + qMeta.color + '; font-size:0.9em;">' + mw.html.escape(qMeta.label) + ' +' + p.level + '</span>' +
@@ -1482,6 +1509,26 @@ mw.hook('wikipage.content').add(function($content) {
         $container.on('click', '.nte-btn-rem-mod', function() {
             var numId = parseInt($(this).attr('data-piece-id'), 10);
             placedPieces = placedPieces.filter(function(p) { return p.id !== numId; });
+            renderGrid(); recalculate();
+        });
+        $container.on('input', '.nte-mod-lvl-inp', function() {
+            var pId = parseInt($(this).attr('data-piece-id'), 10);
+            var lvl = Math.max(0, Math.min(20, parseInt($(this).val(), 10) || 0));
+            var piece = findPieceById(pId);
+            if (piece) {
+                piece.level = lvl;
+                var mStats = getModuleDualStats(piece.cells.length, piece.tier, lvl);
+                $container.find('.nte-mod-dual-disp[data-piece-id="' + pId + '"]').text('(+' + mStats.atk + ' ATK, +' + mStats.hp + ' HP)');
+                $container.find('#nte-grid-board .nte-grid-cell[data-piece-id="' + pId + '"][data-anchor="1"]').text('+' + lvl);
+                recalculate();
+            }
+        });
+        $container.on('change', '.nte-mod-lvl-inp', function() {
+            var pId = parseInt($(this).attr('data-piece-id'), 10);
+            var lvl = Math.max(0, Math.min(20, parseInt($(this).val(), 10) || 0));
+            $(this).val(lvl);
+            var piece = findPieceById(pId);
+            if (piece) piece.level = lvl;
             renderGrid(); recalculate();
         });
         $container.on('change', '.nte-core-sub-stat', function() {
@@ -1553,8 +1600,8 @@ mw.hook('wikipage.content').add(function($content) {
         });
         $container.on('input change', 'select, input', function() {
             var $t = $(this);
-            if (this.id === 'nte-char' || this.id === 'nte-cond-set-check' || this.id === 'nte-cond-set-check-out' || $t.hasClass('nte-core-sub-stat') || $t.hasClass('nte-mod-sub-stat') || $t.hasClass('nte-awake-node')) return;
-            if (this.id === 'nte-core-tier') renderCoreSubsUI();
+            if (this.id === 'nte-char' || this.id === 'nte-cond-set-check' || this.id === 'nte-cond-set-check-out' || $t.hasClass('nte-core-sub-stat') || $t.hasClass('nte-mod-sub-stat') || $t.hasClass('nte-mod-lvl-inp') || $t.hasClass('nte-awake-node')) return;
+            if (this.id === 'nte-core-tier' || this.id === 'nte-core-lvl') renderCoreSubsUI();
             updatePiecePreview(); recalculate(); renderGrid();
         });
         function formatArcBtNotes(subObj) {
@@ -1990,16 +2037,18 @@ mw.hook('wikipage.content').add(function($content) {
             } else {
                 $('#nte-core-main-preview').html('Cartridge Main Stat: <strong>None</strong>');
             }
-            function applyFixedSubList(subIds, tier, tileCountOrCore) {
-                (subIds || []).forEach(function(stId) {
-                    if (!stId || stId === 'none') return;
+            function applyFixedSubList(subIds, tier, tileCountOrCore, lvl) {
+                var maxSlots = getUnlockedSubSlots(lvl);
+                for (var i = 0; i < maxSlots; i++) {
+                    var stId = atIndex(subIds || [], i);
+                    if (!stId || stId === 'none') continue;
                     var meta = findSubMeta(stId);
                     var rawV = getFixedSubValue(stId, tier, tileCountOrCore);
                     var addVal = (meta && meta.isPct) ? (rawV / 100) : rawV;
                     setProp(eqStats, stId, (getProp(eqStats, stId) || 0) + addVal);
-                });
+                }
             }
-            applyFixedSubList(coreSubs, coreTier, 'CORE');
+            applyFixedSubList(coreSubs, coreTier, 'CORE', coreLvl);
             var flatBlockAtk = 0, flatBlockHP = 0, matchingShapes = 0;
             var suitRow = coreSuit !== 'none' ? getRowCI(db.equipSuit, coreSuit) : null;
             var validGeoms = (suitRow && $.isArray(suitRow.SuitGeometryCondition)) ? suitRow.SuitGeometryCondition : [];
@@ -2008,7 +2057,7 @@ mw.hook('wikipage.content').add(function($content) {
                 var mStats = getModuleDualStats(piece.cells.length, piece.tier, piece.level);
                 flatBlockAtk += mStats.atk;
                 flatBlockHP  += mStats.hp;
-                applyFixedSubList(piece.subs, piece.tier, piece.cells.length);
+                applyFixedSubList(piece.subs, piece.tier, piece.cells.length, piece.level);
                 if (validGeoms.indexOf(piece.shape) !== -1) {
                     matchingShapes++;
                     setProp(placedShapeSet, piece.shape, true);
@@ -2177,14 +2226,13 @@ mw.hook('wikipage.content').add(function($content) {
                 var hasCondBonus = Object.keys(suitInfo.b4Combat || {}).length > 0;
                 if (activeSetTier === 4) {
                     var condTag = (hasCondBonus && !condSetOn) ? ' <span style="opacity:0.75;">(In-Combat 4-Set Bonus Off)</span>' : '';
-                    setBadgeHtml = '<span style="color:#fbbf24; font-weight:bold;">4-Set Active (' + matchingShapes + ' modules): ' + suitInfo.desc2 + ' + ' + suitInfo.desc4 + '</span>' + condTag;
+                    setBadgeHtml = '<span style="color:#fbbf24; font-weight:bold;">4-Set Active (' + matchingShapes + ' modules): ' + mw.html.escape(suitInfo.desc2) + ' + ' + mw.html.escape(suitInfo.desc4) + '</span>' + condTag;
                 } else if (activeSetTier === 2) {
-                    setBadgeHtml = '<span style="color:#34d399; font-weight:bold;">2-Set Active (' + matchingShapes + '/4 modules): ' + suitInfo.desc2 + '</span>';
+                    setBadgeHtml = '<span style="color:#34d399; font-weight:bold;">2-Set Active (' + matchingShapes + '/4 modules): ' + mw.html.escape(suitInfo.desc2) + '</span>';
                 } else {
-                    setBadgeHtml = '<span style="opacity:0.75;">' + matchingShapes + '/2 Matching Modules for ' + suitInfo.name + '</span>';
+                    setBadgeHtml = '<span style="opacity:0.75;">' + matchingShapes + '/2 Matching Modules for ' + mw.html.escape(suitInfo.name) + '</span>';
                 }
-            }
-            var leftDpsTitle = condSetOn ? 'MID-COMBAT AVG DPS' : 'OUT-OF-COMBAT AVG DPS';
+            }            var leftDpsTitle = condSetOn ? 'MID-COMBAT AVG DPS' : 'OUT-OF-COMBAT AVG DPS';
             var leftDpsSub   = condSetOn ? '~50% Buff Uptime / Half Stacks (15s)' : 'Base &amp; Permanent Passives Only (15s)';
             var leftDpsVal   = condSetOn ? snapMid.estRotationDps : snapOut.estRotationDps;
             var rightDpsVal  = snapPeak.estRotationDps;
@@ -2275,9 +2323,11 @@ mw.hook('wikipage.content').add(function($content) {
             ];
             $('#nte-output').html(outParts.join(''));
         }
-        renderCoreSubsUI();
+              renderCoreSubsUI();
         updatePiecePreview();
         recalculate();
         renderGrid();
     }
 });
+
+})(jQuery, mediaWiki);

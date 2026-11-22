@@ -37,6 +37,7 @@ $.getScript('https://dev.fandom.com/load.php?mode=articles&articles=MediaWiki:I1
 					comment: '[data-testid="article-comments__comment"][data-thread-id]',
 					menu: 'ul[class*="ActionDropdown_list__"]',
 					loadMore: 'button[class*="LoadMoreButton_load-more__"]',
+                    allowPageCreator: true,
 					allowedGroups: ['sysop', 'content-moderator', 'staff'],
 					loadTimeout: 10000
 				};
@@ -58,6 +59,7 @@ $.getScript('https://dev.fandom.com/load.php?mode=articles&articles=MediaWiki:I1
 
 				const checkPageCreator = () => {
 					if (canPin) return Promise.resolve(true);
+                    if (!config.allowPageCreator) return Promise.resolve(false);
 
 					const userName = mw.config.get('wgUserName');
 					if (!userName) return Promise.resolve(false);

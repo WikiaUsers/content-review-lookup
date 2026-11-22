@@ -1,6 +1,15 @@
 /* JavaScript yang ada di sini akan diterapkan untuk semua kulit. */
 
 // [[Mediawiki:ImportJS]]
+// [[Mediawiki:Import.js]]
+
+importscript({
+    type: 'script',
+    articles: [ 
+    "MediaWiki:Import.js",
+] 
+});
+
 
 // =======================================================================
 // NoLicenseWarning script
@@ -17,16 +26,39 @@ window.dev.editSummaries = {
 	select: 'MediaWiki:Custom-StandardEditSummaries'
 };
 
+// Rainting system script
 window.RatingSystemConfig = {
 	ledgerTitle: 'Project:Ratings',
 	shard: false,
-	namespaces: [0],
+	namespaces: [0] [1] [2] [3] [4] [5] [6] [7] [8] [9] [10] [11] [12] [13] [14] [15],
 	minWidth: 768,
-	maxRetries: 3,
+	maxRetries: 4,
 	disable: false
 };
 
-
+// Pass nuke or delete mass script
 window.nukeDeleteReason = "Cleanup of pages created by $1";
-window.nukeDelay = 1000;
+window.nukeDelay = 350;
 window.nukeTitle = "Mass delete all pages created by this user";
+
+
+if (mw.config.get("wgUserGroups").indexOf('sysop') > -1) {
+  massCategorizationDelay = 300;
+}
+
+// user tag (testing edit, day, and inactive extrimes)
+window.UserTagsJS = {
+    modules: {
+        inactive: 15,
+        newuser: {
+            days: 30,
+            edits: 50,
+        },
+        olduser: {
+            days: 90,
+            edits: 500,
+        }
+    }
+};
+
+window.ajaxRefresh = 1;

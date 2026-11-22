@@ -150,7 +150,22 @@ window.DisplayClockJS = {
   mw.hook("d1930.page-reveals").add(startWithEntranceTrigger);
   mw.hook("d1930.gallery-slider").add(startWithEntranceTrigger);
 
-  loadFeatures(["MediaWiki:PageReveals.js", "MediaWiki:ClockFormatting.js"]);
+  // WDS menus can be created after startup, including on pages without the header.
+  loadFeatures([
+    "MediaWiki:PageReveals.js",
+    "MediaWiki:ClockFormatting.js",
+    "MediaWiki:WikiNavigationMotion.js"
+  ]);
+
+  jQuery(function () {
+    var pageName = mw.config.get("wgPageName");
+    if (pageName === "Crime_Investigation_Department_(CID)") {
+      loadFeatures(["MediaWiki:Magnifier.js"]);
+    }
+    if (String(pageName).replace(/[ _]/g, "").toLowerCase() === "ayush") {
+      loadFeatures(["MediaWiki:Mercedes.js"]);
+    }
+  });
 
   function loadWidgets(root) {
     var $root = jQuery(root);

@@ -1,4 +1,4 @@
-// Allows to create dedicated history button near to the edit dropdown menu
+// Allows to create a dedicated history button near the edit dropdown menu
 
 $(function () {
     "use strict";
@@ -7,9 +7,7 @@ $(function () {
     var $actionsDropdown = $(".page-header__actions .wds-list");
     var $historyLink = $actionsDropdown.find("#ca-history");
 
-    if (!$historyLink.length) {
-        return;
-    }
+    if (!$historyLink.length) { return; }
 
     // link is extracted from a list, so remove its parent <li> element
     $historyLink.parent().remove();
@@ -27,13 +25,10 @@ $(function () {
         var $currentHistoryLink =  $('.ve-fd-header__actions > #ca-history');
 
         // no dropdown or history link already exists
-        if (!$editorActionsDropdown.length || $currentHistoryLink.length ) {
-            return;
-        }
+        if (!$editorActionsDropdown.length || $currentHistoryLink.length ) { return; }
 
         $editorActionsDropdown.find('#ca-history').hide();
-        $editorActionsDropdown.before($historyLink.clone(true));
-    }
+        $editorActionsDropdown.before($historyLink.clone(true)); }
     initEditorView();
     mw.hook('wikiEditor.toolbarReady').add(initEditorView);
     mw.hook('ve.activationComplete').add(initEditorView);

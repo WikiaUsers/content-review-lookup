@@ -1,5 +1,10 @@
 /* Any JavaScript here will be loaded for all users on every page load. */
 
+/* ==== Gadgets ==== */
+// Most scripts are gadgets and load automatically.
+// See [[Special:Gadgets]] and [[MediaWiki:Gadgets-definition]].
+
+
 /* LockOldComments.js Config */
 window.lockOldComments = (window.lockOldComments || {});
 window.lockOldComments.limit = 150;
@@ -61,15 +66,14 @@ $(function () {
 	var timer = setInterval(function () {
 		var wrapper = document.querySelector('.ejt-rating-wrapper');
 		var score = document.querySelector('.ejt-score-val');
-		var anchor = document.querySelector('#p-views #ca-ve-edit') ||
-			document.querySelector('#p-views .page-header__edit-action');
+		var actions = document.querySelector('#p-views');
 
-		if (wrapper && score && anchor) {
+		if (wrapper && score && actions) {
 			clearInterval(timer);
-
-			// Place the rating right after the Edit button
-			anchor.insertAdjacentElement('afterend', wrapper);
-
+			
+			// Place the rating before the Discuss button
+			actions.insertBefore(wrapper, actions.firstChild);
+			
 			// Show the score without the leading "+"
 			var stripPlus = function () {
 				if (score.textContent.charAt(0) === '+') {

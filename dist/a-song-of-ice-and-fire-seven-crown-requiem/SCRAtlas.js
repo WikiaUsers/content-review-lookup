@@ -21,10 +21,12 @@ function normalize(D) {
   function initials(name) { return String(name || '?').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase(); }
   var out = { wikiBase: D.wikiBase, places: {}, chars: {}, steps: [] };
             /* Optional per-map settings (used by atlases other than Westeros). */
-            ['title', 'span', 'mapAlt', 'mapWidth', 'mapHeight', 'emptyNote'].forEach(function (k) { if (D[k] !== undefined) { out[k] = D[k]; } });
+            ['title', 'span', 'mapAlt', 'mapWidth', 'mapHeight', 'emptyNote', 'leaguesPerPixel', 'travelModes'].forEach(function (k) { if (D[k] !== undefined) { out[k] = D[k]; } });
   each(D.places, function (k, p) {
     var o = { n: p.name, x: p.x, y: p.y, r: p.region || '', d: p.description || '' };
     if (p.house) { o.h = p.house; }
+if (p.minor) { o.mi = 1; }
+if (p.approximate) { o.ap = 1; }
     out.places[k] = o;
   });
   each(D.characters, function (k, c) {
@@ -135,11 +137,12 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
                                     '<radialGradient id="scr-ash"><stop offset="0" stop-color="#3a2a20" stop-opacity=".55"/><stop offset="1" stop-color="#3a2a20" stop-opacity="0"/></radialGradient>' +
                                     '<marker id="scr-arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffd54a" stroke="#2a2116" stroke-width="1"/></marker>' +
                                 '</defs>' +
-                                '<g class="scr-g-burn"></g><g class="scr-g-path"></g><g class="scr-g-mark"></g>' +
+                                '<g class="scr-g-burn"></g><g class="scr-g-path"></g><g class="scr-g-mark"></g><g class="scr-g-trip"></g>' +
                             '</svg>' +
                             '<div class="scr-a-locs"></div><div class="scr-a-toks"></div>' +
                         '</div>' +
-                        '<div class="scr-a-zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Fit the whole map">⤢</button></div>' +
+                        '<button type="button" class="scr-a-measure" aria-pressed="false">📏 Measure a journey</button>' +
+'<div class="scr-a-zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="fit" aria-label="Fit the whole map">⤢</button></div>' +
                         '<div class="scr-a-legend">' +
                             '<label><input type="checkbox" data-ly="chars" checked> Characters</label>' +
                             '<label><input type="checkbox" data-ly="events" checked> Battles &amp; events</label>' +
@@ -153,6 +156,7 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
                     '</div>' +
                 '</div>' +
                 '<div class="scr-a-side">' +
+'<div class="scr-a-sec scr-a-trip" hidden></div>' +
                     '<div class="scr-a-sec scr-a-detail"></div>' +
                     '<div class="scr-a-sec"><div class="scr-a-h">Characters at this point</div><div class="scr-a-chars"></div><p class="scr-a-note">Pick a character to follow their road across the timeline.</p></div>' +
                     '<div class="scr-a-sec scr-a-off"></div>' +
@@ -216,7 +220,7 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
             var ptrs = {}, last = null, pinchD = null, moved = false;
             function ptrList() { return Object.keys(ptrs).map(function (k) { return ptrs[k]; }); }
             wrap.addEventListener('pointerdown', function (e) {
-                if (e.target.closest('.scr-a-zoom, .scr-a-legend')) { return; }
+                if (e.target.closest('.scr-a-zoom, .scr-a-legend, .scr-a-measure')) { return; }
                 ptrs[e.pointerId] = { x: e.clientX, y: e.clientY }; moved = false;
                 var p = ptrList();
                 if (p.length === 1) { last = { x: e.clientX, y: e.clientY }; }
@@ -261,10 +265,10 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
             var locEls = {};
             each(L, function (k, p) {
                 var b = document.createElement('button');
-                b.type = 'button'; b.className = 'scr-a-loc';
+                b.type = 'button'; b.className = 'scr-a-loc' + (p.mi ? ' scr-minor' : '') + (p.ap ? ' scr-approx' : '');
                 b.style.left = p.x + 'px'; b.style.top = p.y + 'px';
                 b.title = p.n; b.setAttribute('aria-label', p.n);
-                b.addEventListener('click', function () { sel = { type: 'loc', k: k }; render(); });
+                b.addEventListener('click', function () { if (measure.on) { measure.add(k); return; } sel = { type: 'loc', k: k }; render(); });
                 q('.scr-a-locs').appendChild(b); locEls[k] = b;
             });
             (function () {
@@ -459,7 +463,73 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
                 if (e.key === 'ArrowLeft') { go(step - 1, true); e.preventDefault(); }
             });
 
-            /* ---- search ---- */
+            
+/* ---- measure a journey ----
+ * Click "Measure a journey", then click places (or open sea/land for a waypoint) in the order travelled.
+ * Atlas data can set "leaguesPerPixel" (map scale) and "travelModes": [["Rider", 12], ...] (leagues per day).
+ */
+var LPP = +DATA.leaguesPerPixel || 0.73;
+var MODES = (DATA.travelModes || [['Army on foot', 6], ['Rider', 12], ['Hard riding', 20], ['Ship', 35], ['Dragon', 120]]).map(function (m) {
+return Array.isArray(m) ? m : [m.name, +m.leaguesPerDay];
+});
+var trip = [], tripBtn = q('.scr-a-measure'), tripBox = q('.scr-a-trip'), gt = q('.scr-g-trip');
+var measure = {
+on: false,
+add: function (k) { trip.push({ n: L[k].n, x: L[k].x, y: L[k].y }); drawTrip(); },
+addPoint: function (x, y) { trip.push({ n: 'Waypoint', x: Math.round(x), y: Math.round(y), w: true }); drawTrip(); }
+};
+function tripTime(l, pace) {
+var d = l / pace;
+if (d < 1) { return Math.max(1, Math.round(d * 24)) + ' hours'; }
+d = Math.round(d);
+return d + (d === 1 ? ' day' : ' days') + (d >= 56 ? ' <small>(~' + Math.round(d / 30) + ' moons)</small>' : '');
+}
+function drawTrip() {
+gt.innerHTML = '';
+if (trip.length > 1) {
+var d = trip.map(function (p, i) { return (i ? 'L' : 'M') + p.x + ' ' + p.y; }).join(' ');
+gt.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#2a2116', 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: 0.55, 'vector-effect': 'non-scaling-stroke' }));
+gt.appendChild(svgEl('path', { d: d, fill: 'none', stroke: '#ffd54a', 'stroke-width': 3.5, 'stroke-dasharray': '10 7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+}
+trip.forEach(function (p, i) {
+gt.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: p.w ? 5 : 8, fill: i === 0 ? '#3c8c4a' : (i === trip.length - 1 ? '#8f1d1d' : '#ffd54a'), stroke: '#fff7ec', 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke' }));
+});
+var total = 0, legs = trip.map(function (p, i) {
+if (!i) { return '<li><b>' + esc(p.n) + '</b> <small>start</small></li>'; }
+var l = Math.hypot(p.x - trip[i - 1].x, p.y - trip[i - 1].y) * LPP; total += l;
+return '<li><b>' + esc(p.n) + '</b> <small>+' + Math.round(l) + ' leagues</small></li>';
+}).join('');
+var html = '<div class="scr-a-h">Journey</div>';
+if (trip.length < 2) {
+html += '<p class="scr-a-note">Click places on the map in the order travelled. Click open land or sea to add a waypoint (useful for sea routes and roads that bend).</p>' + (legs ? '<ol class="scr-a-legs">' + legs + '</ol>' : '');
+} else {
+html += '<ol class="scr-a-legs">' + legs + '</ol>' +
+'<div class="scr-a-total">' + Math.round(total).toLocaleString() + ' leagues <small>(~' + Math.round(total * 3).toLocaleString() + ' miles, straight-line)</small></div>' +
+'<table class="scr-a-modes">' + MODES.map(function (m) {
+return '<tr><td>' + esc(m[0]) + ' <small>' + esc(m[1]) + ' lg/day</small></td><td>' + tripTime(total, m[1]) + '</td></tr>';
+}).join('') + '</table>';
+}
+if (trip.length) { html += '<div class="scr-a-tripbtns"><button type="button" data-t="undo">Undo last stop</button><button type="button" data-t="clear">Clear</button></div>'; }
+tripBox.innerHTML = html;
+tripBox.querySelectorAll('[data-t]').forEach(function (b) {
+b.addEventListener('click', function () { if (b.getAttribute('data-t') === 'undo') { trip.pop(); } else { trip = []; } drawTrip(); });
+});
+}
+tripBtn.addEventListener('click', function () {
+measure.on = !measure.on;
+tripBtn.setAttribute('aria-pressed', measure.on ? 'true' : 'false');
+root.classList.toggle('scr-measuring', measure.on);
+tripBox.hidden = !measure.on;
+if (!measure.on) { trip = []; }
+drawTrip();
+});
+wrap.addEventListener('click', function (e) {
+if (!measure.on || e.target.closest('.scr-a-loc, .scr-a-tok, .scr-a-zoom, .scr-a-legend, .scr-a-measure')) { return; }
+var r = wrap.getBoundingClientRect(), x = (e.clientX - r.left - tx) / z, y = (e.clientY - r.top - ty) / z;
+if (x >= 0 && y >= 0 && x <= MW && y <= MH) { measure.addPoint(x, y); }
+});
+
+/* ---- search ---- */
             var qi = q('.scr-a-q'), res = q('.scr-a-res'), hits = [], hi = 0, pool = [];
             each(L, function (k, p) { pool.push({ type: 'loc', k: k, n: p.n, sub: 'Place' }); });
             each(C, function (k, c) { pool.push({ type: 'char', k: k, n: c.n, sub: 'Character' }); });
@@ -473,7 +543,8 @@ var L = DATA.places, C = DATA.chars, S = DATA.steps;
             }
             function pick(h) {
                 res.hidden = true; qi.value = '';
-                if (h.type === 'loc') { sel = { type: 'loc', k: h.k }; render(); flyTo(L[h.k].x, L[h.k].y, 1.8); }
+                if (h.type === 'loc' && measure.on) { measure.add(h.k); flyTo(L[h.k].x, L[h.k].y, Math.max(z, 1.3)); }
+else if (h.type === 'loc') { sel = { type: 'loc', k: h.k }; render(); flyTo(L[h.k].x, L[h.k].y, 1.8); }
                 else if (h.type === 'ev') { sel = null; go(h.k, true); }
                 else {
                     sel = { type: 'char', k: h.k }; follow = h.k; showChars();

@@ -55,3 +55,7 @@ $(function() {
 
   generate();
 });
+window.lockOldComments = {
+    limit: 365,
+    addNoteAbove: true
+};

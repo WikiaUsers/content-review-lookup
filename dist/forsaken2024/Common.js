@@ -64,3 +64,16 @@ setInterval(() => {
 }, 30000);
 
 /* Testing */
+$(function () {
+    var $button = $('<a>')
+        .attr('href', '#')
+        .attr('id', 'ProfileTestButton')
+        .addClass('wds-button wds-is-secondary')
+        .text('Test Button')
+        .on('click', function (e) {
+            e.preventDefault();
+            mw.notify('Button works!');
+        });
+
+    $('body').append($button);
+});

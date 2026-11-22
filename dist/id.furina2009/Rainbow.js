@@ -12,12 +12,16 @@ $(function () {
                 -webkit-background-clip: text;
                 color: transparent;
                 -webkit-text-fill-color: transparent;
-                animation: wiki-rainbow-move 5s linear infinite;
+                animation: wiki-rainbow-move 3s linear infinite;
             }
 
             @keyframes wiki-rainbow-move {
-                0%   { background-position: 0% 50%; }
-                100% { background-position: 300% 50%; }
+                0%   { 
+                background-position: 0% 50%; 
+                }
+                100% { 
+                background-position: 300% 50%;
+                }
             }
         `);
 

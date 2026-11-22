@@ -54,6 +54,7 @@ const innateEffects = {
 	"Lone Wolf": Buffs.Rage,
 	"Spirit Vessel": Buffs.Spirit,
 	"Undying Skeleton": { flatCountBonus: 1 },
+	"The Revenant": [ { flatManaBonus: -1 }],
 	//Crystal Elf
 	"Sugilite Shield": { flatManaBonus: 1 },
     "High-Mage Leiliel": [ Buffs.Marksmanship, { flatManaBonus: 2 }],
@@ -104,12 +105,12 @@ const activatedEffects = {
 	//Accursed
 	"Skeleton Crew": { flatCountBonus: 2 },
 	"Skeletons": { flatCountBonus: 3 },
-	"The Revenant": [ Buffs.Rage, Buffs.Haste],
+	"The Revenant": [ Buffs.Rage, Buffs.Haste, { flatManaBonus: 2 }],
 	"Tombstone": { flatHealthBonus: 1000 },
 	"Harmful Souls": { damageMultiplier: 1.6 },
 	"Nyrvir Slumbers": { flatManaBonus: -4 },
 	//Crystal Elf
-	"Lone Scout":  [Buffs.Haste, Buffs.ManaSurge] ,
+	"Lone Scout":  [Buffs.Haste, Buffs.ManaSurge, { flatManaBonus: 1 }] ,
 	"Mana Chaser": [ { flatManaBonus: 3 }, { flatCountBonus: 2 }],
 	"Arcane Golem": [{ flatHealthBonus: 250}, {damageMultiplier: 2.67}],	//Milloween Perk
 	"Crystal Arcanist": Buffs.ManaSurge,
@@ -211,7 +212,7 @@ const baseMultiUnits = {
         { unit: "Slitherbound Darter", count: 1 }
     ],
     "Lord-Sentinel Thelec": [
-        { unit: "Crystal Archers", count: 1 }
+        { unit: "Crystal Archers", count: 2 }
     ],
 
     
@@ -219,7 +220,7 @@ const baseMultiUnits = {
 
 const activatedMultiUnits = {
     "Lord-Sentinel Thelec": [
-        { unit: "Crystal Archers", count: 5 }
+        { unit: "Crystal Archers", count: 4 }
     ],
     "City Watch": [
         { unit: "Legionnaires", count: 3 }

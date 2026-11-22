@@ -79,3 +79,6 @@ importArticles({
 window.lockOldComments = (window.lockOldComments || {});
 window.lockOldComments.limit = 14;
 window.lockOldComments.addNoteAbove = true;
+
+// Set AddRailModule modules to top of rail
+window.AddRailModule = [{prepend: true}];
