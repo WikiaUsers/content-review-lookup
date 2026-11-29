@@ -12,61 +12,42 @@ document.getElementById("OK_image").addEventListener("click", function () {
 
 
 /* =======================================================
-   INCURSION MONITOR
+   COLLAPSIBLE H2 SECTIONS
 ======================================================= */
 
-$(function () {
+mw.hook('wikipage.content').add(function ($content) {
+    $content.find('.mw-parser-output > h2, .mw-parser-output > .mw-heading2')
+        .each(function () {
+            var $header = $(this);
 
-    const timer = document.querySelector(".incursionMonitorTime");
-    const status = document.querySelector(".incursionMonitorStatus");
+            if ($header.hasClass('bm-collapsible-heading')) return;
 
-    if (!timer || !status) return;
+            var $section = $header.nextUntil(
+                'h1, h2, .mw-heading1, .mw-heading2, .catlinks, .printfooter'
+            );
 
-    // Beginning of the current era.
-    const stableSince = new Date("2026-01-01T00:00:00Z");
+            if (!$section.length) return;
 
-    function updateTimer() {
+            $header.addClass('bm-collapsible-heading');
 
-        let diff = Math.floor((Date.now() - stableSince.getTime()) / 1000);
+            var $toggle = $('<button>', {
+                class: 'bm-section-toggle',
+                type: 'button',
+                'aria-expanded': 'true',
+                'aria-label': 'Toggle section'
+            });
 
-        const years = Math.floor(diff / (365.25 * 24 * 60 * 60));
-        diff -= Math.floor(years * 365.25 * 24 * 60 * 60);
+            $header.append($toggle);
 
-        const days = Math.floor(diff / (24 * 60 * 60));
-        diff -= days * 24 * 60 * 60;
+            $header.on('click', function (e) {
+                if ($(e.target).closest('a, .mw-editsection').length) return;
 
-        const hours = Math.floor(diff / 3600);
-        diff -= hours * 3600;
+                var collapsed = $header.toggleClass(
+                    'bm-section-collapsed'
+                ).hasClass('bm-section-collapsed');
 
-        const minutes = Math.floor(diff / 60);
-        const seconds = diff % 60;
-
-        timer.textContent =
-            `${years}Y ${String(days).padStart(3, "0")}D ` +
-            `${String(hours).padStart(2, "0")}:` +
-            `${String(minutes).padStart(2, "0")}:` +
-            `${String(seconds).padStart(2, "0")}`;
-    }
-
-    const messages = [
-        "Monitoring Multiversal Integrity...",
-        "Scanning Adjacent Universes...",
-        "Verifying Timeline Stability...",
-        "Analyzing Incursion Signatures..."
-    ];
-
-    let current = 0;
-
-    function updateStatus() {
-        status.innerHTML =
-            `<span style="color:#41d36b;">●</span> ${messages[current]}`;
-        current = (current + 1) % messages.length;
-    }
-
-    updateTimer();
-    updateStatus();
-
-    setInterval(updateTimer, 1000);
-    setInterval(updateStatus, 5000);
-
+                $section.toggle(!collapsed);
+                $toggle.attr('aria-expanded', String(!collapsed));
+            });
+        });
 });

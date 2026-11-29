@@ -78,71 +78,74 @@ mw.hook('wikipage.content').add(function() {
 		$('[class*="rating-"]').click(function() {
 			if ($('.page-rating').hasClass('busy')) return;
 			$('.page-rating').addClass('busy');
-			setTimeout(() => $('.page-rating').removeClass('busy'), 1500);
 			
-			getRatings().then(() => {
-				return Promise.all([...up.local, ...down.local, ...Object.keys(up.global), ...Object.keys(down.global)].join('|').match(/([^|]*\|[^|]*){1,49}/g)
-					.map(chunk => fetch(`/api.php?action=query&titles=${chunk}&format=json&formatversion=2`)
-						.then(response => response.json())
-						.then(json => json.query.pages.map(entry => entry.missing ? entry.title : []))));
-				}).then(titles => titles.flat(2))
-				.then(titles => {
-					Ratings.logs = {local: '', global: ''};
-					
-					if (titles.length) {
-						for (const title of titles) {
-							if (up.has(title) || down.has(title)) {
-								Ratings.logs.local += `“[[${title}]]”, `;
+			Promise.all([
+				new Promise(resolve => setTimeout(resolve, 2000)),
+				getRatings().then(() => {
+					return Promise.all([...up.local, ...down.local, ...Object.keys(up.global), ...Object.keys(down.global)].join('|').match(/([^|]*\|[^|]*){1,49}/g)
+						.map(chunk => fetch(`/api.php?action=query&titles=${chunk}&format=json&formatversion=2`)
+							.then(response => response.json())
+							.then(json => json.query.pages.map(entry => entry.missing ? entry.title : []))));
+					})
+						.then(titles => titles.flat(2))
+						.then(titles => {
+							Ratings.logs = {local: '', global: ''};
+							
+							if (titles.length) {
+								for (const title of titles) {
+									if (up.has(title) || down.has(title)) {
+										Ratings.logs.local += `“[[${title}]]”, `;
+									}
+									
+									if (up.global[' ' + title] || down.global[' ' + title]) {
+										Ratings.logs.global += `“[[${title}]]”, `;
+									}
+									
+									up.remove(title);
+									down.remove(title);
+								}
 							}
 							
-							if (up.global[' ' + title] || down.global[' ' + title]) {
-								Ratings.logs.global += `“[[${title}]]”, `;
+							for (const log in Ratings.logs) {
+								Ratings.logs[log] = Ratings.logs[log] ? `and removed ratings for deleted pages ${Ratings.logs[log]}`.slice(0, -2) : '';
 							}
 							
-							up.remove(title);
-							down.remove(title);
-						}
-					}
-					
-					for (const log in Ratings.logs) {
-						Ratings.logs[log] = Ratings.logs[log] ? `and removed ratings for deleted pages ${Ratings.logs[log]}`.slice(0, -2) : '';
-					}
-					
-					if (this.className.includes('up')) {
-						if (up.has(page)) {
-							up.revoke(page);
-						} else {
-							down.revoke(page);
-							up.vote(page);
-						}
-					} else {
-						if (down.has(page)) {
-							down.revoke(page);
-						} else {
-							up.revoke(page);
-							down.vote(page);
-						}
-					}
-					
-					api.postWithEditToken({
-						action: 'edit',
-						format: 'json',
-						title: Ratings.localPage,
-						text: JSON.stringify({'Upvotes': up.local, 'Downvotes': down.local}, null, '\t'),
-						summary: `PageRating: ${Ratings.vote} ${Ratings.logs.local} locally`,
-						tags: 'page-rating'
-					});
-					
-					api.postWithEditToken({
-						action: 'edit',
-						format: 'json',
-						title: Ratings.globalPage,
-						text: JSON.stringify({'Global upvotes': Ratings.sort(up), 'Global downvotes': Ratings.sort(down)}, null, '\t'),
-						summary: `PageRating: ${Ratings.vote} ${Ratings.logs.global} globally\u200b`,
-						tags: 'page-rating',
-						watchlist: 'unwatch'
-					});
-				});
-			});
+							if (this.className.includes('up')) {
+								if (up.has(page)) {
+									up.revoke(page);
+								} else {
+									down.revoke(page);
+									up.vote(page);
+								}
+							} else {
+								if (down.has(page)) {
+									down.revoke(page);
+								} else {
+									up.revoke(page);
+									down.vote(page);
+								}
+							}
+							
+							api.postWithEditToken({
+								action: 'edit',
+								format: 'json',
+								title: Ratings.localPage,
+								text: JSON.stringify({'Upvotes': up.local, 'Downvotes': down.local}, null, '\t'),
+								summary: `PageRating: ${Ratings.vote} ${Ratings.logs.local} locally`,
+								tags: 'page-rating'
+							});
+							
+							api.postWithEditToken({
+								action: 'edit',
+								format: 'json',
+								title: Ratings.globalPage,
+								text: JSON.stringify({'Global upvotes': Ratings.sort(up), 'Global downvotes': Ratings.sort(down)}, null, '\t'),
+								summary: `PageRating: ${Ratings.vote} ${Ratings.logs.global} globally\u200b`,
+								tags: 'page-rating',
+								watchlist: 'unwatch'
+							});
+						})
+			]).then(() => $('.page-rating').removeClass('busy'));
 		});
+	});
 });

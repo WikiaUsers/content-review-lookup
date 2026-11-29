@@ -81,57 +81,72 @@ mw.hook('wikipage.content').add(function($content) {
     }
 });
 
-/* =========================================================
-   BOTÕES PARA OCULTAR/MOSTRAR COLUNAS DA TABELA LONGINUS / PALAS
-   ========================================================= */
+/* BOTÕES PARA ESCONDER/EXIBIR COLUNAS EM QUALQUER TABELA COM .tabela-colunas-toggle */
 mw.hook('wikipage.content').add(function($content) {
-    $content.find('table.wikitable').each(function() {
-        var table = $(this);
-        var allHeaders = table.find('th');
-        var firstTh = allHeaders.eq(0).text().trim();
-        var secondTh = allHeaders.eq(1).text().trim();
+    $content.find('.tabela-colunas-toggle table.wikitable, table.wikitable.tabela-colunas-toggle').each(function() {
+        var table = this;
+        if (table.dataset.colToggleInit) return;
+        table.dataset.colToggleInit = 'true';
 
-        // Identifica automaticamente a tabela da Longinus ou Academia de Palas
-        if (firstTh !== 'Nome' || secondTh !== 'Deidade') return;
+        var headers = Array.from(table.querySelectorAll('tr:first-child th'));
+        if (headers.length < 2) return;
 
-        // Injeta uma regra CSS dedicada no <head> para deixar texto E colchetes [ ] pretos
-        if ($('#longinus-toggle-fix').length === 0) {
-            $('head').append(
-                '<style id="longinus-toggle-fix">' +
-                '.tabela-colunas-toggle th .mw-collapsible-toggle,' +
-                '.tabela-colunas-toggle th .mw-collapsible-toggle::before,' +
-                '.tabela-colunas-toggle th .mw-collapsible-toggle::after,' +
-                '.tabela-colunas-toggle th .mw-collapsible-toggle a,' +
-                '.tabela-colunas-toggle th .mw-collapsible-text {' +
-                'color: #000000 !important;' +
-                '}' +
-                '</style>'
-            );
-        }
+        var controls = document.createElement('div');
+        controls.className = 'col-toggle-controls';
 
-        var wrapper = table.parent().hasClass('table-wide') ? table.parent() : table;
-        if (wrapper.prev('.tabela-colunas-controles').length > 0) return;
+        var label = document.createElement('span');
+        label.className = 'col-toggle-label';
+        label.textContent = 'Exibir colunas:';
+        controls.appendChild(label);
 
-        var bar = $('<div class="tabela-colunas-controles"><span class="controles-label">Exibir colunas:</span></div>');
-
-        allHeaders.each(function(index) {
+        // Cria um botão para cada coluna a partir da 2ª (mantendo a 1ª coluna sempre visível)
+        headers.forEach(function(th, index) {
             if (index === 0) return;
-            // Clona o cabeçalho e remove o botão [expandir] antes de ler o nome da coluna
-            var thClone = $(this).clone();
-            thClone.find('.mw-collapsible-toggle').remove();
-            var colName = thClone.text().trim();
 
-            var btn = $('<button type="button" class="col-toggle-btn active">' + colName + '</button>');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'col-toggle-btn active';
+            btn.textContent = th.textContent.trim().replace(/[▲▼]/g, '').trim();
 
-            btn.on('click', function() {
-                btn.toggleClass('active');
-                var colNum = index + 1;
-                table.find('tr').find('th:nth-child(' + colNum + '), td:nth-child(' + colNum + ')').toggle();
+            btn.addEventListener('click', function() {
+                var isActive = btn.classList.toggle('active');
+                var displayValue = isActive ? '' : 'none';
+
+                table.querySelectorAll('tr').forEach(function(row) {
+                    var cells = row.querySelectorAll('th, td');
+                    if (cells[index]) {
+                        cells[index].style.display = displayValue;
+                    }
+                });
             });
 
-            bar.append(btn);
+            controls.appendChild(btn);
         });
 
-        wrapper.before(bar);
+        table.parentNode.insertBefore(controls, table);
+    });
+});
+
+/* Cria caixa de rolagem automaticamente abaixo de cada subtópico (=== Arco ===) dentro de == Sinopse == */
+mw.hook('wikipage.content').add(function ($content) {
+    $content.find('h2').each(function () {
+        var $h2 = $(this);
+        var headline = $h2.find('.mw-headline');
+        if (headline.length && headline.attr('id') === 'Sinopse') {
+            var $secaoSinopse = $h2.nextUntil('h2');
+            var $arcos = $secaoSinopse.filter('h3');
+
+            if ($arcos.length) {
+                $arcos.each(function () {
+                    var $h3 = $(this);
+                    var $conteudoArco = $h3.nextUntil('h2, h3');
+                    if ($conteudoArco.length && !$conteudoArco.first().hasClass('sinopse-scrollbox')) {
+                        $conteudoArco.wrapAll('<div class="sinopse-scrollbox"></div>');
+                    }
+                });
+            } else if ($secaoSinopse.length && !$secaoSinopse.first().hasClass('sinopse-scrollbox')) {
+                $secaoSinopse.wrapAll('<div class="sinopse-scrollbox"></div>');
+            }
+        }
     });
 });

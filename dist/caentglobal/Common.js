@@ -121,6 +121,85 @@
         return track.querySelector("audio");
     }
 
+    /*
+     * =========================================================
+     * AUDIO SOURCE PREPARATION
+     * =========================================================
+     *
+     * Fandom may render uploaded audio files with data-src
+     * instead of src because of its lazy-loading behavior.
+     *
+     * The player needs an actual src attribute before calling
+     * audio.play().
+     *
+     * This helper checks:
+     * 1. Existing src attribute
+     * 2. Fandom's data-src attribute
+     * 3. A nested source element
+     * 4. A fallback file link
+     *
+     * It then assigns the discovered URL to src and loads it.
+     * =========================================================
+     */
+
+    function prepareAudioSource(audio) {
+        if (!audio) {
+            return false;
+        }
+
+        let source =
+            audio.getAttribute("src") ||
+            audio.getAttribute("data-src");
+
+        if (!source) {
+            const sourceElement =
+                audio.querySelector("source");
+
+            const fallbackLink =
+                audio.querySelector("a[href]");
+
+            source =
+                (
+                    sourceElement &&
+                    (
+                        sourceElement.getAttribute("src") ||
+                        sourceElement.getAttribute("data-src")
+                    )
+                ) ||
+                (
+                    fallbackLink &&
+                    fallbackLink.href
+                ) ||
+                "";
+        }
+
+        if (!source) {
+            console.error(
+                "No playable audio source found:",
+                audio
+            );
+
+            return false;
+        }
+
+        /*
+         * Only reload when the actual source needs to be
+         * assigned or corrected.
+         */
+        if (
+            audio.getAttribute("src") !== source
+        ) {
+            audio.setAttribute(
+                "src",
+                source
+            );
+
+            audio.load();
+        }
+
+        return true;
+    }
+
     function closeAllTrackMenus() {
         document
             .querySelectorAll(".track-menu")
@@ -142,14 +221,6 @@
     /*
      * =========================================================
      * COUNTDOWN SYSTEM
-     * =========================================================
-     *
-     * Countdown elements work independently from the audio
-     * release system.
-     *
-     * IMPORTANT:
-     * A countdown only displays "RELEASED" after the actual
-     * target timestamp has been reached.
      * =========================================================
      */
 
@@ -1437,9 +1508,7 @@
             getAudio(track);
 
         /*
-         * -----------------------------------------------------
          * SCHEDULED TRACK BEFORE RELEASE
-         * -----------------------------------------------------
          */
 
         if (
@@ -1472,9 +1541,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * SCHEDULED TRACK AFTER RELEASE BUT AUDIO NOT FOUND
-         * -----------------------------------------------------
          */
 
         if (
@@ -1502,9 +1569,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * RELEASED TRACK
-         * -----------------------------------------------------
          */
 
         if (audio) {
@@ -1556,6 +1621,15 @@
             getAudio(track);
 
         if (!audio) {
+            return;
+        }
+
+        /*
+         * IMPORTANT:
+         * Make sure the audio element has a usable src.
+         * Fandom may initially provide only data-src.
+         */
+        if (!prepareAudioSource(audio)) {
             return;
         }
 
@@ -1782,10 +1856,6 @@
             );
 
         if (next) {
-            /*
-             * IMPORTANT:
-             * Every newly selected song starts at 0.
-             */
             playTrack(
                 next,
                 true
@@ -1801,11 +1871,6 @@
             );
 
         if (previous) {
-            /*
-             * IMPORTANT:
-             * Previous-song selection always resets
-             * the previous song to its beginning.
-             */
             playTrack(
                 previous,
                 true
@@ -2856,9 +2921,7 @@
         );
 
         /*
-         * -----------------------------------------------------
          * HOVER / TRACK PLAY BUTTON
-         * -----------------------------------------------------
          */
 
         if (playButton) {
@@ -2878,11 +2941,6 @@
                         return;
                     }
 
-                    /*
-                     * Clicking a track from the
-                     * tracklist always starts it
-                     * from the beginning.
-                     */
                     playTrack(
                         track,
                         true
@@ -2892,9 +2950,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * MENU
-         * -----------------------------------------------------
          */
 
         if (menuButton) {
@@ -2923,9 +2979,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * ADD TO QUEUE
-         * -----------------------------------------------------
          */
 
         if (queueButton) {
@@ -2947,9 +3001,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * VIEW SONG DETAILS
-         * -----------------------------------------------------
          */
 
         if (creditsButton) {
@@ -2971,9 +3023,7 @@
         }
 
         /*
-         * -----------------------------------------------------
          * AUDIO ELEMENT
-         * -----------------------------------------------------
          */
 
         if (!audio) {
@@ -2987,19 +3037,13 @@
             "none";
 
         /*
-         * -----------------------------------------------------
          * PLAY EVENT
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
             "play",
             function () {
 
-                /*
-                 * A scheduled track can never bypass
-                 * the release timestamp.
-                 */
                 if (
                     !isTrackReleased(
                         track
@@ -3069,9 +3113,7 @@
         );
 
         /*
-         * -----------------------------------------------------
          * PAUSE EVENT
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
@@ -3099,9 +3141,7 @@
         );
 
         /*
-         * -----------------------------------------------------
          * ENDED EVENT
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
@@ -3134,9 +3174,7 @@
         );
 
         /*
-         * -----------------------------------------------------
          * METADATA
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
@@ -3182,9 +3220,7 @@
         );
 
         /*
-         * -----------------------------------------------------
          * TIME UPDATE
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
@@ -3195,22 +3231,13 @@
         );
 
         /*
-         * -----------------------------------------------------
          * AUDIO ERROR
-         * -----------------------------------------------------
          */
 
         audio.addEventListener(
             "error",
             function () {
 
-                /*
-                 * Only scheduled tracks should become
-                 * locked because of release/file problems.
-                 *
-                 * Existing released tracklists keep
-                 * their normal behavior.
-                 */
                 if (
                     hasReleaseSchedule(
                         track
@@ -3243,13 +3270,6 @@
     /*
      * =========================================================
      * UPDATE ALL SCHEDULED TRACKS
-     * =========================================================
-     *
-     * This is what makes a scheduled track become playable
-     * automatically when the release time arrives while the
-     * page is open.
-     *
-     * A normal track with no data-release-date is ignored.
      * =========================================================
      */
 
@@ -3293,9 +3313,11 @@
                         }
 
                         /*
-                         * If the Fandom-rendered audio element
-                         * becomes available after release,
-                         * load its metadata.
+                         * When the release time arrives,
+                         * prepare the actual Fandom audio
+                         * source rather than calling load()
+                         * on an element that may only have
+                         * data-src.
                          */
                         const audio =
                             getAudio(track);
@@ -3305,12 +3327,12 @@
                             !wasReleased
                         ) {
 
-                            try {
-                                audio.load();
-                            } catch (error) {
+                            if (
+                                !prepareAudioSource(audio)
+                            ) {
                                 console.warn(
-                                    "Unable to reload released audio:",
-                                    error
+                                    "Unable to prepare scheduled audio source:",
+                                    track
                                 );
                             }
                         }

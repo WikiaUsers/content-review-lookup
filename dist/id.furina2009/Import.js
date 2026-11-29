@@ -1,10 +1,10 @@
 // [[Mediawiki:ImportJS]]
 // [[Mediawiki:Common.js]]
 
-importscript({
+importarticles({
     type: 'script',
     articles: [
-        "u:dev:MediaWiki:MassProtect/code.js",
+    	"u:dev:MediaWiki:MassProtect/code.js",
         "u:dev:MediaWiki:DiscussionsAFLog.js",
         "u:dev:Sysop-FoxTools-MassRollback.js",
         "u:dev:User_Admin_Tools.js",
@@ -76,6 +76,8 @@ importscript({
             "u:dev:CommentGuidelines/code.js",
             "dev:Wikificator.js",
             "u:dev:UploadMultipleFiles.js",
+            "u:dev:BlockSummary.js",
+            "u:dev:MediaWiki:InterwikisOnSpecialPages.js",
 
 // Local wikis [[w:c:id.furina2009:special:jspages]] and testing script
 
@@ -102,3 +104,18 @@ importscript({
     	"u:id.furina2009:MediaWiki:Fandommobile.css", */
     ]
 });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+1e100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000;

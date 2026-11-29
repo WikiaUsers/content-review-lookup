@@ -1,22 +1,45 @@
 ;(function() {
     var grid = document.querySelector("table#island-grid.placeable");
     if (grid === null) return;
-    
+
     var boxSelector = document.createElement("div");
     boxSelector.id = "island-grid-box-selector";
     boxSelector.classList.add("island-grid-box-selector");
 
-    var boxSizes = [
+    // Keep the legacy sizes available if the data page cannot be loaded.
+    var fallbackSizes = [
         "1x1", "2x2", "3x3", "4x4", "5x5", "6x6", "7x7", "8x8", "9x9", "15x15"
     ];
 
-    boxSizes.forEach(function (size) {
-		var box = document.createElement("div");
-		box.classList.add("island-grid-box");
-		box.dataset.size = size;
-		box.textContent = size;
-		boxSelector.appendChild(box);
-	});
+    function showSizes(sizes) {
+        sizes.forEach(function (size) {
+            var box = document.createElement("div");
+            box.classList.add("island-grid-box");
+            box.dataset.size = size;
+            box.textContent = size;
+            boxSelector.appendChild(box);
+        });
+    }
+
+    new mw.Api().get({
+        action: "query", prop: "revisions", titles: "Data:IslandGridPlacer.json",
+        rvprop: "content", rvslots: "main", formatversion: 2
+    }).then(function (response) {
+        try {
+            var page = response.query.pages[0];
+            var data = JSON.parse(page.revisions[0].slots.main.content);
+            if (!Array.isArray(data.sizes) || !data.sizes.length || !data.sizes.every(function (size) {
+                return typeof size === "string" && /^[1-9][0-9]*x[1-9][0-9]*$/.test(size);
+            })) throw new Error("Invalid size list");
+            showSizes(data.sizes);
+        } catch (error) {
+            console.warn("Island grid sizes could not be read; using defaults.", error);
+            showSizes(fallbackSizes);
+        }
+    }, function (error) {
+        console.warn("Island grid sizes could not be loaded; using defaults.", error);
+        showSizes(fallbackSizes);
+    });
 
     grid.parentNode.insertBefore(boxSelector, grid.nextSibling);
 
@@ -30,7 +53,7 @@
     var objects = new Map();
     var clickOffset = { row: 0, col: 0 };
     var isDragging = false;
-    
+
     var objectColor = 'lightblue';
     var placeableColor = 'lightgreen';
     var collisionColor = 'lightcoral';
@@ -61,14 +84,14 @@
             }
 
             var canPlace = checkCanPlace(startRow, startCol, selectedSize[0], selectedSize[1]);
-            
+
             if(!canPlace)
                 e.target.style.cursor = "no-drop";
 
             applyHoverClasses(startRow, startCol, selectedSize[0], selectedSize[1], canPlace);
         }
     });
-    
+
     grid.addEventListener("mouseup", function (e) {
         if (!draggedElement) return;
         isDragging = false;
@@ -115,12 +138,12 @@
 
     grid.addEventListener("mousedown", function (e) {
         var cell = e.target.closest("td");
-        
+
         if (e.target.classList.contains("delete-btn")) {
             e.stopPropagation();
             return;
         }
-        
+
         if (cell && cell.classList.contains("occupied")) {
             var objectId = cell.dataset.objectId;
             if (objectId) {
@@ -199,7 +222,7 @@
     function placeObject(startRow, startCol, width, height) {
         var objectId = generateObjectId();
         var objectCells = [];
-        
+
         for (var r = startRow; r < startRow + height; r++) {
             for (var c = startCol; c < startCol + width; c++) {
                 var cell = grid.rows[r].cells[c];
@@ -210,7 +233,7 @@
                 objectCells.push(cell);
             }
         }
-        
+
         applyBorders(objectCells, startRow, startCol, width, height);
 
         var deleteBtn = document.createElement("div");
@@ -259,7 +282,7 @@
     function generateObjectId() {
         return 'object-' + Math.random().toString(36).substr(2, 9);
     }
-    
+
     function applyBorders(objectCells, startRow, startCol, width, height) {
         for (var cellidx in objectCells) {
             var cell = objectCells[cellidx];

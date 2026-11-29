@@ -23,12 +23,12 @@
 	var $button;
 	var busy = false;
 
-	function getStartOfToday() {
+	function getStartOfYesterday() {
 		var now = new Date();
 		return new Date(Date.UTC(
 			now.getUTCFullYear(),
 			now.getUTCMonth(),
-			now.getUTCDate()
+			now.getUTCDate() - 1
 		)).toISOString().replace(/\.\d+Z$/, 'Z');
 	}
 
@@ -42,7 +42,7 @@
 			rcshow: '!patrolled',
 			rcprop: 'title|user|comment|ids',
 			rcdir: 'newer',
-			rcstart: getStartOfToday(),
+			rcstart: getStartOfYesterday(),
 			rclimit: 'max',
 			formatversion: 2
 		};

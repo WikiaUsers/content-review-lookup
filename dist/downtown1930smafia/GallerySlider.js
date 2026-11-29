@@ -61,11 +61,17 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         const strip = container.querySelector(":scope > .thumbnail-bar-wrapper");
         const leftArrow = container.querySelector(":scope > .leftArrow");
         const rightArrow = container.querySelector(":scope > .rightArrow");
-        if (!slider || !strip || !leftArrow || !rightArrow) return;
+        if (!slider || !strip || !leftArrow || !rightArrow) {
+          container.classList.add("d1930-gallery-static");
+          return;
+        }
 
         const slides = Array.from(slider.querySelectorAll(":scope > .slide"));
         const thumbnails = Array.from(strip.querySelectorAll(":scope > .thumb-wrapper"));
-        if (!slides.length || thumbnails.length !== slides.length) return;
+        if (!slides.length || thumbnails.length !== slides.length) {
+          container.classList.add("d1930-gallery-static");
+          return;
+        }
 
         const slideMedia = `img, ${playerSelector}`;
         const media = slides.map((slide) =>
@@ -74,7 +80,11 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
           )
         );
         if (media.includes(undefined) ||
-            thumbnails.some((thumb) => !thumb.querySelector("img, .d1930-gallery-media-thumbnail"))) return;
+            thumbnails.some((thumb) => !thumb.querySelector("img, .d1930-gallery-media-thumbnail"))) {
+          container.classList.add("d1930-gallery-static");
+          return;
+        }
+        container.classList.remove("d1930-gallery-static");
 
         const players = media.map((element) =>
           element.matches(playerSelector) ? element : element.querySelector(playerSelector)
@@ -84,18 +94,6 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         );
         const canAutoAdvance = slides.length > 1 && !mediaKinds.some(Boolean);
         const autoAdvanceDelay = Number(container.dataset.advanceMs) || defaultAutoAdvanceDelay;
-
-        // Keep the gallery on screen if the fallback was already shown.
-        const bounds = container.getBoundingClientRect();
-        const viewport = document.documentElement;
-        const fallbackVisible =
-          bounds.width > 0 &&
-          bounds.height > 0 &&
-          bounds.bottom > 0 &&
-          bounds.top < viewport.clientHeight &&
-          bounds.right > 0 &&
-          bounds.left < viewport.clientWidth &&
-          window.getComputedStyle(container).visibility === "visible";
 
         const card = document.createElement("div");
         card.className = "d1930-gallery-card";
@@ -246,6 +244,24 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
           container.classList.add("is-entered");
           if (animate) {
             container.classList.add("is-entering");
+            [leftArrow, rightArrow].forEach((arrow, index) => {
+              arrow.animate(
+                [
+                  {
+                    visibility: "hidden",
+                    opacity: 0,
+                    transform: "perspective(1100px) translate3d(0, calc(-50% - 18px), 38px) rotateX(9deg)"
+                  },
+                  { visibility: "visible", opacity: 1, transform: "translateY(-50%)" }
+                ],
+                {
+                  duration: thumbnailFrameDuration,
+                  delay: thumbnailFrameDelay + index * 300,
+                  easing: "cubic-bezier(.19, .72, .25, 1)",
+                  fill: "backwards"
+                }
+              );
+            });
             // Reveal after the frame pass, even if an individual image is still loading.
             setTimeout(() => {
               if (container.isConnected) container.classList.add("has-thumbnail-photos");
@@ -307,11 +323,8 @@ mw.hook("d1930.gallery-slider").fire(function (d1930WaitForEntrance) {
         if (layoutObserver) layoutObserver.observe(strip);
         goToSlide(0);
 
-        if (!fallbackVisible) container.classList.add("is-awaiting");
-        d1930WaitForEntrance(container, entranceThreshold, (animate) => {
-          if (animate && fallbackVisible) container.classList.add("is-entering-from-visible");
-          enter(animate);
-        });
+        container.classList.add("is-awaiting");
+        d1930WaitForEntrance(container, entranceThreshold, enter);
       }
 
       // Initialize existing galleries and any added later.

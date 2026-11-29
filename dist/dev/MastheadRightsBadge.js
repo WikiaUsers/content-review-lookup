@@ -35,32 +35,35 @@ mw.loader.using('mediawiki.api').then(function() {
     
     getMessages([
         "user-identity-box-group-sysop",
-        "user-identity-box-group-content-moderator",
         "user-identity-box-group-threadmoderator",
+        "user-identity-box-group-content-moderator",
         "user-identity-box-group-staff",
         "user-identity-box-group-wiki-specialist",
         "user-identity-box-group-soap",
         "user-identity-box-group-global-discussions-moderator",
+        "user-identity-box-group-helper",
     ]).then(function(m) {
         //
         var title = {
             'sysop': m["user-identity-box-group-sysop"],
-            'content-moderator': m["user-identity-box-group-content-moderator"],
             'threadmoderator': m["user-identity-box-group-threadmoderator"],
+            'content-moderator': m["user-identity-box-group-content-moderator"],
             'staff': m["user-identity-box-group-staff"],
             'wiki-specialist': m["user-identity-box-group-wiki-specialist"],
             'soap': m["user-identity-box-group-soap"],
-            'global-discussions-moderator': m["user-identity-box-group-global-discussions-moderator"]
+            'global-discussions-moderator': m["user-identity-box-group-global-discussions-moderator"],
+            'helper': m["user-identity-box-group-helper"]
         };
         // Z-Index variable: user group hierachy
         var groupPriority = [
             'sysop',
-            'content-moderator',
             'threadmoderator',
+            'content-moderator',
             'staff',
             'wiki-specialist',
             'soap',
-            'global-discussions-moderator'
+            'global-discussions-moderator',
+            'helper'
         ];
         // Fetch MediaWiki API for user group badges
         api.get({
@@ -74,12 +77,13 @@ mw.loader.using('mediawiki.api').then(function() {
             // User groups
             var g = {
                 'sysop': 'admin',
-                'content-moderator': 'content-moderator',
                 'threadmoderator': 'discussion-moderator',
+                'content-moderator': 'content-moderator',
                 'staff': 'staff',
                 'wiki-specialist': 'staff',
                 'soap': 'soap',
                 'global-discussions-moderator': 'global-discussions-moderator',
+                'helper': 'helper',
             };
             // Create badge
             if (isGamepedia) $('.mainavatar').css('position', 'relative');

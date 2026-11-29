@@ -1,5 +1,5 @@
-/* IIFE For LIVE ROOMS START HERE*/
-(function () {
+/* LIVE ROOMS START */
+mw.hook("d1930.live-rooms-entrance").fire(function (d1930MainBoxEntrance) {
   "use strict";
   var endpoint = "wss://downtown1930s-rooms.duckdns.org/events";
   var widgets = [];
@@ -101,16 +101,211 @@
   }
   function disclosure(parent, label, className) {
     var details = element("details", className);
-    details.appendChild(element("summary", "", label));
+    var summary = element("summary", "", label);
+    var motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var animation = null;
+    var targetOpen = false;
+
+    details.appendChild(summary);
     parent.appendChild(details);
+
+    function settle() {
+      var previous = animation;
+      if (!previous) {
+        return;
+      }
+      animation = null;
+      details.open = targetOpen;
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      if (motion.removeEventListener) {
+        motion.removeEventListener("change", motionChanged);
+      }
+      previous.cancel();
+    }
+
+    function visibilityChanged() {
+      if (document.hidden) {
+        settle();
+      }
+    }
+
+    function motionChanged(event) {
+      if (event.matches) {
+        settle();
+      }
+    }
+
+    summary.addEventListener("click", function (event) {
+      if (motion.matches || document.hidden || typeof details.animate !== "function") {
+        if (animation) {
+          settle();
+        }
+        targetOpen = !details.open;
+        return;
+      }
+
+      event.preventDefault();
+      // Start a reversal from the height currently visible on screen.
+      var startHeight = details.getBoundingClientRect().height;
+      if (animation) {
+        settle();
+      }
+      targetOpen = !details.open;
+      if (targetOpen) {
+        details.open = true;
+      }
+
+      var endHeight = targetOpen
+        ? details.getBoundingClientRect().height
+        : summary.getBoundingClientRect().height;
+
+      var effect;
+      try {
+        effect = details.animate([
+          { height: startHeight + "px", overflow: "hidden" },
+          { height: endHeight + "px", overflow: "hidden" }
+        ], {
+          duration: 300,
+          easing: "cubic-bezier(.2, .72, .3, 1)",
+          fill: "both"
+        });
+      } catch (error) {
+        details.open = targetOpen;
+        return;
+      }
+
+      animation = effect;
+      document.addEventListener("visibilitychange", visibilityChanged);
+      if (motion.addEventListener) {
+        motion.addEventListener("change", motionChanged);
+      }
+      function finish() {
+        if (animation === effect) {
+          settle();
+        }
+      }
+      effect.finished.then(finish, finish);
+    });
     return details;
   }
+  var noticeMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var noticeAnimations = new Set();
+
+  function noticeFrame(notice) {
+    var style = window.getComputedStyle(notice);
+    return {
+      height: notice.getBoundingClientRect().height + "px",
+      marginTop: style.marginTop,
+      paddingTop: style.paddingTop,
+      paddingBottom: style.paddingBottom,
+      opacity: style.opacity,
+      overflow: "hidden"
+    };
+  }
+
+  function stopNoticeAnimation(widget) {
+    if (!widget.noticeAnimation) {
+      return;
+    }
+    var previous = widget.noticeAnimation;
+    widget.noticeAnimation = null;
+    noticeAnimations.delete(widget);
+    previous.cancel();
+  }
+
+  function finishNoticeAnimation(widget) {
+    stopNoticeAnimation(widget);
+    widget.notice.hidden = !widget.noticeTarget;
+    if (!widget.noticeTarget) {
+      setText(widget.notice, "");
+    }
+  }
+
+  function setNotice(widget, message) {
+    var notice = widget.notice;
+    var show = Boolean(message);
+    var previousTarget = widget.noticeTarget;
+    if (previousTarget === undefined) {
+      previousTarget = !notice.hidden;
+    }
+
+    if (show && previousTarget === show) {
+      setText(notice, message);
+      return;
+    }
+    if (!show && previousTarget === show) {
+      return;
+    }
+
+    var empty = {
+      height: "0px",
+      marginTop: "0px",
+      paddingTop: "0px",
+      paddingBottom: "0px",
+      opacity: 0,
+      overflow: "hidden"
+    };
+    var start = notice.hidden ? empty : noticeFrame(notice);
+    stopNoticeAnimation(widget);
+    widget.noticeTarget = show;
+    if (show) {
+      setText(notice, message);
+      notice.hidden = false;
+    }
+
+    if (noticeMotion.matches || document.hidden || !notice.isConnected ||
+        typeof notice.animate !== "function") {
+      finishNoticeAnimation(widget);
+      return;
+    }
+
+    var end = show ? noticeFrame(notice) : empty;
+    var effect;
+    try {
+      effect = notice.animate([start, end], {
+        duration: 300,
+        easing: "cubic-bezier(.2, .72, .3, 1)",
+        fill: "both"
+      });
+    } catch (error) {
+      finishNoticeAnimation(widget);
+      return;
+    }
+    widget.noticeAnimation = effect;
+    noticeAnimations.add(widget);
+    effect.finished.then(function () {
+      if (widget.noticeAnimation === effect) {
+        finishNoticeAnimation(widget);
+      }
+    }, function () {
+      if (widget.noticeAnimation === effect) {
+        finishNoticeAnimation(widget);
+      }
+    });
+  }
+
+  function finishAllNoticeAnimations() {
+    Array.from(noticeAnimations).forEach(finishNoticeAnimation);
+  }
+
+  if (noticeMotion.addEventListener) {
+    noticeMotion.addEventListener("change", function (event) {
+      if (event.matches) {
+        finishAllNoticeAnimations();
+      }
+    });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      finishAllNoticeAnimations();
+    }
+  });
+
   function connectionStatus(label, message, state) {
     connectionView = { label: label, message: message, state: state };
     currentWidgets().forEach(function (widget) {
       setText(widget.status, label);
-      setText(widget.notice, message);
-      widget.notice.hidden = !message;
+      setNotice(widget, message);
       widget.root.setAttribute("data-state", state);
     });
   }
@@ -283,6 +478,94 @@
       );
     });
   }
+  var roomMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var roomAnimations = new Set();
+
+  function stopRoomAnimation(view) {
+    if (!view.roomAnimation) {
+      return;
+    }
+    var animation = view.roomAnimation;
+    view.roomAnimation = null;
+    roomAnimations.delete(view);
+    animation.cancel();
+  }
+
+  function finishRoomAnimation(view) {
+    var finish = view.finishRoomAnimation;
+    stopRoomAnimation(view);
+    view.finishRoomAnimation = null;
+    if (finish) {
+      finish();
+    }
+  }
+
+  function animateRoom(view, entering, finish) {
+    var node = view.root;
+    var from = entering
+      ? { opacity: 0, transform: "translateX(-28px)" }
+      : { opacity: 1, transform: "translateX(0)" };
+
+    if (view.roomAnimation) {
+      var current = window.getComputedStyle(node);
+      from = { opacity: current.opacity, transform: current.transform };
+      stopRoomAnimation(view);
+    }
+    view.finishRoomAnimation = finish;
+
+    if (roomMotion.matches || document.hidden || !node.isConnected ||
+        typeof node.animate !== "function") {
+      finishRoomAnimation(view);
+      return;
+    }
+
+    var effect;
+    try {
+      effect = node.animate([
+        from,
+        entering
+          ? { opacity: 1, transform: "translateX(0)" }
+          : { opacity: 0, transform: "translateX(28px)" }
+      ], {
+        duration: 500,
+        easing: "cubic-bezier(.2, .72, .3, 1)",
+        fill: "both"
+      });
+    } catch (error) {
+      finishRoomAnimation(view);
+      return;
+    }
+
+    view.roomAnimation = effect;
+    roomAnimations.add(view);
+    effect.finished.then(function () {
+      if (view.roomAnimation === effect) {
+        finishRoomAnimation(view);
+      }
+    }, function () {
+      if (view.roomAnimation === effect) {
+        finishRoomAnimation(view);
+      }
+    });
+  }
+
+  function finishAllRoomAnimations() {
+    Array.from(roomAnimations).forEach(finishRoomAnimation);
+  }
+
+  if (roomMotion.addEventListener) {
+    roomMotion.addEventListener("change", function (event) {
+      if (event.matches) {
+        finishAllRoomAnimations();
+      }
+    });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      finishAllRoomAnimations();
+    }
+  });
+
   function renderRooms(widget, data) {
     var present = new Set();
     var rooms = data.rooms.slice().sort(function (a, b) {
@@ -292,9 +575,13 @@
       var id = String(room.roomId);
       present.add(id);
       var view = widget.roomViews.get(id);
+      var entering = !view || view.exiting;
       if (!view) {
         view = createRoomView();
         widget.roomViews.set(id, view);
+      } else if (view.exiting) {
+        view.exiting = false;
+        view.root.inert = view.originalInert;
       }
       updateRoom(view, room);
       // Preserve expanded details and focused controls across live updates.
@@ -304,14 +591,25 @@
           widget.rooms.children[index] || null
         );
       }
-    });
-    widget.roomViews.forEach(function (view, id) {
-      if (!present.has(id)) {
-        widget.rooms.removeChild(view.root);
-        widget.roomViews.delete(id);
+      if (entering) {
+        animateRoom(view, true, function () {});
       }
     });
-    widget.empty.hidden = rooms.length > 0;
+    widget.roomViews.forEach(function (view, id) {
+      if (!present.has(id) && !view.exiting) {
+        view.exiting = true;
+        view.originalInert = view.root.inert;
+        view.root.inert = true;
+        animateRoom(view, false, function () {
+          if (view.exiting && widget.roomViews.get(id) === view) {
+            view.root.remove();
+            widget.roomViews.delete(id);
+            widget.empty.hidden = widget.roomViews.size > 0;
+          }
+        });
+      }
+    });
+    widget.empty.hidden = widget.roomViews.size > 0;
     setText(
       widget.empty,
       data.stale
@@ -320,7 +618,7 @@
     );
   }
   function renderCounts(widget, data) {
-    if (data.stale && !data.lastRoomListAt && data.rooms.length === 0) {
+    if (!widget.countsReady || (data.stale && !data.lastRoomListAt && data.rooms.length === 0)) {
       return;
     }
     setCounter(widget.roomCount, data.roomCount);
@@ -361,7 +659,16 @@
     while (root.firstChild) {
       root.removeChild(root.firstChild);
     }
-    var widget = { root: root, roomViews: new Map() };
+    var entrance = d1930MainBoxEntrance(root);
+    var widget = { root: root, roomViews: new Map(), countsReady: !entrance };
+    if (entrance) {
+      entrance.then(function () {
+        widget.countsReady = true;
+        if (lastData && root.isConnected) {
+          renderCounts(widget, lastData);
+        }
+      });
+    }
     var header = element("div", "lr-header");
     var heading = element("div", "lr-heading");
     heading.appendChild(element("h2", "lr-title", "Public Lobby Overview"));
@@ -406,7 +713,7 @@
       "Counts use the capacity reported by Photon Engine, which may differ from the game menu. Occupied means at least one player. It does not indicate AFK activity."
     );
     help.appendChild(element("br"));
-    help.appendChild(document.createTextNode("Also Note that if rooms are showing 10/11 then it does not guarantee entry. The reason is that by default 11 players are technically supported but it is often a rare case when two people who register going into the room at the same time causes it to be full at 11/11. That being said if a room is at 10/11 then you may or may not be able to join the room."));
+    help.appendChild(document.createTextNode("Also Note that if rooms are showing something like n + 1 rooms out of n like n = 10 and it shows 11/10 then it is of no guarantee that will occur. By default the rooms are designed to accomodate n people with one slot for buffer. It's quite a rare instance if 2 people login into the same room at same time then it will show 11/10 or similar 13/12. Even though actual capacity is 13 or 11 there is no guarantee you would actually get into the room if its 12/12 or 10/10."));
     root.appendChild(help);
     var fallback = element("p", "lr-fallback");
     var fallbackLink = element("a", "", "Open the standalone room list");
@@ -725,5 +1032,5 @@
   } else {
     discover();
   }
-})();
-/* IIFE For LIVE ROOMS ENDS HERE*/
+});
+/* LIVE ROOMS END */

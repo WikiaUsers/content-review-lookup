@@ -14,7 +14,7 @@ importArticles({
 const d1930WaitForEntrance = (function () {
   var motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  return function (element, threshold, finishEntrance) {
+  return function (element, threshold, finishEntrance, observationTarget = element) {
     if (motion.matches || !("IntersectionObserver" in window)) {
       finishEntrance(false);
       return;
@@ -29,7 +29,6 @@ const d1930WaitForEntrance = (function () {
         return;
       }
       finished = true;
-      clearTimeout(loadTimeout);
       observer.disconnect();
       document.removeEventListener("visibilitychange", tryStart);
       element.removeEventListener("focusin", showWithoutAnimation);
@@ -81,23 +80,135 @@ const d1930WaitForEntrance = (function () {
       tryStart();
     }, { threshold: [0, threshold] });
 
-    var loadTimeout = setTimeout(showWithoutAnimation, 12000);
     element.addEventListener("focusin", showWithoutAnimation);
     document.addEventListener("visibilitychange", tryStart);
     if (motion.addEventListener) {
       motion.addEventListener("change", motionChanged);
     }
-    observer.observe(element);
+    observer.observe(observationTarget);
 
     var fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
     fontsReady.then(function () {
-      clearTimeout(loadTimeout);
       ready = true;
       tryStart();
     }, showWithoutAnimation);
   };
 })();
 /* END SHARED ENTRANCE TRIGGER */
+
+/* Child animations wait for their enclosing main-page box to settle. */
+const d1930MainBoxSelector =
+  ".d1930-welcome-box, .d1930-live-rooms-box, " +
+  ".d1930-overview-row > .downtownmafia-infobox, .d1930-showcase-section > .downtownmafia-infobox, " +
+  ".d1930-summary-row > .downtownmafia-infobox, .d1930-box-from-right, .d1930-box-from-left";
+
+const d1930MainBoxEntrance = (function () {
+  const entrances = new WeakMap();
+  const triggers = new WeakMap();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function waitForTrigger(element, limitToViewport) {
+    if (!triggers.has(element)) {
+      triggers.set(element, new Promise(function (resolve) {
+        if (!limitToViewport) {
+          d1930WaitForEntrance(element, 0.3, resolve);
+          return;
+        }
+
+        const marker = document.createElement("span");
+        marker.className = "d1930-side-box-trigger";
+        marker.setAttribute("aria-hidden", "true");
+        element.prepend(marker);
+        d1930WaitForEntrance(element, 0.3, function (animate) {
+          marker.remove();
+          resolve(animate);
+        }, marker);
+      }));
+    }
+    return triggers.get(element);
+  }
+
+  return function (element) {
+    const box = element.closest(d1930MainBoxSelector);
+    if (!box || mw.config.get("wgAction") !== "view") {
+      return null;
+    }
+    if (!entrances.has(box)) {
+      const overviewRow = box.closest(".d1930-overview-row");
+      const summaryRow = box.closest(".d1930-summary-row");
+      const fromRight = overviewRow && box !== overviewRow.querySelector(":scope > .downtownmafia-infobox");
+      const isLiveRooms = box.classList.contains("d1930-live-rooms-box");
+      const sideFromRight = box.classList.contains("d1930-box-from-right");
+      const sideEntrance = sideFromRight || box.classList.contains("d1930-box-from-left");
+      let enteredClass = "d1930-welcome-box-entered";
+      let startTransform = "perspective(1100px) translate3d(0, -34px, 56px) rotateX(9deg)";
+      let delay = 0;
+      if (summaryRow) {
+        const boxes = Array.from(summaryRow.querySelectorAll(":scope > .downtownmafia-infobox"));
+        enteredClass = "d1930-summary-box-entered";
+        delay = boxes.indexOf(box) * 400;
+      } else if (overviewRow) {
+        enteredClass = "d1930-overview-box-entered";
+        startTransform = fromRight ? "translateX(32px)" : "translateX(-32px)";
+        delay = fromRight ? 500 : 0;
+      } else if (isLiveRooms) {
+        enteredClass = "d1930-live-rooms-box-entered";
+        startTransform = "translateX(-32px)";
+      } else if (box.closest(".d1930-showcase-section")) {
+        enteredClass = "d1930-showcase-box-entered";
+        startTransform = "translateX(32px)";
+      } else if (sideEntrance) {
+        enteredClass = "d1930-side-box-entered";
+        startTransform = sideFromRight ? "translateX(32px)" : "translateX(-32px)";
+      }
+      entrances.set(box, new Promise(function (resolve) {
+        function show() {
+          box.classList.add(enteredClass);
+          resolve();
+        }
+
+        waitForTrigger(summaryRow || overviewRow || box, sideEntrance).then(function (animate) {
+          if (!animate) {
+            show();
+            return;
+          }
+
+          const animation = box.animate(
+            [
+              { opacity: 0, transform: startTransform },
+              { opacity: 1, transform: "none" }
+            ],
+            {
+              duration: 900,
+              delay: delay,
+              easing: "cubic-bezier(.19, .72, .25, 1)",
+              fill: "both"
+            }
+          );
+          function finishOnFocus() {
+            animation.finish();
+          }
+          function finishOnMotionChange(event) {
+            if (event.matches) {
+              animation.finish();
+            }
+          }
+          function settle() {
+            box.removeEventListener("focusin", finishOnFocus);
+            motion.removeEventListener("change", finishOnMotionChange);
+            show();
+            animation.cancel();
+          }
+
+          box.addEventListener("focusin", finishOnFocus);
+          motion.addEventListener("change", finishOnMotionChange);
+          animation.finished.then(settle, settle);
+        });
+      }));
+    }
+    return entrances.get(box);
+  };
+})();
 
 /* Configure the UTC clock before its existing ImportJS entry runs. */
 window.DisplayClockJS = {
@@ -118,6 +229,7 @@ window.DisplayClockJS = {
     [".hof-container", "MediaWiki:HallOfFame.js"],
     [".d1930-live-rooms", "MediaWiki:LiveRooms.js"],
     [".d1930-welcome", "MediaWiki:WelcomeAnimation.js"],
+    [".page-footer__categories", "MediaWiki:CategoryPanelMotion.js"],
     [".text-sequence", "MediaWiki:TextSequence.js"],
     ["#scramble", "MediaWiki:RandomLetterReveal.js"],
     [".counter, .d1930-live-rooms", "MediaWiki:StatisticsCounter.js"]
@@ -144,11 +256,29 @@ window.DisplayClockJS = {
   }
 
   function startWithEntranceTrigger(start) {
-    start(d1930WaitForEntrance);
+    start(function (element, threshold, enter) {
+      const entrance = d1930MainBoxEntrance(element);
+      if (entrance) {
+        entrance.then(function () {
+          if (element.isConnected) {
+            d1930WaitForEntrance(element, threshold, enter);
+          }
+        });
+      } else {
+        d1930WaitForEntrance(element, threshold, enter);
+      }
+    });
   }
 
   mw.hook("d1930.page-reveals").add(startWithEntranceTrigger);
   mw.hook("d1930.gallery-slider").add(startWithEntranceTrigger);
+  function startWithBoxEntrance(start) {
+    start(d1930MainBoxEntrance);
+  }
+
+  mw.hook("d1930.welcome-animation").add(startWithBoxEntrance);
+  mw.hook("d1930.live-rooms-entrance").add(startWithBoxEntrance);
+  mw.hook("d1930.statistics-counter-entrance").add(startWithBoxEntrance);
 
   // WDS menus can be created after startup, including on pages without the header.
   loadFeatures([
@@ -169,6 +299,9 @@ window.DisplayClockJS = {
 
   function loadWidgets(root) {
     var $root = jQuery(root);
+    $root.find(d1930MainBoxSelector).addBack(d1930MainBoxSelector).each(function () {
+      d1930MainBoxEntrance(this);
+    });
     var titles = features.filter(function (feature) {
       return $root.is(feature[0]) || $root.find(feature[0]).length > 0;
     }).map(function (feature) {

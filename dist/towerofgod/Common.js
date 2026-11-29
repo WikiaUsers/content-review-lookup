@@ -243,3 +243,4 @@ importArticles({
         'l:MediaWiki:Common.js/slider.js',
         'u:dev:SocialIcons/code.js' ]
 });
+//******These script below contains more +300 lines of codes. This is used for allowing small edit button for easy quick edits on certain fields in [[Template:Character]]******//

@@ -1,5 +1,5 @@
-/* BEGIN  WELCOME ANIME: letter reveal, shared bullet underline and neon. */
-(function () {
+/* BEGIN  WELCOME ANIME: letter reveal, comic impact and center-out neon. */
+mw.hook("d1930.welcome-animation").fire(function (d1930WelcomeBoxEntrance) {
   "use strict";
   if (mw.config.get("wgAction") !== "view") {
     return;
@@ -8,6 +8,16 @@
   var motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   var gunSvg =
     '<svg viewBox="0 0 64 32" aria-hidden="true"><g class="d1930-gun-body"><path class="d1930-gun-stroke" d="M5 13h34l4-3h12M39 13h21M12 13l-6 8 8-2 5-6M23 14v5h8l2-5M27 19l-2 6M43 6h8"/></g><path class="d1930-gun-flash" d="m63 13 5 0m-6-4 4-2m-4 10 4 2"/></svg>';
+  var burstSvg =
+    '<svg class="d1930-impact-burst" width="104" height="88" viewBox="0 0 104 88">' +
+    '<path class="d1930-burst-outline" d="M52 3 61 28 78 13 74 35 100 31 82 45 101 60 75 59 82 79 60 67 52 85 44 66 22 79 28 60 3 62 21 46 5 31 31 34 25 13 44 28Z"/>' +
+    '<path class="d1930-burst-core" d="M52 23 57 36 69 28 66 40 83 43 69 49 76 60 59 55 52 67 46 55 30 61 36 49 21 43 38 39 34 28 47 36Z"/>' +
+    '</svg>';
+  var shockwaveSvg =
+    '<svg width="54" height="44" viewBox="0 0 54 44">' +
+    '<path class="d1930-wave-trail" d="M1 22h31M17 10q10 12 0 24"/>' +
+    '<path class="d1930-wave-front" d="M31 2q12 5 21 20-9 15-21 20M25 14l12 8-12 8"/>' +
+    '</svg>';
 
   function library() {
     if (!libraryPromise) {
@@ -44,10 +54,11 @@
       resizeObserver,
       visibilityObserver,
       timeline,
-      anime,
-      loadTimeout;
+      anime;
     var visible = !("IntersectionObserver" in window);
     var ready = false;
+    var entrance = d1930WelcomeBoxEntrance(element);
+    var boxEntered = !entrance;
     var started = false;
     var finished = false;
     var resumeOnVisible = false;
@@ -64,7 +75,6 @@
 
     function finish() {
       finished = true;
-      clearTimeout(loadTimeout);
       if (timeline) {
         timeline.pause();
       }
@@ -76,15 +86,20 @@
       if (scene) {
         scene.classList.add("d1930-is-lit");
         copy.classList.add("neon-sign");
+        glyphs.forEach(function (glyph) {
+          glyph.style.transform = "none";
+        });
         all(".d1930-letter-ink").forEach(function (ink) {
           ink.style.opacity = "1";
           ink.style.transform = "none";
+          ink.style.removeProperty("color");
+          ink.style.removeProperty("text-shadow");
         });
         all(".d1930-underline-half").forEach(function (line) {
           line.style.opacity = "1";
           line.style.transform = "scaleX(1)";
         });
-        all(".d1930-gun-rig, .d1930-shot, .d1930-impact-ring").forEach(
+        all(".d1930-gun-rig, .d1930-shot, .d1930-impact-burst, .d1930-shockwave").forEach(
           function (part) {
             part.style.opacity = "0";
           }
@@ -159,7 +174,13 @@
         gunSvg +
         '</div></div><div class="d1930-gun-rig d1930-gun-right"><div class="d1930-gun-icon">' +
         gunSvg +
-        '</div></div><div class="d1930-welcome-underline"><span class="d1930-underline-half d1930-line-left"></span><span class="d1930-underline-half d1930-line-right"></span></div><div class="d1930-shot d1930-shot-left"></div><div class="d1930-shot d1930-shot-right"></div><div class="d1930-center-impact"><span class="d1930-impact-ring"></span><span class="d1930-impact-ring d1930-inner-ring"></span></div>';
+        '</div></div><div class="d1930-welcome-underline"><span class="d1930-underline-half d1930-line-left"></span><span class="d1930-underline-half d1930-line-right"></span></div><div class="d1930-shot d1930-shot-left"></div><div class="d1930-shot d1930-shot-right"></div><div class="d1930-center-impact">' +
+        burstSvg +
+        '</div><div class="d1930-shockwave d1930-shockwave-left">' +
+        shockwaveSvg +
+        '</div><div class="d1930-shockwave d1930-shockwave-right">' +
+        shockwaveSvg +
+        '</div>';
       copy = scene.querySelector(".d1930-welcome-copy");
       Array.from(text).forEach(function (character) {
         var glyph = document.createElement("span");
@@ -201,8 +222,11 @@
         return gunStart + milliseconds * 2;
       }
       var fireAt = at(700);
-      var travel = 4000;
+      var travel = 2800;
       var meetAt = fireAt + travel;
+      var waveAt = meetAt + 120;
+      var waveTravel = 1140;
+      var waveEnd = waveAt + waveTravel;
       timeline = anime.createTimeline({
         autoplay: false,
         defaults: {
@@ -319,24 +343,41 @@
           meetAt
         )
         .add(
-          one(".d1930-impact-ring:not(.d1930-inner-ring)"),
+          one(".d1930-impact-burst"),
           {
-            scale: [0.12, 1.8],
-            opacity: [0, 0.5, 0],
-            duration: 1240,
-            ease: "out(2)"
+            scale: [0.25, 1.08, 1.32],
+            opacity: [
+              { to: 1, duration: 90, ease: "out(3)" },
+              { to: 0, duration: 390, ease: "in(2)" }
+            ],
+            duration: 480
           },
           meetAt
         )
         .add(
-          one(".d1930-inner-ring"),
+          all(".d1930-shockwave"),
           {
-            scale: [0.12, 2],
-            opacity: [0, 0.35, 0],
-            duration: 1240,
-            ease: "out(2)"
+            x: function (wave) {
+              return [
+                0,
+                wave.classList.contains("d1930-shockwave-left") ? -distance : distance
+              ];
+            },
+            duration: waveTravel,
+            ease: "linear"
           },
-          meetAt + 180
+          waveAt
+        )
+        .add(
+          all(".d1930-shockwave"),
+          {
+            opacity: [
+              { to: 1, duration: 100, ease: "out(2)" },
+              { to: 1, duration: waveTravel - 100 },
+              { to: 0, duration: 170, ease: "out(2)" }
+            ]
+          },
+          waveAt
         )
         .add(
           all(".d1930-gun-rig"),
@@ -346,12 +387,41 @@
             duration: 700
           },
           meetAt + 440
-        )
-        .call(function () {
-          copy.classList.add("neon-sign");
-          scene.classList.add("d1930-is-lit");
-        }, at(3500))
-        .call(finish, at(4100));
+        );
+      glyphs.forEach(function (glyph) {
+        var outward = 1 - Number(glyph.dataset.arrival);
+        var hitAt = waveAt + outward * waveTravel;
+        // Move the outer glyph so this hop can overlap the incoming shot's ink motion.
+        timeline.add(
+          glyph,
+          {
+            y: [
+              { from: 0, to: -14, duration: 95, ease: "out(3)" },
+              { to: 0, duration: 205, ease: "out(2)" }
+            ]
+          },
+          hitAt
+        );
+        timeline.add(
+          glyph.querySelector(".d1930-letter-ink"),
+          {
+            color: [
+              { to: "#fff3cc", duration: 95, ease: "out(2)" },
+              { to: "#e0e0e0", duration: 205, ease: "out(2)" }
+            ],
+            textShadow: [
+              {
+                from: "0px 0px 0px rgba(255, 220, 132, 0)",
+                to: "0px 0px 12px rgba(255, 220, 132, 0.95)",
+                duration: 95
+              },
+              { to: "0px 0px 7px rgba(255, 245, 210, 0.72)", duration: 205 }
+            ]
+          },
+          hitAt
+        );
+      });
+      timeline.call(finish, waveEnd + 320);
       timeline.resume();
     }
 
@@ -360,6 +430,7 @@
         !finished &&
         !started &&
         ready &&
+        boxEntered &&
         visible &&
         !document.hidden &&
         document.documentElement.contains(element)
@@ -396,6 +467,12 @@
       finish();
       return;
     }
+    if (entrance) {
+      entrance.then(function () {
+        boxEntered = true;
+        tryStart();
+      });
+    }
     motion.addEventListener("change", motionChanged);
     document.addEventListener("visibilitychange", tabVisibility);
     if ("IntersectionObserver" in window) {
@@ -414,11 +491,6 @@
       );
       visibilityObserver.observe(element);
     }
-    loadTimeout = setTimeout(function () {
-      if (!ready && !finished) {
-        finish();
-      }
-    }, 12000);
     Promise.all([
       library(),
       document.fonts ? document.fonts.ready : Promise.resolve()
@@ -427,7 +499,6 @@
         if (finished || !document.documentElement.contains(element)) {
           return;
         }
-        clearTimeout(loadTimeout);
         anime = results[0];
         mount();
         ready = true;
@@ -454,5 +525,5 @@
         initialize(this);
       });
   });
-})();
+});
 /* END  WELCOME ANIME */

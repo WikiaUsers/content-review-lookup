@@ -47,3 +47,63 @@ $(document).on("mousemove", function (e) {
     });
 
 });
+
+/* ====== Ignore All Infobox Title Images ====== */
+
+window.pPreview.RegExp.iimages = (
+    window.pPreview.RegExp.iimages || []
+).concat([
+    /Title/i
+]);
+
+/* ====== Tabber Glides ====== */
+(function () {
+    function initializeTabUnderline() {
+        document.querySelectorAll('.tabber .wds-tabs').forEach(function (tabs) {
+            function updateUnderline() {
+                const active = tabs.querySelector('.wds-tabs__tab.wds-is-current a');
+
+                if (!active) return;
+
+                const tabsRect = tabs.getBoundingClientRect();
+                const activeRect = active.getBoundingClientRect();
+
+                tabs.style.setProperty(
+                    '--underline-left',
+                    (activeRect.left - tabsRect.left + tabs.scrollLeft) + 'px'
+                );
+
+                tabs.style.setProperty(
+                    '--underline-top',
+                    (activeRect.bottom - tabsRect.top - 4) + 'px'
+                );
+
+                tabs.style.setProperty(
+                    '--underline-width',
+                    activeRect.width + 'px'
+                );
+            }
+
+            updateUnderline();
+
+            new MutationObserver(updateUnderline).observe(tabs, {
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
+
+            tabs.addEventListener('click', function () {
+                requestAnimationFrame(updateUnderline);
+                setTimeout(updateUnderline, 100);
+            });
+
+            window.addEventListener('resize', updateUnderline);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initializeTabUnderline);
+    } else {
+        initializeTabUnderline();
+    }
+})();

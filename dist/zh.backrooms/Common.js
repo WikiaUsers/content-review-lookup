@@ -152,14 +152,18 @@
                 switchTab = offset => {
                     let no = Number($tabNo.text()) + offset,
                         count = $tabs.length;
+
                     if (no < 1) no = count;
                     if (no > count) no = 1;
+
                     $tabs.hide().eq(no - 1).show();
                     $tabNo.text(no);
                 };
-            $container.find('.sitenotice-tab-arrow .prev')
+
+            $container.find('.sitenotice-tab-arrow.prev')
                 .off('click.sitenoticeTab').on('click.sitenoticeTab', () => switchTab(-1));
-            $container.find('.sitenotice-tab-arrow .next')
+
+            $container.find('.sitenotice-tab-arrow.next')
                 .off('click.sitenoticeTab').on('click.sitenoticeTab', () => switchTab(1));
         });
 

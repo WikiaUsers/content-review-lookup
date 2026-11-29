@@ -1,27 +1,51 @@
 // [[Category:Internal]]
 
-mw.hook('wikipage.content').add(function() {
-	
-	// [[T:CSS]]
-	$('div.t-css').each(function() {
-		const css = mw.util.addCSS(this.dataset.css);
-		$(css.ownerNode).addClass('t-css');
-		Object.assign(css.ownerNode.dataset, this.dataset);
-		delete css.ownerNode.dataset.css;
+// For [[Module:CSS]]; [[T:CSS]] dependency
+mw.hook("wikipage.content").add(function () {
+	$("span.import-css").each(function() {
+		const css = mw.util.addCSS($(this).attr("data-css"));
+		$(css.ownerNode).addClass("import-css")
+			.attr("data-css-hash", $(this).attr("data-css-hash"))
+			.attr("data-from", $(this).attr("data-from"))
+			.attr("data-wait", $(this).attr("data-wait"))
+			.attr("data-portal", $(this).attr("data-portal"));
 		
-		const wait = this.dataset.wait;
-		const portal = this.dataset.portal;
+		const wait = $(this).attr("data-wait");
+		const portal = $(this).attr("data-portal");
+		var portalOpened = false;
 		
-		if (wait != 'none') {
+		if (wait != "none") {
 			css.disabled = true;
-			setTimeout(() => css.disabled = false, wait);
+			var timer = setTimeout(() => css.disabled = false, wait);
 		}
 		
-		if (portal != 'none') {
+		if (portal != "none") {
 			css.disabled = true;
-			$('.t-css-portal-' + portal).click(() => css.disabled = !css.disabled);
+			$(".t-css-portal-" + portal).click(function() {
+				css.disabled = !css.disabled;
+				portalOpened = true;
+			});
 		}
+		
+		$(".theme-toggler").click(function() {
+			switch (true) {
+				case wait != "none":
+					if (timer || css.disabled == false) {
+						clearTimeout(timer);
+						timer = false;
+						css.disabled = true;
+					} else css.disabled = false;
+					break;
+				case portal != "none":
+					if (portalOpened) css.disabled = !css.disabled;
+					break;
+				default:
+					css.disabled = !css.disabled;
+					break;
+			}
+		});
 	});
+});
 	
 	// Automatically preview CSS pages; uses T:CSS class to also be affected by ThemeToggler
 	if (mw.config.get('wgPageName').includes('.css')) { 
@@ -30,39 +54,24 @@ mw.hook('wikipage.content').add(function() {
 			.then(css => $(mw.util.addCSS(css).ownerNode).addClass('t-css'));
 	}
 	
-	// [[Template:Audio]] toggle
-	$('.t-audio').each(function() {
-		const toggle = this.dataset.toggle;
-		const toggleFunction = this.dataset.toggleFunction;
-		const fadeTime = toggleFunction.replace(/fade-(in|out)-/, '');
-		
-		if (toggle != 'none') {
-			$('.t-audio-toggle-' + toggle).click(function() {
-				const audio = $(`.t-audio-toggle-${toggle} audio`)[0];
-				switch (true) {
-					case toggleFunction.includes('time'):
-						audio.currentTime = toggleFunction.replace('time-', '');
-						audio.play();
-						break;
-					case toggleFunction.includes('fade-in'):
-						audio.play();
-						const fadeIn = setInterval(() => {
-							audio.volume += 0.004 / fadeTime;
-							if (audio.volume === 1) clearInterval(fadeIn);
-						}, 4);
-						break;
-					case toggleFunction.includes('fade-out'):
-						audio.play();
-						const fadeOut = setInterval(() => {
-							audio.volume -= 0.004 / fadeTime;
-							if (audio.volume === 0) clearInterval(fadeOut);
-						}, 4);
-						break;
-					default:
-						audio.paused ? audio.play() : audio.pause();
-						break;
-				}
-			});
-		}
-	});
+$(".t-audio").each(function () {
+    'use strict';
+
+    const toggleAudio = $(this).attr("data-toggle");
+
+    if (toggleAudio !== "none") {
+        $(".t-audio-toggle-" + toggleAudio).click(function () {
+            const audio = $(
+                '.t-audio[data-toggle="' + toggleAudio + '"] audio'
+            )[0];
+
+            if (!audio) return;
+
+            if (audio.paused) {
+                audio.play();
+            } else {
+                audio.pause();
+            }
+        });
+    }
 });

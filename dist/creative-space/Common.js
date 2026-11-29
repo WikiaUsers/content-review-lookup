@@ -1,50 +1,33 @@
 // [[Category:Internal]]
 
-// For [[Module:CSS]]; [[T:CSS]] dependency (credits to the Backrooms Wiki)
-mw.hook("wikipage.content").add(function() {
-	$("span.import-css").each(function() {
-		var css = mw.util.addCSS($(this).attr("data-css"));
-		$(css.ownerNode).addClass("import-css")
-			.attr("data-css-hash", $(this).attr("data-css-hash"))
-			.attr("data-from", $(this).attr("data-from"))
-			.attr("data-wait", $(this).attr("data-wait"))
-			.attr("data-portal", $(this).attr("data-portal"));
+	// [[T:CSS]] (credits to Backrooms wiki)
+	$('div.t-css').each(function() {
+		const css = mw.util.addCSS(this.dataset.css);
+		$(css.ownerNode).addClass('t-css');
+		Object.assign(css.ownerNode.dataset, this.dataset);
+		delete css.ownerNode.dataset.css;
 		
-		var wait = $(this).attr("data-wait");
-		var portal = $(this).attr("data-portal");
-		var portalOpened = false;
+		const wait = this.dataset.wait;
+		const portal = this.dataset.portal;
 		
-		if (wait != "none") {
+		if (wait != 'none') {
 			css.disabled = true;
-			var timer = setTimeout(() => css.disabled = false, wait);
+			setTimeout(() => css.disabled = false, wait);
 		}
 		
-		if (portal != "none") {
+		if (portal != 'none') {
 			css.disabled = true;
-			$(".t-css-portal-" + portal).click(function() {
-				css.disabled = !css.disabled;
-				portalOpened = true;
-			});
+			$('.t-css-portal-' + portal).click(() => css.disabled = !css.disabled);
 		}
-		
-		$(".theme-toggler").click(function() {
-			switch (true) {
-				case wait != "none":
-					if (timer || css.disabled == false) {
-						clearTimeout(timer);
-						timer = false;
-						css.disabled = true;
-					} else css.disabled = false;
-					break;
-				case portal != "none":
-					if (portalOpened) css.disabled = !css.disabled;
-					break;
-				default:
-					css.disabled = !css.disabled;
-					break;
-			}
-		});
 	});
+	
+	// Automatically preview CSS pages; uses T:CSS class to also be affected by ThemeToggler
+	if (mw.config.get('wgPageName').includes('.css')) { 
+		fetch(`/wiki/${mw.config.get('wgPageName')}?action=raw`)
+			.then(data => data.text())
+			.then(css => $(mw.util.addCSS(css).ownerNode).addClass('t-css'));
+	}
+
 	
 	// Template:Audio toggle
 	$(".t-audio").each(function() {

@@ -130,7 +130,7 @@
 		'whatlinkshere',
 	]);
 
-	skinConfig.mainMenu = async parent => {
+	skinConfig.mainMenu = async () => {
 		let activePortlet;
 		const mainMenu = {};
 		const mainMenuPortlets = [];
@@ -141,8 +141,8 @@
 			rvprop: 'content',
 			rvslots: 'main',
 		})).query.pages[0].revisions[0].slots.main.content;
-		for (const item of sidebar.split(/\s*\n/)){
-			if (/^\*\*/.test(item)){
+		for (const item of sidebar.split(/\s*\n/)) {
+			if (/^\*\*/.test(item)) {
 				const linkMessages = item.replace(/^\*\*+\s*/, '').split('|');
 				mainMenu[activePortlet].push(linkMessages);
 				systemMessages.push(
@@ -157,55 +157,53 @@
 			}
 		}
 		await api.loadMessagesIfMissing(systemMessages);
-		for (const key of Object.keys(mainMenu)){
+		for (const key of Object.keys(mainMenu)) {
 			const portlet = buildPortlet(key);
 			mainMenuPortlets.push(portlet);
-			$(parent).append(portlet);
-			for (const link of mainMenu[key]){
-				addPortletLink(key, ...link, 'n');
+			for (const link of mainMenu[key]) {
+				standardPortletLink(portlet, ...link, 'n');
 			}
 		}
 		return mainMenuPortlets;
 	};
 
-	skinConfig.toolbox = parent => {
+	skinConfig.toolbox = () => {
 		const toolboxPortlets = [];
 		const mainPortlet = buildPortlet('tb', 'toolbox');
 		toolboxPortlets.push(mainPortlet);
-		$(parent).append(mainPortlet);
-		if (currentPage.getNamespaceId() > -1){
-			addPortletLink(
-				'tb',
+		if (currentPage.getNamespaceId() > -1) {
+			standardPortletLink(
+				mainPortlet,
 				`Special:WhatLinksHere/${currentPage.toText()}`,
 				'whatlinkshere',
 				't',
 			);
-			addPortletLink(
-				'tb',
+			standardPortletLink(
+				mainPortlet,
 				`Special:RecentChangesLinked/${currentPage.toText()}`,
 				'recentchangeslinked-toolbox',
 				't',
 				'recentchangeslinked',
 			);
 		}
-		if (config.wgRelevantUserName){
-			addPortletLink(
-				'tb',
+		if (config.wgRelevantUserName) {
+			standardPortletLink(
+				mainPortlet,
 				`Special:Contributions/${config.wgRelevantUserName}`,
 				'tool-link-contributions',
 				't',
 				'contributions',
 				[config.wgRelevantUserName],
 			);
-			addPortletLink(
-				'tb',
+			standardPortletLink(
+				mainPortlet,
 				`Special:Log/${config.wgRelevantUserName}`,
 				'log',
 				't',
 			);
-			if (pageInfo.actions.block){
-				addPortletLink(
-					'tb',
+			if (pageInfo.actions.block) {
+				standardPortletLink(
+					mainPortlet,
 					`Special:Block/${config.wgRelevantUserName}`,
 					'blockip',
 					't',
@@ -213,8 +211,8 @@
 					[config.wgRelevantUserName],
 				);
 			}
-			addPortletLink(
-				'tb',
+			standardPortletLink(
+				mainPortlet,
 				`Special:UserRights/${config.wgRelevantUserName}`,
 				'tool-link-userrights-readonly',
 				't',
@@ -222,24 +220,24 @@
 				[config.wgRelevantUserName],
 			);
 		}
-		const printLink = addPortletLink(
-			'tb',
+		const printLink = standardPortletLink(
+			mainPortlet,
 			'#',
 			'printableversion',
 			't',
 			'print',
 		);
-		if (currentPage.getNamespaceId() > -1){
-			if (config.wgRevisionId && config.wgUserId){
-				addPortletLink(
-					'tb',
+		if (currentPage.getNamespaceId() > -1) {
+			if (config.wgRevisionId && config.wgUserId) {
+				standardPortletLink(
+					mainPortlet,
 					{oldid: config.wgRevisionId},
 					'permalink',
 					't',
 				);
 			}
-			addPortletLink(
-				'tb',
+			standardPortletLink(
+				mainPortlet,
 				{action: 'info'},
 				'pageinfo-toolboxlink',
 				't',
@@ -250,64 +248,59 @@
 			event.preventDefault();
 			print();
 		});
-		if ($('.content-review__widget').length){
+		if ($('.content-review__widget').length) {
 			const reviewPortlet = buildPortlet('js-review', 'Review status');
 			toolboxPortlets.push(reviewPortlet);
-			$(parent).append(reviewPortlet);
 			$(reviewPortlet).find('div').html($('.content-review__widget__title').nextAll());
 		}
 		$('.page__right-rail').remove();
 		return toolboxPortlets;
 	};
 
-	skinConfig.langs = parent => {
+	skinConfig.langs = () => {
 		const langs = buildPortlet('lang', 'otherlanguages');
-		$(parent).append(langs);
-
-		if (!pageInfo.langlinks){
+		if (!pageInfo.langlinks) {
 			return langs;
 		}
-
-		for (const langlink of pageInfo.langlinks){
-			mw.util.addPortletLink(
-				'p-lang',
-				langlink.url,
-				langlink.autonym,
-				undefined,
-				mw.message(
-					'interlanguage-link-title',
-					langlink.title,
-					langlink.langname,
-				),
+		for (const langlink of pageInfo.langlinks) {
+			genericPortletLink(
+				langs,
+				{
+					href: langlink.url,
+					text: langlink.autonym,
+					tooltip: mw.message(
+						'interlanguage-link-title',
+						langlink.title,
+						langlink.langname,
+					),
+				},
 			);
 		}
-
 		return langs;
 	};
 
-	skinConfig.associatedPages = async parent => {
+	skinConfig.associatedPages = async () => {
 		const subjectPage = currentPage.getSubjectPage();
 		const talkPage = currentPage.getTalkPage();
 		const associatedPages = buildPortlet('associated-pages');
-		$(parent).append(associatedPages);
 
-		if (!talkPage){
+		if (!talkPage) {
 			return associatedPages;
 		}
 
 		let subjectNamespace = subjectPage.getNamespaceId();
 		let talkNamespace = talkPage.getNamespaceId();
 
-		if (!subjectNamespace){
+		if (!subjectNamespace) {
 			subjectNamespace = 'Main';
 			talkNamespace = 'Talk';
-		} else if (subjectNamespace === 4){
+		} else if (subjectNamespace === 4) {
 			subjectNamespace = 'Project';
 			talkNamespace = 'Project talk';
-		} else if (subjectNamespace === 6){
+		} else if (subjectNamespace === 6) {
 			subjectNamespace = 'Image';
 			talkNamespace = 'Image talk';
-		} else if (subjectNamespace === 112){
+		} else if (subjectNamespace === 112) {
 			subjectNamespace = 'Help';
 			talkNamespace = 'Help talk';
 		} else {
@@ -334,42 +327,46 @@
 		let tooltip = mw.message('tooltip-ca-nstab').text();
 		let accesskey = mw.message('accesskey-ca-nstab').text();
 
-		if (isValid(mainPageLabel) && subjectPage.toText() === mainPage.toText()){
+		if (isValid(mainPageLabel) && subjectPage.toText() === mainPage.toText()) {
 			subjectLabel = mainPageLabel.text();
-		} else if (isValid(mw.message(subjectMsg))){
+		} else if (isValid(mw.message(subjectMsg))) {
 			subjectLabel = mw.message(subjectMsg).text();
 		}
 
-		if (isValid(mw.message(talkMsg))){
+		if (isValid(mw.message(talkMsg))) {
 			talkLabel = mw.message(talkMsg).text();
 		}
 
-		if (isValid(mw.message(tooltipMsg))){
+		if (isValid(mw.message(tooltipMsg))) {
 			tooltip = mw.message(tooltipMsg).text();
 		}
 
-		if (isValid(mw.message(accesskeyMsg))){
+		if (isValid(mw.message(accesskeyMsg))) {
 			accesskey = mw.message(accesskeyMsg).text();
 		}
 
-		const subjectLink = mw.util.addPortletLink(
-			'p-associated-pages',
-			mw.util.getUrl(subjectPage.toText()),
-			subjectLabel,
+		const subjectLink = genericPortletLink(
+			associatedPages,
+			{
+				href: mw.util.getUrl(subjectPage.toText()),
+				text: subjectLabel,
+				tooltip,
+				accesskey,
+			},
 			`ca-${subjectMsg}`,
-			tooltip,
-			accesskey,
 		);
-		const talkLink = mw.util.addPortletLink(
-			'p-associated-pages',
-			mw.util.getUrl(talkPage.toText()),
-			talkLabel,
+		const talkLink = genericPortletLink(
+			associatedPages,
+			{
+				href: mw.util.getUrl(talkPage.toText()),
+				text: talkLabel,
+				tooltip: mw.message('tooltip-ca-talk').text(),
+				accesskey: mw.message('accesskey-ca-talk').text(),
+			},
 			'ca-talk',
-			mw.message('tooltip-ca-talk').text(),
-			mw.message('accesskey-ca-talk').text(),
 		);
 
-		if (currentPage.toText() === talkPage.toText()){
+		if (currentPage.toText() === talkPage.toText()) {
 			$(talkLink).addClass('selected');
 		} else {
 			$(subjectLink).addClass('selected');
@@ -378,144 +375,144 @@
 		return associatedPages;
 	};
 
-	skinConfig.views = parent => {
+	skinConfig.views = () => {
 		const views = buildPortlet('views');
-		$(parent).append(views);
-		if (currentPage.getNamespaceId() === -1){
+		if (currentPage.getNamespaceId() === -1) {
 			return views;
 		}
-		if (config.wgRelevantArticleId){
-			const viewLink = addPortletLink(
-				'views',
+		if (config.wgRelevantArticleId) {
+			const viewLink = standardPortletLink(
+				views,
 				currentPage.toText(),
 				'skin-view-view',
 				'ca',
 				'view',
 			);
-			if (config.wgAction === 'view' && config.wgPageName === config.wgRelevantPageName){
+			if (config.wgAction === 'view' && config.wgPageName === config.wgRelevantPageName) {
 				$(viewLink).addClass('selected');
 			}
 		}
-		if (config.wgRelevantArticleId || config.wgRelevantPageIsProbablyEditable){
+		if (config.wgRelevantArticleId || config.wgRelevantPageIsProbablyEditable) {
 			let editMsg = 'skin-view-create';
-			if (!config.wgRelevantPageIsProbablyEditable){
+			if (!config.wgRelevantPageIsProbablyEditable) {
 				editMsg = 'skin-action-viewsource';
-			} else if (config.wgRelevantArticleId){
+			} else if (config.wgRelevantArticleId) {
 				editMsg = 'skin-view-edit';
 			}
-			const editLink = addPortletLink(
-				'views',
+			const editLink = standardPortletLink(
+				views,
 				{action: 'edit'},
 				editMsg,
 				'ca',
 				config.wgRelevantPageIsProbablyEditable ? 'edit' : 'viewsource',
 			);
-			if (['edit', 'submit'].includes(config.wgAction)){
+			if (['edit', 'submit'].includes(config.wgAction)) {
 				$(editLink).addClass('selected');
 			}
 		}
-		if (config.wgRelevantArticleId){
-			const historyLink = addPortletLink(
-				'views',
+		if (config.wgRelevantArticleId) {
+			const historyLink = standardPortletLink(
+				views,
 				{action: 'history'},
 				'skin-view-history',
 				'ca',
 				'history',
 			);
-			if (config.wgAction === 'history'){
+			if (config.wgAction === 'history') {
 				$(historyLink).addClass('selected');
 			}
 		}
-		if (config.wgUserId){
+		if (config.wgUserId) {
 			const watchAction = pageInfo.watched ? 'unwatch' : 'watch';
-			const watchLink = addPortletLink(
-				'views',
+			const watchLink = standardPortletLink(
+				views,
 				{action: watchAction},
 				watchAction,
 				'ca',
 			);
 			const watch = require('mediawiki.page.watch.ajax');
 			watch.watchstar($(watchLink).find('a'), currentPage.toText());
-			if (['watch', 'unwatch'].includes(config.wgAction)){
+			if (['watch', 'unwatch'].includes(config.wgAction)) {
 				$(watchLink).addClass('selected');
 			}
 		}
 		return views;
 	};
 
-	skinConfig.actions = parent => {
+	skinConfig.actions = () => {
 		const actions = buildPortlet('cactions');
-		$(parent).append(actions);
-		if (currentPage.getNamespaceId() === -1){
+		if (currentPage.getNamespaceId() === -1) {
 			return actions;
 		}
-		if (pageInfo.actions.delete && config.wgRelevantArticleId){
-			const deleteLink = addPortletLink(
-				'cactions',
+		if (pageInfo.actions.delete && config.wgRelevantArticleId) {
+			const deleteLink = standardPortletLink(
+				actions,
 				{action: 'delete'},
 				'skin-action-delete',
 				'ca',
 				'delete',
 			);
-			if (config.wgAction === 'delete'){
+			if (config.wgAction === 'delete') {
 				$(deleteLink).addClass('selected');
 			}
 		}
-		if (pageInfo.actions.undelete && pageInfo.deletedrevisions && !config.wgRelevantArticleId){
-			const undeleteLink = addPortletLink(
-				'cactions',
+		if (pageInfo.actions.undelete && pageInfo.deletedrevisions && !config.wgRelevantArticleId) {
+			const undeleteLink = standardPortletLink(
+				actions,
 				`Special:Undelete/${currentPage.toText()}`,
 				'skin-action-undelete',
 				'ca',
 				'undelete',
 			);
-			if (config.wgCanonicalSpecialPageName === 'Undelete'){
+			if (config.wgCanonicalSpecialPageName === 'Undelete') {
 				$(undeleteLink).addClass('selected');
 			}
 		}
-		if (pageInfo.actions.move && config.wgRelevantArticleId){
-			const moveLink = addPortletLink(
-				'cactions',
+		if (pageInfo.actions.move && config.wgRelevantArticleId) {
+			const moveLink = standardPortletLink(
+				actions,
 				`Special:MovePage/${currentPage.toText()}`,
 				'skin-action-move',
 				'ca',
 				'move',
 			);
-			if (config.wgCanonicalSpecialPageName === 'Movepage'){
+			if (config.wgCanonicalSpecialPageName === 'Movepage') {
 				$(moveLink).addClass('selected');
 			}
 		}
-		if (pageInfo.actions.protect){
+		if (pageInfo.actions.protect) {
 			const mode = pageInfo.protection.length ? 'unprotect' : 'protect';
-			const protectLink = addPortletLink(
-				'cactions',
+			const protectLink = standardPortletLink(
+				actions,
 				{action: mode},
 				`skin-action-${mode}`,
 				'ca',
 				mode,
 			);
-			if (['protect', 'unprotect'].includes(config.wgAction)){
+			if (['protect', 'unprotect'].includes(config.wgAction)) {
 				$(protectLink).addClass('selected');
 			}
 		}
 		return actions;
 	};
 
-	skinConfig.personalTools = parent => {
+	skinConfig.personalTools = () => {
 		const personalTools = buildPortlet('personal');
-		$(parent).append(personalTools);
-		if (config.wgUserId){
+		$(personalTools).addClass('global-top-navigation');
+		if (config.wgUserId) {
 			$('#pt-userpage').remove();
-			mw.util.addPortletLink(
-				'p-personal',
-				mw.util.getUrl(`User:${config.wgUserName}`),
-				config.wgUserName,
+			genericPortletLink(
+				personalTools,
+				{
+					href: mw.util.getUrl(`User:${config.wgUserName}`),
+					text: config.wgUserName,
+					tooltip: mw.message('tooltip-pt-userpage').text(),
+					accesskey: mw.message('accesskey-pt-userpage').text(),
+				},
 				'pt-userpage',
-				mw.message('tooltip-pt-userpage').text(),
-				mw.message('accesskey-pt-userpage').text(),
 			);
-			const notifications = addPortletLink(
-				'personal',
+			const notifications = standardPortletLink(
+				personalTools,
 				'#',
 				'fd-notifications-notifications',
 				'pt',
@@ -526,49 +523,49 @@
 				'title',
 				mw.message('fd-notifications-notifications').text(),
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				`User talk:${config.wgUserName}`,
 				'mytalk',
 				'pt',
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				'Special:Preferences',
 				'mypreferences',
 				'pt',
 				'preferences',
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				'Special:Watchlist',
 				'mywatchlist',
 				'pt',
 				'watchlist',
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				`Special:Contributions/${config.wgUserName}`,
 				'mycontris',
 				'pt',
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				'Special:UserLogout',
 				'pt-userlogout',
 				'pt',
 				'logout',
 			);
 		} else {
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				'Special:CreateAccount',
 				'pt-createaccount',
 				'pt',
 				'createaccount',
 			);
-			addPortletLink(
-				'personal',
+			standardPortletLink(
+				personalTools,
 				'Special:UserLogin',
 				'pt-login',
 				'pt',
@@ -578,15 +575,16 @@
 		return personalTools;
 	};
 
-	skinConfig.toc = parent => {
+	skinConfig.toc = () => {
 		$('#toc').remove();
 		const notoc = pageInfo.pageprops;
 		let headings = $('#mw-content-text').find('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]');
-		if ($('.mw-parser-output').length){
+
+		if ($('.mw-parser-output').length) {
 			headings = $('#mw-content-text').find('.mw-headline[id]');
 		}
 
-		if (notoc || !headings.length){
+		if (notoc || !headings.length) {
 			return;
 		}
 
@@ -611,19 +609,19 @@
 			);
 			headingEntry.level = Number($(heading).parent().prop('tagName').substring(1)) || Number($(heading).prop('tagName').substring(1));
 
-			if (processedHeadings.length === 1){
+			if (processedHeadings.length === 1) {
 				objPrev.level = headingEntry.level;
 			}
 
 			const levelPrev = objPrev.level;
 			const trailPrev = objPrev.trail;
 
-			if (levelPrev < headingEntry.level){
+			if (levelPrev < headingEntry.level) {
 				headingEntry.trail = [...trailPrev, 1];
-			} else if (levelPrev === headingEntry.level){
+			} else if (levelPrev === headingEntry.level) {
 				headingEntry.trail = window.structuredClone(trailPrev);
 				headingEntry.trail[trailPrev.length - 1]++;
-			} else if (trailPrev.length === 1){
+			} else if (trailPrev.length === 1) {
 				headingEntry.trail = [trailPrev[0] + 1];
 			} else {
 				headingEntry.trail = window.structuredClone(trailPrev);
@@ -646,9 +644,9 @@
 			link.append(tocNumber, tocText);
 			listItem.append(link);
 
-			if (processedHeadings[i + 1] && processedHeadings[i + 1].trail.length > obj.trail.length){
+			if (processedHeadings[i + 1] && processedHeadings[i + 1].trail.length > obj.trail.length) {
 				sublists[i] = $('<ul>');
-				if (obj.trail.length === 1){
+				if (obj.trail.length === 1) {
 					const button = $('<button>', {
 						'class': 'toc-sublist-toggle',
 						'aria-expanded': false,
@@ -666,7 +664,7 @@
 				listItem.append(sublists[i]);
 			}
 
-			if (obj.trail.length === 1){
+			if (obj.trail.length === 1) {
 				$(toc).find('div > ul').append(listItem);
 			} else {
 				sublists[levels[obj.trail.length - 1]].append(listItem);
@@ -675,12 +673,11 @@
 			levels[obj.trail.length] = i;
 		});
 
-		$(parent).append(toc);
-		mw.util.showPortlet('p-toc');
+		showPortlet(toc);
 		return toc;
 	};
 
-	skinConfig.footer = parent => {
+	skinConfig.footer = () => {
 		const iconClasses = [
 			'cdx-button',
 			'cdx-button--fake-button',
@@ -719,32 +716,31 @@
 				})),
 			),
 		);
-		$(parent).append(footer);
 		return footer;
 	};
 
-	skinConfig.appearance = parent => {
+	skinConfig.appearance = () => {
 		// TODO
 	};
 
-	skinConfig.search = parent => {
+	skinConfig.search = () => {
 		// TODO
 	};
 
-	function buildPortlet(key, label = key){
+	function buildPortlet(key, label = key) {
 		$(`#p-${key}`).remove();
 		label = isValid(mw.message(label)) ? mw.message(label).text() : label;
 		return mw.util.addPortlet(`p-${key}`, label);
 	}
 
-	function addPortletLink(
-		portletName,
+	function standardPortletLink(
+		portlet,
 		target,
 		linkText,
 		prefix,
 		internalName = linkText,
 		args = [],
-	){
+	) {
 		$(`#${prefix}-${internalName}`).remove();
 		let href = mw.message(String(target));
 		let text = mw.message(linkText, ...args);
@@ -753,9 +749,9 @@
 
 		href = isValid(href) ? href.text() : target;
 
-		if (target === '#'){
+		if (target === '#') {
 			href = target;
-		} else if (typeof target === 'object'){
+		} else if (typeof target === 'object') {
 			href = mw.util.getUrl(currentPage.toText(), target);
 		} else {
 			href = mw.util.getUrl(href);
@@ -765,21 +761,35 @@
 		tooltip = isValid(tooltip) ? tooltip.text() : undefined;
 		accesskey = isValid(accesskey) ? accesskey.text() : undefined;
 
-		return mw.util.addPortletLink(
-			`p-${portletName}`,
-			href,
-			text,
+		return genericPortletLink(
+			portlet,
+			{href, text, tooltip, accesskey},
 			`${prefix}-${internalName}`,
-			tooltip,
-			accesskey,
 		);
 	}
 
-	function isValid(message){
+	function showPortlet(portlet) {
+		$(portlet).removeClass('emptyPortlet');
+	}
+
+	function genericPortletLink(portlet, options, id) {
+		options.title = options.tooltip;
+		delete options.tooltip;
+		const item = $('<li>', {
+			id,
+			addClass: ['mw-list-item', 'mw-list-item-js'],
+			append: $('<a>', options).updateTooltipAccessKeys(),
+		});
+		$(portlet).find('ul').append(item);
+		showPortlet(portlet);
+		return item;
+	}
+
+	function isValid(message) {
 		return Boolean(message.exists() && message.text() && message.text() !== '-');
 	}
 
-	function formatMessageKey(key){
+	function formatMessageKey(key) {
 		return key.toLowerCase().replaceAll(' ', '_');
 	}
 

@@ -4,27 +4,30 @@ mw.hook('wikipage.content').add(function() {
 	fetch(`/wiki/${page}?action=raw`)
 		.then(response => response.text())
 		.then(content => {
-			
 			$('.page-header__meta').prepend('<a class="auto-archiver">Archive</a>');
 			$('.auto-archiver').click(function() {
 				if ($(this).hasClass('busy')) return;
 				$(this).addClass('busy');
-				
-				new mw.Api().postWithEditToken({
-					action: 'edit',
-					format: 'json',
-					title: 'User:' + mw.config.get('wgUserName') + '/AA/' + page,
-					text: content,
-					summary: `AutoArchiver: “[[${page.replace(/_/g, ' ')}]]” successfully archived`,
-				}).then(() => {
-					$(this).addClass('voted');
-					$(this).text('Success');
-					$(this).removeClass('busy');
-					setTimeout(() => {
+					
+				Promise.all([
+					new Promise(resolve => setTimeout(resolve, 2000)),
+					new mw.Api().postWithEditToken({
+						action: 'edit',
+						format: 'json',
+						title: `User:${mw.config.get('wgUserName')}/AA/${page}`,
+						text: content,
+						summary: `AutoArchiver: “[[${page.replace(/_/g, ' ')}]]” successfully archived`,
+					})
+						.then(() => {
+							$(this).addClass('voted');
+							$(this).text('Success');
+						})
+				])
+					.then(() => {
 						$(this).removeClass('voted');
 						$(this).text('Archive');
-					}, 1000);
-				});
+						$(this).removeClass('busy');
+					});
 			});
 		});
 });

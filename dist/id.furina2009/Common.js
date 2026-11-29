@@ -61,4 +61,15 @@ window.UserTagsJS = {
     }
 };
 
-window.ajaxRefresh = 1;
+window.ajaxRefresh = 1e309;
+
+(function () {
+    var rarityColors = {
+        Basic: '#d4d4d8', Common: '#9ca3af', Uncommon: '#4ade80', Rare: '#38bdf8',
+        SuperRare: '#22d3ee', Epic: '#a855f7', Mythic: '#ec4899', Mythical: '#fb7185',
+        Legendary: '#eab308', Exotic: '#2dd4bf', Titan: '#94a3b8', Limited: '#fb923c',
+        Eternal: '#ff9900', Celestial: '#7dd3fc', Divine: '#ffe28a', Cosmic: '#a5b4fc',
+        Superior: '#fbbf24', Secret: '#f5f5f5', Exclusive: '#ef4444', BrainrotGod: '#7bc450',
+        Transcendent: '#ffffff', Rainbow: '#ff8fd6', Prismatic: '#c4b5fd', Event: '#fb923c'
+    };
+});

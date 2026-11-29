@@ -12,6 +12,7 @@ window.UserTagsJS = {
 
 UserTagsJS.modules.custom = {
     'SpongeBot678': ['assistant'],
+    'Sugarstrings': ['assistant'],
     'WoofWoofGam3r': ['discord']
 };
 
@@ -353,6 +354,7 @@ window.MessageWallUserTags = {
         
         'AndromedaMapping1': 'Administrator',
 		'SpongeBot678': 'Assistant',
+		'Sugarstrings': 'Assistant',
 		
         'Madtendo': 'Rollback • Discussion Moderator',
     }

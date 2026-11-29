@@ -12,8 +12,8 @@ function calcHealth(Base, UP, TP, Level) {
 	if(isNaN(TP)) {
 		TP = 0;
 	}
-	if(isNaN(UP)) {
-		UP = 0;
+	if(isNaN(Level)) {
+		Level = 50;
 	}
 	return Math.floor((2*Base+UP+Math.floor(TP/4))*Level/100+Level+10);
 }
@@ -27,8 +27,8 @@ function calcEnergy(Base, UP, TP, Level, Personality) {
 	if(isNaN(TP)) {
 		TP = 0;
 	}
-	if(isNaN(UP)) {
-		UP = 0;
+	if(isNaN(Level)) {
+		Level = 50;
 	}
 	if(Base == 0) {
 		return 0;
@@ -45,8 +45,8 @@ function calcStat(Base, UP, TP, Level, Personality) {
 	if(isNaN(TP)) {
 		TP = 0;
 	}
-	if(isNaN(UP)) {
-		UP = 0;
+	if(isNaN(Level)) {
+		Level = 50;
 	}
 	if(Base == 0) {
 		return 0;

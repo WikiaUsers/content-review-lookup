@@ -180,7 +180,7 @@
       var points = [];
 
       function drawGrid() {
-        ctx.strokeStyle = 'rgba(63, 174, 106, 0.08)';
+        ctx.strokeStyle = 'rgba(14, 186, 200, 0.08)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (var x = 0; x < width; x += 10) {
@@ -240,7 +240,7 @@
         ctx.clearRect(0, 0, width, height);
         drawGrid();
 
-        var baseColor = isCritical ? '255, 90, 105' : '87, 224, 138';
+        var baseColor = isCritical ? '255, 90, 105' : '14, 186, 200';
 
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';

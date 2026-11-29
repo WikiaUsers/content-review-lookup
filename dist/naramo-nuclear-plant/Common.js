@@ -4,16 +4,17 @@
 	[[MediaWiki:ImportJS]] configuration
 */
 	// MarkBlocked strike and tooltip
-window.mbIndefStyle = 'color: #ff0000; opacity: 0.7; font-style: italic; text-decoration: line-through; text-decoration-thickness: 0.1px; font-weight: 300; letter-spacing: 0.8px';
+window.mbIndefStyle = 'color: #ff0000; font-style: italic; text-decoration: line-through; text-decoration-thickness: 0.1px; font-weight: 300;';
 window.mbTempStyle = 'opacity: 0.7; font-style: italic; font-weight: 300; letter-spacing: 0.8px; text-decoration: line-through';
 window.mbPartialStyle = 'opacity: 0.7; font-style: italic; font-weight: 300; letter-spacing: 0.8px';
 
-window.mbTooltip = 'blocked by $2 with the reason: "$3" ($4 ago).';
+window.mbTooltip = 'blocked by $2 ($4 ago).';
 
 	// ReportArticle
 window.reportArticleConfig = {
 	group: ['sysop', 'content-moderator'],
 	namespaces: [0, 1, 6, 7, 112, 500],
+	mode: wall,
 };
 
 window.dev = window.dev || {};
@@ -32,7 +33,7 @@ window.AutoCreateUserPagesConfig = {
     content: {
         2: '{{New User}}',
     }, 
-    summary: 'Automatically creating this user\'s page',
+    summary: "Automatically creating this user's page",
     notify: true
 };
 

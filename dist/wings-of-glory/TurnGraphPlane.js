@@ -1,4 +1,3 @@
-
 /*
  * TurnGraphPlane - Fandom / MediaWiki
  *
@@ -12,6 +11,8 @@
  * - Dynamic red/green value gradients.
  * - Responsive greyscale interface.
  * - Exact X-axis endpoint selection.
+ * - Automatic vertical stacking below 65% widget width.
+ * - Stable graph height without resize feedback loops.
  *
  * JSON structure:
  *
@@ -48,10 +49,7 @@
 
     const SAMPLES_PER_INTERVAL = 14;
 
-    // ==========================================
     // GRAPH COLOUR BANDS
-    // ==========================================
-
     const TURN_BANDS = [
         "rgba(239, 68, 68, 0.20)",
         "rgba(249, 115, 22, 0.20)",
@@ -64,10 +62,7 @@
         "rgba(6, 182, 212, 0.20)"
     ];
 
-    // ==========================================
     // GREYSCALE CSS
-    // ==========================================
-
     const CSS = `
         .tgp {
             --tgp-bg: #252525;
@@ -80,12 +75,11 @@
             color: var(--tgp-text);
             background: var(--tgp-bg);
             border: 1px solid var(--tgp-line);
-            border-radius: 12px;
-            padding: 16px;
-            margin: 16px 0;
+            border-radius: 9px;
+            padding: 10px;
+            margin: 8px 0;
             max-width: 100%;
-            font: 14px/1.45 system-ui, -apple-system,
-                BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font: 12px/1.4 system-ui, sans-serif;
             box-sizing: border-box;
         }
 
@@ -100,157 +94,170 @@
         }
 
         .tgp h2 {
-            font-size: 19px;
-            line-height: 1.25;
-            margin-bottom: 4px;
+            font-size: 16px;
+            margin-bottom: 2px;
         }
 
         .tgp h3 {
-            font-size: 14px;
-            line-height: 1.3;
+            font-size: 13px;
         }
 
         .tgp .tgp-muted {
             color: var(--tgp-muted);
-            font-size: 12px;
+            font-size: 10px;
         }
 
         .tgp .tgp-header {
             display: flex;
             flex-wrap: wrap;
-            gap: 12px;
             justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 12px;
+            gap: 6px;
+            margin-bottom: 8px;
         }
 
         .tgp .tgp-status {
             color: var(--tgp-muted);
-            font-size: 12px;
-            overflow-wrap: anywhere;
+            font-size: 10px;
             text-align: right;
         }
 
+        /* TWO-COLUMN LAYOUT */
+
+        .tgp .tgp-main-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 10px;
+            align-items: stretch;
+        }
+
+        /* Stack below 65% of parent width. */
+
+        .tgp.tgp-stacked .tgp-main-layout {
+            grid-template-columns: 1fr;
+        }
+
+        /* GRAPH */
+
         .tgp .tgp-chart-panel {
+            display: flex;
+            flex-direction: column;
             min-width: 0;
+            min-height: 0;
+
             background: var(--tgp-panel);
             border: 1px solid var(--tgp-line);
-            border-radius: 9px;
-            padding: 12px;
+            border-radius: 7px;
+            padding: 8px;
         }
 
         .tgp .tgp-chart-head {
             display: flex;
             flex-wrap: wrap;
-            gap: 6px;
-            align-items: baseline;
             justify-content: space-between;
-            margin-bottom: 5px;
+            align-items: baseline;
+            gap: 5px;
+            margin-bottom: 4px;
         }
 
         .tgp canvas {
             display: block;
             width: 100%;
-            height: 390px;
+            height: 250px;
+            flex: 0 0 auto;
+            min-height: 0;
             touch-action: pan-y;
         }
 
         .tgp .tgp-legend {
             display: flex;
             flex-wrap: wrap;
-            gap: 8px 16px;
+            gap: 6px 12px;
             color: #e5e5e5;
-            font-size: 12px;
-            margin-top: 5px;
+            font-size: 10px;
+            margin-top: 3px;
         }
 
         .tgp .tgp-legend span {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
         }
 
         .tgp .tgp-swatch {
             display: inline-block;
-            width: 18px;
+            width: 15px;
             height: 3px;
             border-radius: 2px;
         }
 
-        .tgp .tgp-section {
-            margin-top: 13px;
+        /* PERFORMANCE PANEL */
+
+        .tgp .tgp-performance-panel {
+            min-width: 0;
+            background: var(--tgp-panel);
+            border: 1px solid var(--tgp-line);
+            border-radius: 7px;
+            padding: 10px;
         }
 
         .tgp .tgp-section-title {
             display: flex;
-            flex-wrap: wrap;
-            align-items: baseline;
             justify-content: space-between;
-            gap: 8px;
-        }
-
-        .tgp .tgp-live-badge {
-            display: inline-block;
-            color: #e5e5e5;
-            background: rgba(255,255,255,0.08);
-            border: 1px solid rgba(255,255,255,0.22);
-            border-radius: 20px;
-            padding: 4px 8px;
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: .45px;
+            align-items: baseline;
+            gap: 6px;
         }
 
         .tgp .tgp-current-mach {
-            margin: 12px 0 13px;
+            margin: 10px 0;
         }
 
         .tgp .tgp-mach-value {
-            font-size: 32px;
+            font-size: 27px;
             font-weight: 750;
             line-height: 1.2;
             font-variant-numeric: tabular-nums;
         }
 
         .tgp .tgp-mach-caption {
-            margin-top: 3px;
-            color: #bdbdbd;
-            font-size: 10px;
-            letter-spacing: 1px;
+            color: var(--tgp-muted);
+            font-size: 9px;
+            letter-spacing: .8px;
         }
+
+        /* SPEED AND TURN METRICS */
 
         .tgp .tgp-metrics {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 9px;
+            gap: 7px;
             margin-top: 8px;
         }
 
         .tgp .tgp-metric {
             min-width: 0;
-            min-height: 88px;
-            padding: 11px;
+            min-height: 75px;
+            padding: 9px;
             background: var(--tgp-card);
             border: 1px solid var(--tgp-line);
-            border-radius: 8px;
+            border-radius: 7px;
             overflow-wrap: anywhere;
         }
 
         .tgp .tgp-metric-wide {
             grid-column: 1 / -1;
-            min-height: 70px;
+            min-height: 55px;
         }
 
         .tgp .tgp-metric-label {
             display: block;
             color: var(--tgp-muted);
-            font-size: 12px;
-            margin-bottom: 7px;
+            font-size: 10px;
+            margin-bottom: 5px;
         }
 
         .tgp .tgp-primary-value {
             display: block;
-            font-size: 22px;
+            font-size: 17px;
             font-weight: 750;
             line-height: 1.2;
             font-variant-numeric: tabular-nums;
@@ -258,9 +265,9 @@
 
         .tgp .tgp-secondary-value {
             display: block;
-            margin-top: 7px;
+            margin-top: 5px;
             color: #e5e5e5;
-            font-size: 13px;
+            font-size: 11px;
             font-weight: 650;
             font-variant-numeric: tabular-nums;
         }
@@ -268,55 +275,91 @@
         .tgp .tgp-speed-values {
             display: flex;
             flex-wrap: wrap;
-            gap: 6px 16px;
             align-items: baseline;
+            gap: 5px 12px;
         }
 
         .tgp .tgp-speed-values strong {
-            font-size: 20px;
+            font-size: 16px;
             font-weight: 750;
             font-variant-numeric: tabular-nums;
         }
 
         .tgp .tgp-speed-values span {
             color: var(--tgp-muted);
-            font-size: 12px;
+            font-size: 10px;
         }
 
+        /* COMBINED PEAK PERFORMANCE BOX */
+
         .tgp .tgp-peak-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 9px;
+            display: block;
             margin-top: 8px;
         }
 
         .tgp .tgp-peak-card {
-            min-width: 0;
+            width: 100%;
+            padding: 13px 12px;
+
             background: var(--tgp-card);
             border: 1px solid var(--tgp-line);
-            border-radius: 8px;
-            padding: 11px;
-            overflow-wrap: anywhere;
+            border-radius: 7px;
         }
 
-        .tgp .tgp-peak-card strong {
-            display: block;
-            margin-bottom: 5px;
+        .tgp .tgp-peak-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 3px 0;
         }
+
+        .tgp .tgp-peak-row + .tgp-peak-row {
+            border-top: 1px solid var(--tgp-line);
+            margin-top: 11px;
+            padding-top: 11px;
+        }
+
+        .tgp .tgp-peak-info {
+            min-width: 0;
+        }
+
+        .tgp .tgp-peak-info strong {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 12px;
+        }
+
+        .tgp .tgp-peak-info span {
+            display: block;
+            font-size: 11px;
+        }
+
+        .tgp .tgp-peak-value {
+            flex-shrink: 0;
+            font-size: 16px;
+            font-weight: 750;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* FOOTNOTE */
 
         .tgp .tgp-note {
             color: var(--tgp-muted);
-            font-size: 11px;
-            margin-top: 10px;
-            line-height: 1.5;
+            font-size: 9px;
+            margin-top: 8px;
+            line-height: 1.4;
         }
+
+        /* ERROR */
 
         .tgp .tgp-error {
             border: 1px solid #a64b4b;
             background: #3b3030;
-            border-radius: 8px;
+            border-radius: 7px;
+            padding: 10px;
             color: #ffe2e2;
-            padding: 12px;
+            font-size: 12px;
             overflow-wrap: anywhere;
         }
 
@@ -325,29 +368,33 @@
             margin-top: 5px;
         }
 
-        @media (max-width: 600px) {
-            .tgp {
-                padding: 10px;
-            }
+        /* MOBILE / NARROW SCREENS */
 
-            .tgp canvas {
-                height: 330px;
-            }
-
-            .tgp .tgp-mach-value {
-                font-size: 29px;
-            }
-
-            .tgp .tgp-primary-value {
-                font-size: 19px;
-            }
-
-            .tgp .tgp-peak-grid {
+        @media (max-width: 760px) {
+            .tgp .tgp-main-layout {
                 grid-template-columns: 1fr;
             }
 
-            .tgp .tgp-status {
-                text-align: left;
+            .tgp canvas {
+                height: 220px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .tgp {
+                padding: 7px;
+            }
+
+            .tgp canvas {
+                height: 190px;
+            }
+
+            .tgp .tgp-mach-value {
+                font-size: 23px;
+            }
+
+            .tgp .tgp-primary-value {
+                font-size: 15px;
             }
         }
     `;
@@ -364,9 +411,7 @@
         document.head.appendChild(style);
     }
 
-    // ==========================================
     // FULL NAME NORMALIZATION
-    // ==========================================
 
     function normalizeName(name) {
         return String(name || "")
@@ -377,7 +422,6 @@
             .toLowerCase();
     }
 
-    // IMPORTANT:
     // Searches the JSON "name" VALUE.
     // The JSON object key is deliberately ignored.
 
@@ -396,9 +440,7 @@
         return matchingEntry ? matchingEntry[1] : null;
     }
 
-    // ==========================================
     // JSON DATABASE
-    // ==========================================
 
     function rawDataUrl(pageTitle) {
         if (!window.mw || !mw.config) {
@@ -552,10 +594,8 @@
         };
     }
 
-    // ==========================================
     // PCHIP INTERPOLATION
     // Shape-preserving cubic interpolation
-    // ==========================================
 
     function makePchip(xs, ys) {
         const n = xs.length;
@@ -691,9 +731,7 @@
         };
     }
 
-    // ==========================================
     // G-FORCE CALCULATIONS
-    // ==========================================
 
     function calculateG(mach, turnRate, speedOfSoundKmh) {
         const velocityMs =
@@ -710,9 +748,7 @@
         );
     }
 
-    // ==========================================
     // DYNAMIC VALUE COLOURS
-    // ==========================================
 
     function hexToRgb(hex) {
         const value = hex.replace("#", "");
@@ -751,10 +787,8 @@
         );
     }
 
-    // ==========================================
     // DYNAMIC Y-AXIS
     // Based ONLY on maximum ITR.
-    // ==========================================
 
     function calculateYAxisMaximum(itr) {
         const peak = Math.max.apply(null, itr);
@@ -770,9 +804,7 @@
         );
     }
 
-    // ==========================================
     // PEAK CALCULATIONS
-    // ==========================================
 
     function peakFor(plane, fieldName) {
         const maximum = Math.max.apply(
@@ -815,15 +847,12 @@
         return node;
     }
 
-    // ==========================================
     // BUILD THE GRAPH
-    // ==========================================
 
     function buildApp(root, data, planeName) {
 
-        // IMPORTANT:
         // Match the page title to the JSON "name" VALUE.
-        // The JSON object key is not used.
+        // The JSON object key is deliberately ignored.
 
         const plane = findPlaneByName(
             data.planes,
@@ -886,7 +915,7 @@
                 <div>
                     <h2 data-role="title"></h2>
                     <p class="tgp-muted">
-                        Instantaneous and sustained turn performance · Mach vs turn rate
+                        Instantaneous and sustained turn performance
                     </p>
                 </div>
 
@@ -895,103 +924,121 @@
                      role="status"></div>
             </div>
 
-            <section class="tgp-chart-panel">
+            <div class="tgp-main-layout">
 
-                <div class="tgp-chart-head">
-                    <h3>Turn rate performance</h3>
-                    <span class="tgp-muted">°/s vs Mach</span>
-                </div>
+                <!-- LEFT: GRAPH -->
 
-                <canvas
-                    data-role="chart"
-                    role="img"
-                    aria-label="Aircraft instantaneous and sustained turn rate versus Mach"
-                ></canvas>
+                <section class="tgp-chart-panel">
 
-                <div class="tgp-legend">
-                    <span>
-                        <i class="tgp-swatch"
-                           style="background:${ITR_COLOR}"></i>
-                        Instantaneous turn rate (ITR)
-                    </span>
-
-                    <span>
-                        <i class="tgp-swatch"
-                           style="background:${STR_COLOR}"></i>
-                        Sustained turn rate (STR)
-                    </span>
-                </div>
-
-            </section>
-
-            <section class="tgp-section">
-
-                <div class="tgp-section-title">
-                    <h3>Aircraft performance</h3>
-                </div>
-
-                <div class="tgp-current-mach">
-
-                    <div class="tgp-mach-value"
-                         data-field="mach">--</div>
-
-                    <div class="tgp-mach-caption">
-                        SELECTED MACH NUMBER
+                    <div class="tgp-chart-head">
+                        <h3>Turn rate performance</h3>
+                        <span class="tgp-muted">°/s vs Mach</span>
                     </div>
 
-                </div>
+                    <canvas
+                        data-role="chart"
+                        role="img"
+                        aria-label="Aircraft instantaneous and sustained turn rate versus Mach"
+                    ></canvas>
 
-                <div class="tgp-metrics">
+                    <div class="tgp-legend">
+                        <span>
+                            <i class="tgp-swatch"
+                               style="background:${ITR_COLOR}"></i>
+                            ITR
+                        </span>
 
-                    <div class="tgp-metric tgp-metric-wide">
-                        <span class="tgp-metric-label">Speed</span>
+                        <span>
+                            <i class="tgp-swatch"
+                               style="background:${STR_COLOR}"></i>
+                            STR
+                        </span>
+                    </div>
 
-                        <div class="tgp-speed-values">
-                            <strong data-field="speed-kmh">--</strong>
-                            <span data-field="speed-knots">--</span>
+                </section>
+
+                <!-- RIGHT: PERFORMANCE AND PEAKS -->
+
+                <section class="tgp-performance-panel">
+
+                    <div class="tgp-section-title">
+                        <h3>Aircraft performance</h3>
+                    </div>
+
+                    <div class="tgp-current-mach">
+
+                        <div class="tgp-mach-value"
+                             data-field="mach">--</div>
+
+                        <div class="tgp-mach-caption">
+                            SELECTED MACH NUMBER
                         </div>
+
                     </div>
 
-                    <div class="tgp-metric">
-                        <span class="tgp-metric-label">
-                            Instantaneous turn (ITR)
-                        </span>
+                    <div class="tgp-metrics">
 
-                        <strong class="tgp-primary-value"
-                                data-field="itr">--</strong>
+                        <div class="tgp-metric tgp-metric-wide">
 
-                        <span class="tgp-secondary-value"
-                              data-field="instant-g">
-                            Instantaneous G: --
-                        </span>
+                            <span class="tgp-metric-label">
+                                Speed
+                            </span>
+
+                            <div class="tgp-speed-values">
+                                <strong data-field="speed-kmh">--</strong>
+                                <span data-field="speed-knots">--</span>
+                            </div>
+
+                        </div>
+
+                        <div class="tgp-metric">
+
+                            <span class="tgp-metric-label">
+                                Instantaneous turn (ITR)
+                            </span>
+
+                            <strong class="tgp-primary-value"
+                                    data-field="itr">--</strong>
+
+                            <span class="tgp-secondary-value"
+                                  data-field="instant-g">
+                                Instantaneous G: --
+                            </span>
+
+                        </div>
+
+                        <div class="tgp-metric">
+
+                            <span class="tgp-metric-label">
+                                Sustained turn (STR)
+                            </span>
+
+                            <strong class="tgp-primary-value"
+                                    data-field="str">--</strong>
+
+                            <span class="tgp-secondary-value"
+                                  data-field="sustained-g">
+                                Sustained G: --
+                            </span>
+
+                        </div>
+
                     </div>
 
-                    <div class="tgp-metric">
-                        <span class="tgp-metric-label">
-                            Sustained turn (STR)
-                        </span>
+                    <!-- PEAK ITR AND STR IN ONE BOX -->
 
-                        <strong class="tgp-primary-value"
-                                data-field="str">--</strong>
+                    <div class="tgp-section">
 
-                        <span class="tgp-secondary-value"
-                              data-field="sustained-g">
-                            Sustained G: --
-                        </span>
+                        <h3>Recorded turning peaks</h3>
+
+                        <div class="tgp-peak-grid"
+                             data-role="peaks"></div>
+
                     </div>
 
-                </div>
+                </section>
 
-            </section>
-
-            <section class="tgp-section">
-
-                <h3>Recorded turning peaks</h3>
-
-                <div class="tgp-peak-grid"
-                     data-role="peaks"></div>
-
-            </section>
+            </div>
 
             <p class="tgp-note" data-role="note"></p>
         `;
@@ -1534,9 +1581,6 @@
                 mach = plot.xMax;
             }
 
-            // Explicitly preserve the original endpoint value.
-            // Do not round the value before interpolation.
-
             mach = Math.max(
                 plot.xMin,
                 Math.min(plot.xMax, mach)
@@ -1576,74 +1620,92 @@
             }
         );
 
-        // ======================================
-        // RECORDED PEAKS
-        // ======================================
+   
+        // RECORDED PEAKS - SINGLE BOX
+   
 
         const peaks = query('[data-role="peaks"]');
 
         const peakITR = peakFor(plane, "ITR");
         const peakSTR = peakFor(plane, "STR");
 
-        const itrCard = element(
+        const peakCard = element(
             "div",
             "tgp-peak-card"
         );
 
-        itrCard.appendChild(
-            element(
-                "strong",
-                "",
-                "Peak instantaneous turn rate"
-            )
+        // ITR row.
+
+        const itrRow = element(
+            "div",
+            "tgp-peak-row"
         );
 
-        itrCard.appendChild(
-            element(
-                "div",
-                "",
-                peakITR.value.toFixed(2) + " °/s"
-            )
+        const itrInfo = element(
+            "div",
+            "tgp-peak-info"
         );
 
-        itrCard.appendChild(
+        itrInfo.appendChild(
+            element("strong", "", "Peak ITR")
+        );
+
+        itrInfo.appendChild(
             element(
-                "div",
+                "span",
                 "tgp-muted",
                 "Mach " + peakMachText(peakITR)
             )
         );
 
-        const strCard = element(
+        itrRow.appendChild(itrInfo);
+
+        itrRow.appendChild(
+            element(
+                "div",
+                "tgp-peak-value",
+                peakITR.value.toFixed(2) + " °/s"
+            )
+        );
+
+        // STR row.
+
+        const strRow = element(
             "div",
-            "tgp-peak-card"
+            "tgp-peak-row"
         );
 
-        strCard.appendChild(
-            element(
-                "strong",
-                "",
-                "Peak sustained turn rate"
-            )
+        const strInfo = element(
+            "div",
+            "tgp-peak-info"
         );
 
-        strCard.appendChild(
-            element(
-                "div",
-                "",
-                peakSTR.value.toFixed(2) + " °/s"
-            )
+        strInfo.appendChild(
+            element("strong", "", "Peak STR")
         );
 
-        strCard.appendChild(
+        strInfo.appendChild(
             element(
-                "div",
+                "span",
                 "tgp-muted",
                 "Mach " + peakMachText(peakSTR)
             )
         );
 
-        peaks.append(itrCard, strCard);
+        strRow.appendChild(strInfo);
+
+        strRow.appendChild(
+            element(
+                "div",
+                "tgp-peak-value",
+                peakSTR.value.toFixed(2) + " °/s"
+            )
+        );
+
+        // Combine both rows into one card.
+
+        peakCard.append(itrRow, strRow);
+        peaks.replaceChildren(peakCard);
 
         // ======================================
         // INFORMATION FOOTNOTE
@@ -1675,34 +1737,140 @@
         updateReadout(speed[0]);
         drawChart();
 
-        // Responsive resizing.
+        /* ======================================
+        // RESPONSIVE LAYOUT AND STABLE GRAPH HEIGHT
+        //
+        // Stack below 65% of parent width.
+        // In side-by-side mode, size the canvas from
+        // the independent performance-panel height.
+        //
+        // This avoids a flex/percentage sizing cycle.
+         ======================================
+        */
+        
 
+        const chartPanel = query(".tgp-chart-panel");
+        const chartHead = query(".tgp-chart-head");
+        const legend = query(".tgp-legend");
+        const performancePanel = query(".tgp-performance-panel");
+
+        function updateResponsiveLayout() {
+            const parent = root.parentElement;
+
+            const parentWidth = parent
+                ? parent.getBoundingClientRect().width
+                : root.getBoundingClientRect().width;
+
+            const widgetWidth = root.getBoundingClientRect().width;
+
+            const narrowViewport = window.matchMedia
+                ? window.matchMedia("(max-width: 760px)").matches
+                : window.innerWidth <= 760;
+
+            let shouldStack = narrowViewport;
+
+            if (parentWidth > 0 && widgetWidth > 0) {
+                const widthRatio = widgetWidth / parentWidth;
+                shouldStack = shouldStack || widthRatio < 0.65;
+            }
+
+            root.classList.toggle("tgp-stacked", shouldStack);
+
+            if (shouldStack) {
+                // Let the mobile CSS choose a fixed chart height.
+                canvas.style.height = "";
+            } else {
+                // Match graph canvas to the information panel.
+                // The performance panel controls sizing, not the graph.
+
+                const panelHeight =
+                    performancePanel.getBoundingClientRect().height;
+
+                const chartStyle =
+                    window.getComputedStyle(chartPanel);
+
+                const headStyle =
+                    window.getComputedStyle(chartHead);
+
+                const legendStyle =
+                    window.getComputedStyle(legend);
+
+                const verticalPadding =
+                    parseFloat(chartStyle.paddingTop || 0) +
+                    parseFloat(chartStyle.paddingBottom || 0);
+
+                const verticalBorder =
+                    parseFloat(chartStyle.borderTopWidth || 0) +
+                    parseFloat(chartStyle.borderBottomWidth || 0);
+
+                const headMargin =
+                    parseFloat(headStyle.marginTop || 0) +
+                    parseFloat(headStyle.marginBottom || 0);
+
+                const legendMargin =
+                    parseFloat(legendStyle.marginTop || 0) +
+                    parseFloat(legendStyle.marginBottom || 0);
+
+                const fixedContent =
+                    verticalPadding +
+                    verticalBorder +
+                    chartHead.getBoundingClientRect().height +
+                    headMargin +
+                    legend.getBoundingClientRect().height +
+                    legendMargin;
+
+                // Keep a usable minimum graph height.
+                const targetHeight = Math.max(
+                    180,
+                    panelHeight - fixedContent
+                );
+
+                const currentHeight =
+                    parseFloat(canvas.style.height || 0);
+
+                // Avoid unnecessary changes and ResizeObserver loops.
+                if (Math.abs(currentHeight - targetHeight) > 0.5) {
+                    canvas.style.height =
+                        targetHeight.toFixed(1) + "px";
+                }
+            }
+
+            drawChart();
+        }
+
+        // RESIZE OBSERVER
         if (window.ResizeObserver) {
             const observer = new ResizeObserver(function () {
-                drawChart();
+                updateResponsiveLayout();
             });
 
-            observer.observe(canvas);
+            // Observe the independent performance panel and parent.
+            // Do NOT observe the root or chart panel while changing
+            // canvas height, which can create resize feedback.
+
+            observer.observe(performancePanel);
+
+            if (root.parentElement) {
+                observer.observe(root.parentElement);
+            }
 
             root.__turnGraphPlaneObserver = observer;
+
         } else {
             const resizeHandler = function () {
-                drawChart();
+                updateResponsiveLayout();
             };
 
-            window.addEventListener(
-                "resize",
-                resizeHandler
-            );
+            window.addEventListener("resize", resizeHandler);
 
             root.__turnGraphPlaneResizeHandler = resizeHandler;
         }
+
+        // Apply the correct layout immediately.
+        updateResponsiveLayout();
     }
 
-    // ==========================================
     // ERROR HANDLING
-    // ==========================================
-
     function showError(root, error) {
         root.replaceChildren();
         root.classList.add("tgp");
@@ -1741,10 +1909,7 @@
         root.appendChild(box);
     }
 
-    // ==========================================
     // INITIALIZATION
-    // ==========================================
-
     function initialize(root) {
         if (root.dataset.turnGraphPlaneInitialized === "yes") {
             return;
@@ -1777,10 +1942,7 @@
             });
     }
 
-    // ==========================================
     // PAGE SCANNER
-    // ==========================================
-
     function boot(contentRoot) {
         addStyles();
 
@@ -1808,7 +1970,6 @@
     }
 
     // Initial page load.
-
     if (document.readyState === "loading") {
         document.addEventListener(
             "DOMContentLoaded",
@@ -1821,7 +1982,6 @@
     }
 
     // Dynamically loaded MediaWiki content.
-
     if (window.mw && mw.hook) {
         mw.hook("wikipage.content").add(function ($content) {
             boot(

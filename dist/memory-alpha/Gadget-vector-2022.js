@@ -22,9 +22,12 @@ mw.hook('gadget.skin-setup').add(async skinConfig => {
 		$('<div id="personal-tools" class="global-top-navigation">'),
 		$('.page-header__title-wrapper'),
 		$('<div id="left-rail-wrapper">'),
-		$('<div id="page-actions">'),
+		$('<div id="page-actions">').append(
+			await skinConfig.associatedPages(),
+			skinConfig.views(),
+		),
 		$('<div id="right-rail-wrapper">'),
-		$('.main-container'),
+		$('.page__main'),
 		$('<footer id="footer">'),
 	);
 
@@ -150,10 +153,6 @@ mw.hook('gadget.skin-setup').add(async skinConfig => {
 
 	$('.notifications__toggle').attr('title', 'Your notifications');
 
-	// Page actions
-	await skinConfig.associatedPages('#page-actions');
-	skinConfig.views('#page-actions');
-
 	// Footer
 	$('#footer').append(
 		$('<div id="footer-copyright">').html($('.license-description').html()),
@@ -233,8 +232,7 @@ mw.hook('gadget.skin-setup').add(async skinConfig => {
 	}).append(pcHeader(
 		'Contents',
 		'toc',
-	), $('<div class="pBody">')));
-	skinConfig.toc('#pc-toc .pBody');
+	), $('<div class="pBody">').append(skinConfig.toc())));
 
 	// Right rail
 	$('#right-rail-wrapper').append($('<div class="rail-module-sticky">'));

@@ -153,10 +153,8 @@ function headerHTML() {
       '<br>' +
       'Departures update automatically every 60 seconds.' +
       '<br>' +
-      'This table lists the next <strong>15</strong> departures - ' +
-      'click for the next ' +
-      '<a href="https://arndale.fandom.com/wiki/Next_Bus_Departures">' +
-        '50 departures</a> or for ' +
+      'This table lists the next <strong>50</strong> departures - ' +
+      'click for ' +
       '<a href="https://arndale.fandom.com/wiki/List_of_Departures">' +
         'all departures</a>.' +
     '</p>'

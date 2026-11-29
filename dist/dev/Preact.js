@@ -16,25 +16,11 @@
     // The library will live here... eventually.
     window.dev = window.dev || {};
     window.dev.preact = {};
-
-    function importScript(args) {
-        return new Promise(function(resolve) {
-            var script = document.createElement('script');
-            // The async attribute does not block the main thread
-            // It simply assures that scripts loaded are executed in order
-            // However, they are loaded in parallel
-            // The `onload` callback is called on execution, not load
-            script.async = false;
-            script.onload = resolve;
-            script.crossOrigin = 'anonymous';
-            script.integrity = args.hash;
-            script.src = args.url;
-
-            document.head.appendChild(script);
-        });
-    }
     
     function register() {
+    	// NOTE: could also be accessed via mw.loader.require exports,
+    	// but the UMD modules still register them globally. Might as well read
+    	// and clean up while we're at it
         var preact = window.preact;
         var hooks = window.preactHooks;
 
@@ -190,21 +176,13 @@
     }
 
 	function imports() {
-	    // Import base preact library and preactHooks
-	    // Both will be registered under `window.`
-	    // They will be loaded in parallel, but they're forced to execute in order
-	    // This is because of the script.async property being `false`
-	    // This does not block user interactions or block the main thread
-	    // The SHA384 hashes were generated with the following command:
-	    // curl <URL> -s | openssl dgst -sha384 -binary | openssl base64 -A
-	    importScript({
-	        url: 'https://unpkg.com/preact@10.5.14/dist/preact.min.js',
-	        hash: 'sha384-auG6x/Zk8r65Rlt+ny4jxUDnUdeT0kRCHjtVQnASpXOD4rl0slc2biB0nPJE+ofU'
-	    });
-	    importScript({
-	        url: 'https://unpkg.com/preact@10.5.14/hooks/dist/hooks.umd.js',
-	        hash: 'sha384-amHxNcED3Tgh59sXnRYw4uyDgATk8SUABATAxSA/biQCwTIwH6tveEplPo6Jdpef'
-	    }).then(register);
+	    importArticles({
+		    type: 'script',
+		    articles: [
+		        'u:dev:MediaWiki:Preact/core.js',
+		        'u:dev:MediaWiki:Preact/hooks.js'
+		    ]
+		}).then(register);
 	}
 	
 	if (

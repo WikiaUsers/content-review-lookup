@@ -1,10 +1,10 @@
 /* ===== Theme picker (kept at the very top so it runs first) ===== */
 (function () {
   try {
-    // New key on purpose: everyone starts on the default (Autumn) once, then their own pick is remembered.
-    // To keep people's old choices instead, change this back to 'mwTheme'.
-    var KEY = 'mwTheme2';
-    var DEFAULT_THEME = 'autumn';
+    // New key on purpose: everyone starts on the default (Cold War) once, then their own pick is remembered.
+    // Autumn is locked, so anyone who had Autumn saved falls back to Cold War.
+    var KEY = 'mwTheme3';
+    var DEFAULT_THEME = 'coldwar';
     var root = document.documentElement;
 
     // 'autumn' is the default look. 'classic' and 'autumn' both use the mw-classic base; autumn then recolors it.
@@ -12,10 +12,16 @@
     var GROUPS = ['Seasonal', 'Standard', 'Locked', 'Coming soon'];
     var THEMES = [
       {
-        id: 'autumn',
+        id: 'coldwar',
         group: 'Seasonal',
+        name: 'Cold War',
+        desc: 'Freezing ice, snow and a frozen town'
+      },
+      {
+        id: 'autumn',
+        group: 'Locked',
         name: 'Autumn',
-        desc: 'Golden leaves and a little fall town'
+        desc: 'Locked'
       },
       {
         id: 'halloween',
@@ -50,7 +56,7 @@
       }
     ];
     // Theme colors (including the swatches in the picker) live in Common.css, not here.
-    var USES_CLASSIC_BASE = { classic: true, autumn: true, frosted: true, radioactive: true };
+    var USES_CLASSIC_BASE = { classic: true, autumn: true, coldwar: true, frosted: true, radioactive: true };
 
     // ---- Halloween lock ----
     // Halloween is locked until Halloween. It unlocks by itself at 9:00 AM (visitor's local time) on October 31
@@ -78,6 +84,9 @@
     function isLocked(id) {
       if (id === 'christmas') {
         return true; // not released yet
+      }
+      if (id === 'autumn') {
+        return true; // locked
       }
       return id === 'halloween' && !halloweenState().open;
     }
@@ -200,6 +209,11 @@
         });
         el.classList.toggle('mw-classic', !!USES_CLASSIC_BASE[id]);
       });
+      // Cold War is built on the Autumn layout, so it also carries the autumn class. Real Autumn never gets the coldwar class.
+      if (id === 'coldwar') {
+        targets.forEach(function (el) { el.classList.add('mw-theme-autumn'); });
+      }
+      root.classList.add('mw-has-cw');
       root.setAttribute('data-mw-theme', id);
       updateUI(id);
     }
@@ -288,6 +302,16 @@
 
     // Updates the locked/unlocked look of Halloween and its countdown text
     function refreshLock() {
+      var au = optionEls.autumn;
+      if (au) {
+        au.classList.add('is-locked');
+        au.disabled = true;
+        au.setAttribute('aria-disabled', 'true');
+        var ad = au.querySelector('.mw-theme-desc');
+        if (ad) {
+          ad.textContent = 'Locked';
+        }
+      }
       var el = optionEls.halloween;
       if (!el) {
         return;
@@ -521,16 +545,194 @@
   }
 })();
 
+/* ===== Wiki data feed =====
+   Reads Module:Json through the API (action=expandtemplates), so Compare and the Trade Value Checker
+   use the same data as the wiki tables. Cached for 5 minutes. If it fails, both tools fall back to their old way. */
+(function () {
+  var KEY = 'mwdata-v2';
+  var TTL = 5 * 60 * 1000;
+  var promise = null;
+
+  function fetchData() {
+    var dfd = $.Deferred();
+    $.ajax({
+      url: mw.util.wikiScript('api'),
+      data: { action: 'expandtemplates', text: '{{#invoke:Json|all}}', prop: 'wikitext', format: 'json', formatversion: 2 },
+      dataType: 'json',
+      timeout: 8000
+    }).done(function (r) {
+      try {
+        var d = JSON.parse(r.expandtemplates.wikitext);
+        if (!d || !d.items) { throw new Error('no items'); }
+        dfd.resolve(d);
+      } catch (e) {
+        dfd.reject(e);
+      }
+    }).fail(function (e) { dfd.reject(e); });
+    return dfd.promise();
+  }
+
+  window.mwData = {
+    load: function () {
+      if (promise) { return promise; }
+      try {
+        var c = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+        if (c && c.d && Date.now() - c.t < TTL) {
+          promise = $.Deferred().resolve(c.d).promise();
+          return promise;
+        }
+      } catch (e) {}
+      promise = fetchData().done(function (d) {
+        try { sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
+      });
+      return promise;
+    }
+  };
+})();
+
+/* ===== Buildings from Lua =====
+   The Planner and Calculator used to read every gallery page and building page. Now they get the same pieces from
+   Module:Json (buildings). If Module:Json is not updated yet, or a page is not in it, the old page reading is used. */
+(function () {
+  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, ''); }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function plain(s) { return String(s || '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'''?/g, ''); }
+  function imgUrl(f) { return f ? mw.util.getUrl('Special:FilePath/' + f) + '?width=150' : ''; }
+
+  function buildingHtml(b) {
+    var h = '<div class="mw-detail-hero tier-' + esc(String(b.rarity || '').toLowerCase()) + '"><div class="mw-detail-hero-content">' +
+      '<div class="mw-detail-hero-tier">' + esc(b.rarity) + '</div><div class="mw-detail-hero-title">' + esc(b.name) + '</div></div></div>';
+    h += '<div class="mw-detail-stats">';
+    (b.stats || []).forEach(function (s) {
+      h += '<div class="mw-detail-stat"><div class="mw-detail-stat-label">' + esc(s[0]) + '</div><div class="mw-detail-stat-value">' + esc(s[1]) + '</div></div>';
+    });
+    h += '</div>';
+    if (b.intro) { h += '<div class="mw-text-block">' + esc(plain(b.intro)) + '</div>'; }
+    (b.units || []).forEach(function (u) {
+      h += '<div class="mw-data-card mw-spawned-unit-card"><div class="mw-card-title">' + esc(u.name) + '</div>';
+      (u.stats || []).forEach(function (s) {
+        h += '<span class="mw-stat"><span class="mw-stat-label">' + esc(s[0]) + '</span><span class="mw-stat-value">' + esc(s[1]) + '</span></span>';
+      });
+      h += '</div>';
+    });
+    return h;
+  }
+
+  function galleryHtml(list) {
+    return list.map(function (b) {
+      return '<div class="mw-gallery-card tier-' + esc(String(b.rarity || '').toLowerCase()) + '" data-rarity="' + esc(b.rarity) + '">' +
+        '<div class="mw-gallery-card-img"><img src="' + esc(imgUrl(b.image)) + '"></div>' +
+        '<div class="mw-gallery-card-name"><a title="' + esc(b.name) + '">' + esc(b.name) + '</a></div></div>';
+    }).join('');
+  }
+
+  function htmlFor(d, page) {
+    var all = d && d.buildings;
+    if (!all || !all.length || !(d.v >= 2)) { return null; }
+    var i;
+    for (i = 0; i < all.length; i++) {
+      if (all[i].name === page) { return buildingHtml(all[i]); }
+    }
+    var target = norm(page);
+    var list = all.filter(function (b) {
+      return norm(b.group) === target || (target === 'blackmarket' && b.bm);
+    });
+    return list.length ? galleryHtml(list) : null;
+  }
+
+  window.mwLuaOrParse = function (page) {
+    var dfd = $.Deferred();
+    function real() {
+      $.getJSON(mw.util.wikiScript('api'), {
+        action: 'parse', page: page, prop: 'text', format: 'json', formatversion: 2, disablelimitreport: 1
+      }).then(function (r) {
+        dfd.resolve(new DOMParser().parseFromString(r.parse.text, 'text/html'));
+      }, function (e) { dfd.reject(e); });
+    }
+    if (!window.mwData) { real(); return dfd.promise(); }
+    window.mwData.load().done(function (d) {
+      var html = null;
+      try { html = htmlFor(d, page); } catch (e) {}
+      if (html) { dfd.resolve(new DOMParser().parseFromString(html, 'text/html')); } else { real(); }
+    }).fail(real);
+    return dfd.promise();
+  };
+})();
+
+/* ===== Tool data (Lua) =====
+   Reads Module:ToolData through the API, so the Generals Combiner, Calculator and Country Planner share one data source.
+   Cached for 5 minutes. If it fails, each tool uses the copy of the data built into this file. */
+(function () {
+  var KEY = 'mwtools-v1';
+  var TTL = 5 * 60 * 1000;
+
+  // Tools build themselves from window.mwToolData. If newer data arrives after they were built, rebuild them.
+  function remount() {
+    var $r = $('#mw-gen-combo, #mw-calc, #mw-planner, .mw-planner');
+    if (document.documentElement.classList.contains('mw-pl2-lock')) { $r = $r.not('#mw-planner, .mw-planner'); }
+    if (!$r.length) { return; }
+    $r.each(function () { $(this).removeData('ready').empty(); });
+    mw.hook('wikipage.content').fire($r.parent());
+  }
+  var before = null;
+  try {
+    var c = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    if (c && c.d && c.d.generals) { window.mwToolData = c.d; before = JSON.stringify(c.d); }
+    if (c && Date.now() - c.t < TTL) { return; }
+  } catch (e) {}
+
+  if (!window.$ || !window.mw) { return; }
+  $.ajax({
+    url: mw.util.wikiScript('api'),
+    data: { action: 'expandtemplates', text: '{{#invoke:ToolData|all}}', prop: 'wikitext', format: 'json', formatversion: 2 },
+    dataType: 'json',
+    timeout: 8000
+  }).done(function (r) {
+    try {
+      var d = JSON.parse(r.expandtemplates.wikitext);
+      if (!d || !d.generals) { throw new Error('no generals'); }
+      window.mwToolData = d;
+      sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d }));
+      if (JSON.stringify(d) !== before) { remount(); }
+    } catch (e) {}
+  });
+})();
+
+/* Each helper returns the Lua data in the shape the tool expects, or null so the tool keeps its built-in copy */
+window.mwToolPick = {
+  part: function (name) {
+    var d = window.mwToolData;
+    return d && d[name] && (d[name].length || Object.keys(d[name]).length) ? d[name] : null;
+  },
+  generals: function () {
+    var d = window.mwToolData;
+    if (!d || !d.generals || !d.generals.length) { return null; }
+    return d.generals.map(function (g) { return [g.name, g.rarity, g.stats]; });
+  },
+  stats: function () {
+    var d = window.mwToolData;
+    if (!d || !d.stats || !d.stats.length) { return null; }
+    var o = {};
+    d.stats.forEach(function (s) { o[s.key] = [s.label, s.unit]; });
+    return o;
+  },
+  effective: function () {
+    var d = window.mwToolData;
+    if (!d || !d.effective || !d.effective.length) { return null; }
+    return d.effective.map(function (e) { return [e.label, e.keys]; });
+  }
+};
+
 mw.hook('wikipage.content').add(function ($content) {
-  if ($('#mw-cmp-bar').length) return;
+  if ($('#mw-compare-bar').length) return;
   if ($content.find('.mw-detail-hero').length) return; // skip building pages
   var $cards = $content.find('.mw-gallery-card');
   if (!$cards.length) return;
   console.log('[Compare] loaded,', $cards.length, 'cards');
 
   var picked = [];
-  var $bar = $('<div id="mw-cmp-bar" class="mw-cmp-bar"></div>').appendTo('body').hide();
-  var $modal = $('<div class="mw-cmp-modal"></div>').appendTo('body').hide();
+  var $bar = $('<div id="mw-compare-bar" class="mw-compare-bar"></div>').appendTo('body').hide();
+  var $modal = $('<div class="mw-compare-modal"></div>').appendTo('body').hide();
 
   function nameOf($card) {
     return $card.find('.mw-gallery-card-name a').text().trim();
@@ -538,7 +740,7 @@ mw.hook('wikipage.content').add(function ($content) {
 
   function refreshBar() {
     $cards.each(function () {
-      $(this).toggleClass('mw-cmp-picked', picked.indexOf(nameOf($(this))) !== -1);
+      $(this).toggleClass('mw-compare-picked', picked.indexOf(nameOf($(this))) !== -1);
     });
     if (!picked.length) {
       $bar.hide();
@@ -547,18 +749,18 @@ mw.hook('wikipage.content').add(function ($content) {
     $bar
       .empty()
       .append(
-        $('<span class="mw-cmp-names">').text(
+        $('<span class="mw-compare-names">').text(
           picked.join('  vs  ') + (picked.length < 2 ? '  (pick one more)' : '')
         )
       )
       .append(
-        $('<button class="mw-cmp-go">')
+        $('<button class="mw-compare-go">')
           .text('Compare')
           .prop('disabled', picked.length < 2)
           .on('click', showCompare)
       )
       .append(
-        $('<button class="mw-cmp-clear">')
+        $('<button class="mw-compare-clear">')
           .text('Clear')
           .on('click', function () {
             picked = [];
@@ -570,8 +772,8 @@ mw.hook('wikipage.content').add(function ($content) {
 
   $cards.each(function () {
     var $card = $(this);
-    if ($card.find('.mw-cmp-btn').length) return;
-    $('<button class="mw-cmp-btn" type="button">⚖ Compare</button>')
+    if ($card.find('.mw-compare-btn').length) return;
+    $('<button class="mw-compare-btn" type="button">⚖ Compare</button>')
       .on('click', function (e) {
         e.preventDefault();
         var n = nameOf($card),
@@ -586,7 +788,7 @@ mw.hook('wikipage.content').add(function ($content) {
       .appendTo($card);
   });
 
-  function getData(name) {
+  function getPageData(name) {
     return $.getJSON(mw.util.wikiScript('api'), {
       action: 'parse',
       page: name,
@@ -619,6 +821,25 @@ mw.hook('wikipage.content').add(function ($content) {
     });
   }
 
+  // Building data comes from Module:Json. Buildings not in the modules yet are read from their page, as before.
+  function getData(name) {
+    var dfd = $.Deferred();
+    function fromPage() {
+      getPageData(name).done(dfd.resolve).fail(dfd.reject);
+    }
+    window.mwData.load().done(function (d) {
+      var b = (d.buildings || []).filter(function (x) { return x.name === name; })[0];
+      if (!b) { fromPage(); return; }
+      dfd.resolve({
+        name: name,
+        tier: b.rarity || '',
+        stats: b.stats || [],
+        units: (b.units || []).map(function (u) { return { name: u.name, stats: u.stats || [] }; })
+      });
+    }).fail(fromPage);
+    return dfd.promise();
+  }
+
   function get(list, label) {
     var f = list.filter(function (s) {
       return s[0] === label;
@@ -648,8 +869,8 @@ mw.hook('wikipage.content').add(function ($content) {
   // Fun loading screen: shimmering skeleton rows and a random silly message
   function cmpSkeleton() {
     var msgs = ['Counting bricks...', 'Warming up the tanks...', 'Asking the generals...', 'Polishing the helmets...', 'Sharpening pixels...'];
-    var $s = $('<div class="mw-cmp-skel">');
-    $s.append($('<div class="mw-cmp-skel-msg">').text(msgs[Math.floor(Math.random() * msgs.length)]));
+    var $s = $('<div class="mw-compare-skel">');
+    $s.append($('<div class="mw-compare-skel-msg">').text(msgs[Math.floor(Math.random() * msgs.length)]));
     $s.append($('<div class="mw-sk mw-sk-title">'));
     for (var i = 0; i < 6; i++) {
       $s.append($('<div class="mw-sk-row">').append($('<div class="mw-sk mw-sk-a">'), $('<div class="mw-sk mw-sk-b">'), $('<div class="mw-sk mw-sk-b">')));
@@ -665,11 +886,11 @@ mw.hook('wikipage.content').add(function ($content) {
       function (A, B) {
         var $wrap = $('<div>');
         $wrap.append(
-          $('<button class="mw-cmp-close">✕</button>').on('click', function () {
+          $('<button class="mw-compare-close">✕</button>').on('click', function () {
             $modal.hide();
           })
         );
-        $wrap.append($('<div class="mw-cmp-title">').text(A.name + '  vs  ' + B.name));
+        $wrap.append($('<div class="mw-compare-title">').text(A.name + '  vs  ' + B.name));
 
         // building stats
         var labels = [];
@@ -707,24 +928,24 @@ mw.hook('wikipage.content').add(function ($content) {
         // Only military buildings spawn units, so skip this whole part when neither page has spawned-unit cards
         var isMilitary = A.units.length > 0 || B.units.length > 0;
         if (isMilitary) {
-          $wrap.append($('<div class="mw-cmp-sub">').text('Spawned Units'));
+          $wrap.append($('<div class="mw-compare-sub">').text('Spawned Units'));
         }
-        var $cols = $('<div class="mw-cmp-cols">');
+        var $cols = $('<div class="mw-compare-cols">');
         [A, B].forEach(function (b) {
-          var $c = $('<div class="mw-cmp-col">').append($('<div class="mw-cmp-col-head">').text(b.name));
-          if (!b.units.length) $c.append($('<div class="mw-cmp-unit">').text('No unit data found.'));
+          var $c = $('<div class="mw-compare-col">').append($('<div class="mw-compare-col-head">').text(b.name));
+          if (!b.units.length) $c.append($('<div class="mw-compare-unit">').text('No unit data found.'));
           b.units.forEach(function (u) {
-            var $chips = $('<div class="mw-cmp-chips">');
+            var $chips = $('<div class="mw-compare-chips">');
             u.stats.forEach(function (s) {
               $chips.append($('<span>').append($('<i>').text(s[0]), document.createTextNode(' ' + s[1])));
             });
             var d = dps(u);
             if (d)
               $chips.append(
-                $('<span class="mw-cmp-dps">').append($('<i>').text('DPS'), document.createTextNode(' ' + d))
+                $('<span class="mw-compare-dps">').append($('<i>').text('DPS'), document.createTextNode(' ' + d))
               );
             $c.append(
-              $('<div class="mw-cmp-unit">').append($('<div class="mw-cmp-unit-name">').text(u.name), $chips)
+              $('<div class="mw-compare-unit">').append($('<div class="mw-compare-unit-name">').text(u.name), $chips)
             );
           });
           $cols.append($c);
@@ -748,7 +969,7 @@ mw.hook('wikipage.content').add(function ($content) {
   $root.data('ready', true);
 
   // [name, rarity, bonuses]
-  var GENERALS = [
+  var GENERALS = mwToolPick.generals() || [
     ['Air General', 'Common', { airDamage: 5, airSpeed: 5 }],
     ['Farmer General', 'Common', { productionTime: 5, civilians: 5 }],
     ['Junior General', 'Common', { troopDamage: 10, troopHealth: 10 }],
@@ -866,10 +1087,10 @@ mw.hook('wikipage.content').add(function ($content) {
     ]
   ];
 
-  var RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
+  var RARITIES = mwToolPick.part('rarities') || ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
 
   // key: [label, unit]   unit: '%' percent, '' flat number, 's' seconds
-  var STATS = {
+  var STATS = mwToolPick.stats() || {
     income: ['Income', '%'],
     civilians: ['Civilians', ''],
     productionTime: ['Production Speed', '%'],
@@ -908,7 +1129,7 @@ mw.hook('wikipage.content').add(function ($content) {
   var ORDER = Object.keys(STATS);
 
   // effective totals: category stat + the matching "all" stat
-  var EFFECTIVE = [
+  var EFFECTIVE = mwToolPick.effective() || [
     ['Troop Damage', ['troopDamage', 'allDamage']],
     ['Troop Health', ['troopHealth', 'allHealth']],
     ['Vehicle Damage', ['vehicleDamage', 'allDamage']],
@@ -919,7 +1140,7 @@ mw.hook('wikipage.content').add(function ($content) {
     ['Air Unit Speed', ['airSpeed', 'allSpeed']]
   ];
 
-  var SLOT_LABELS = ['Slot 1', 'Slot 2 (+1 General Slot research)', 'Slot 3 (Extra General gamepass)'];
+  var SLOT_LABELS = mwToolPick.part('slotLabels') || ['Slot 1', 'Slot 2 (+1 General Slot research)', 'Slot 3 (Extra General gamepass)'];
   var picks = [null, null, null];
 
   function fmt(v, unit) {
@@ -1308,65 +1529,6 @@ mw.hook('wikipage.content').add(function ($content) {
     init();
   }
 })();
-/* ===== Autumn town in the background =====
-   The only autumn thing made by JS. Everything else (grid, glow, decorations) is in Common.css.
-   It adds the little fall town and lifts it a few pixels as you scroll. Still for reduced-motion users. */
-(function () {
-  try {
-    var root = document.documentElement;
-    var town,
-      ticking = false,
-      wired = false;
-    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    function build() {
-      if (!document.body || document.getElementById('mw-au-layers')) {
-        return;
-      }
-      var wrap = document.createElement('div');
-      wrap.id = 'mw-au-layers';
-      wrap.setAttribute('aria-hidden', 'true');
-      town = document.createElement('div');
-      town.className = 'mw-au-town';
-      wrap.appendChild(town);
-      document.body.insertBefore(wrap, document.body.firstChild);
-    }
-
-    function update() {
-      ticking = false;
-      if (!town || still) {
-        return;
-      }
-      var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-      town.style.transform = 'translate3d(0,' + -Math.min(y * 0.04, 30) + 'px,0)';
-    }
-
-    function onScroll() {
-      if (!ticking) {
-        ticking = true;
-        window.requestAnimationFrame(update);
-      }
-    }
-
-    function start() {
-      build();
-      town = town || document.querySelector('.mw-au-town');
-      if (!wired) {
-        wired = true;
-        window.addEventListener('scroll', onScroll, { passive: true });
-      }
-      update();
-    }
-
-    if (document.body) {
-      start();
-    }
-    document.addEventListener('DOMContentLoaded', start);
-    window.addEventListener('load', start);
-  } catch (err) {
-    console.error('[Autumn town] failed:', err);
-  }
-})();
 /* ===== Mini War Calculator =====
    Put this on any page:   <div id="mw-calc"></div>
    Optional:  <div id="mw-calc" data-factories="Factories" data-military="Military"></div>
@@ -1671,7 +1833,7 @@ mw.hook('wikipage.content').add(function ($content) {
     rocketLimit: ['Rocket Limit', ''],
     questLimit: ['Quest Limit', '']
   };
-  var RARS = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
+  var RARS = mwToolPick.part('rarities') || ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
   function signed(v, u) {
     var n = Math.round(v * 100) / 100;
     return (n > 0 ? '+' : '') + n + u;
@@ -1804,16 +1966,7 @@ mw.hook('wikipage.content').add(function ($content) {
   var cache = {};
   function api(page) {
     if (cache[page]) return cache[page];
-    return (cache[page] = $.getJSON(mw.util.wikiScript('api'), {
-      action: 'parse',
-      page: page,
-      prop: 'text',
-      format: 'json',
-      formatversion: 2,
-      disablelimitreport: 1
-    }).then(function (r) {
-      return new DOMParser().parseFromString(r.parse.text, 'text/html');
-    }));
+    return (cache[page] = mwLuaOrParse(page));
   }
   function listPage(page) {
     // names of the buildings on a gallery page
@@ -2273,7 +2426,7 @@ function mwPlannerMount($root) {
   /* data tables */
 
   /* statues and labs: r = base radius */
-  var INFLUENCE = {
+  var INFLUENCE = mwToolPick.part('influence') || {
     'Worker Statue': { r: 10, kind: 'speed', val: 10 },
     'Worker Statue V2': { r: 20, kind: 'speed', val: 20 },
     'Manager Statue': { r: 15.5, kind: 'speed', val: 25 },
@@ -2299,7 +2452,7 @@ function mwPlannerMount($root) {
   };
 
   /* research: needs = parent research */
-  var RESEARCH = [
+  var RESEARCH = mwToolPick.part('research') || [
     { id: 'plot', name: 'Bigger Plot', note: 'Grid becomes 160 × 128' },
     { id: 'pop', name: 'Population', note: '+1 citizen per house' },
     { id: 'auto1', name: 'Automation', note: '+1 output per worker slot' },
@@ -2313,14 +2466,14 @@ function mwPlannerMount($root) {
     { id: 'radius2', name: 'Better Statue Radius', note: '+35% statue radius', needs: 'radius' },
     { id: 'sw', name: '+1 Max Super Workers', note: '+1 Super Worker per house' }
   ];
-  var CLAN = [
+  var CLAN = mwToolPick.part('clan') || [
     { id: 'conquer', name: 'Bigger Conquer', note: '+2 cap' },
     { id: 'cpop', name: 'Population', note: '+20 civilians' },
     { id: 'civil', name: 'Civilization', note: '+30 civilians', needs: 'cpop' },
     { id: 'cbuild', name: 'Clan Builders', note: '+2 builders' },
     { id: 'carch', name: 'Clan Architects', note: '+2 builders', needs: 'cbuild' }
   ];
-  var CASH = [
+  var CASH = mwToolPick.part('cash') || [
     ['None', 0],
     ['T1  +5%', 5],
     ['T2  +10%', 10],
@@ -2331,7 +2484,7 @@ function mwPlannerMount($root) {
   ];
 
   /* general: name, income%, speed%, civilians, conquer, builders, rockets */
-  var GENERALS = [
+  var GENERALS = mwToolPick.part('plannerGenerals') || [
     ['None', 0, 0, 0, 0, 0, 0],
     ['Empress', 10, 0, 25, 1, 0, 0],
     ['Rich Businessman', 10, 10, 0, 0, 0, 0],
@@ -2359,7 +2512,7 @@ function mwPlannerMount($root) {
   var GEN_FIELDS = { name: 0, income: 1, speed: 2, civ: 3, conquer: 4, builders: 5, rockets: 6 };
 
   /* conquered: id, label, max, sell%, citizens */
-  var CONQUERED = [
+  var CONQUERED = mwToolPick.part('conquered') || [
     ['camps', 'Camps', 6, 5, 5],
     ['garrisons', 'Garrisons', 6, 15, 10],
     ['bases', 'Mil. Bases', 6, 20, 15],
@@ -2636,16 +2789,7 @@ function mwPlannerMount($root) {
   function api(page) {
     return (
       cache[page] ||
-      (cache[page] = $.getJSON(mw.util.wikiScript('api'), {
-        action: 'parse',
-        page: page,
-        prop: 'text',
-        format: 'json',
-        formatversion: 2,
-        disablelimitreport: 1
-      }).then(function (r) {
-        return new DOMParser().parseFromString(r.parse.text, 'text/html');
-      }))
+      (cache[page] = mwLuaOrParse(page))
     );
   }
   function loadImg(name, src) {
@@ -5158,16 +5302,7 @@ function mwPlannerMount($root) {
     var cache = {};
     function api(page) {
       if (cache[page]) return cache[page];
-      return (cache[page] = $.getJSON(mw.util.wikiScript('api'), {
-        action: 'parse',
-        page: page,
-        prop: 'text',
-        format: 'json',
-        formatversion: 2,
-        disablelimitreport: 1
-      }).then(function (r) {
-        return new DOMParser().parseFromString(r.parse.text, 'text/html');
-      }));
+      return (cache[page] = mwLuaOrParse(page));
     }
     function listPage(page) {
       // names of the buildings on a gallery page
@@ -5845,9 +5980,11 @@ $(function () {
   'use strict';
 
   var LAST_UPDATED = 'November 13, 2026';
+  var USING_DATA = false;
 
   // c = category, n = name, v = value, p = value last week (for the trend arrow)
   // plus = "at least this much", est = estimated from the trend tab, note = small hint
+  // Fallback list, only used if the wiki data feed (Module:Json) cannot be loaded.
   var ITEMS = [
     { c: 'Halloween', n: 'Pumpkin Boss Facility', v: 180000000, p: 175000000 },
     { c: 'Halloween', n: 'Anomaly Builder Workshop', v: 30000000, p: 26500000 },
@@ -5920,6 +6057,28 @@ $(function () {
 
   var CATEGORIES = ['Halloween', 'Military', 'Rockets', 'Production', 'Generals', 'Aliens', 'Builders', 'Statues', 'Battle Pass', 'Tokens'];
 
+  // Turn the Module:Json feed into the list the checker uses.
+  function applyData(d) {
+    var list = [];
+    var cats = [];
+    var order = ['Halloween', 'Apocalypse', 'Generals', 'Limited Buildings', 'Special Items', 'Decorations', 'Tokens'];
+    (d.items || []).forEach(function (x) {
+      if (!x.rap || x.rap <= 0) { return; }
+      var c = x.cat || x.group || 'Other';
+      list.push({ c: c, n: x.name, v: x.rap, p: x.prev || 0, plus: !!x.plus, est: !!x.est, note: x.note || '' });
+      if (cats.indexOf(c) === -1) { cats.push(c); }
+    });
+    if (list.length < 5) { return; }
+    cats.sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    ITEMS = list;
+    CATEGORIES = cats;
+    if (d.updated) { LAST_UPDATED = d.updated; }
+    USING_DATA = true;
+  }
+
   // ---------- helpers ----------
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -5971,6 +6130,7 @@ $(function () {
   function mount(root) {
     if (root.getAttribute('data-mounted')) { return; }
     root.setAttribute('data-mounted', '1');
+    root.textContent = '';
     root.className = 'mwtc';
 
     var sides = { give: [], get: [] };
@@ -6291,7 +6451,15 @@ $(function () {
   function start() {
     var roots = document.querySelectorAll('#mw-trade');
     var i;
-    for (i = 0; i < roots.length; i++) { mount(roots[i]); }
+    function go(root) {
+      if (root.getAttribute('data-mounted') || root.getAttribute('data-loading')) { return; }
+      root.setAttribute('data-loading', '1');
+      root.textContent = 'Loading values...';
+      window.mwData.load().done(function (d) {
+        if (!USING_DATA) { applyData(d); }
+      }).always(function () { mount(root); });
+    }
+    for (i = 0; i < roots.length; i++) { go(roots[i]); }
   }
 
   if (window.mw && mw.hook) {
@@ -6700,4 +6868,285 @@ mw.hook('wikipage.content').add(function ($content) {
   } else {
     document.addEventListener('DOMContentLoaded', run);
   }
+})();
+
+/* ===== Everything table: search + filters (sorting is built into the wiki: class "sortable") ===== */
+(function () {
+  'use strict';
+  function init() {
+    var table = document.querySelector('table.mwt-every');
+    if (!table || table.getAttribute('data-mw-ev')) { return; }
+    table.setAttribute('data-mw-ev', '1');
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tr[data-cat]'));
+    if (!rows.length) { return; }
+    var cats = {}, rars = {};
+    rows.forEach(function (r) {
+      r._t = r.textContent.toLowerCase();
+      cats[r.getAttribute('data-cat')] = 1;
+      rars[r.getAttribute('data-rarity')] = 1;
+    });
+    var wrap = table.closest('.mw-every') || table.parentNode;
+    var bar = document.createElement('div');
+    bar.className = 'mw-every-tools';
+    var input = document.createElement('input');
+    input.type = 'search'; input.className = 'mw-every-search';
+    input.placeholder = 'Search ' + rows.length + ' buildings…';
+    input.setAttribute('aria-label', 'Search the table');
+    function makeSelect(label, map) {
+      var s = document.createElement('select');
+      s.className = 'mw-every-select'; s.setAttribute('aria-label', label);
+      s.appendChild(new Option('All ' + label, ''));
+      Object.keys(map).forEach(function (k) { s.appendChild(new Option(k, k)); });
+      return s;
+    }
+    var selCat = makeSelect('categories', cats);
+    var selRar = makeSelect('rarities', rars);
+    var market = document.createElement('label');
+    market.className = 'mw-every-select';
+    var mk = document.createElement('input');
+    mk.type = 'checkbox';
+    market.appendChild(mk); market.appendChild(document.createTextNode(' Black Market only'));
+    var reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'mw-every-reset'; reset.textContent = 'Reset';
+    var count = document.createElement('span');
+    count.className = 'mw-every-count';
+    [input, selCat, selRar, market, reset, count].forEach(function (el) { bar.appendChild(el); });
+    wrap.parentNode.insertBefore(bar, wrap);
+    var empty = document.createElement('tr');
+    empty.className = 'mw-every-empty'; empty.hidden = true;
+    empty.innerHTML = '<td colspan="7">Nothing matches. Try fewer words.</td>';
+    table.appendChild(empty);
+
+    function apply() {
+      var q = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      var c = selCat.value, r = selRar.value, m = mk.checked, shown = 0;
+      rows.forEach(function (row) {
+        var ok = (!c || row.getAttribute('data-cat') === c) &&
+                 (!r || row.getAttribute('data-rarity') === r) &&
+                 (!m || row.getAttribute('data-market') === '1');
+        for (var i = 0; ok && i < q.length; i++) { if (row._t.indexOf(q[i]) === -1) { ok = false; } }
+        row.hidden = !ok;
+        if (ok) { shown++; }
+      });
+      empty.hidden = shown !== 0;
+      count.textContent = 'Showing ' + shown + ' of ' + rows.length;
+    }
+    var timer;
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(apply, 120); });
+    selCat.addEventListener('change', apply);
+    selRar.addEventListener('change', apply);
+    mk.addEventListener('change', apply);
+    reset.addEventListener('click', function () { input.value = ''; selCat.value = ''; selRar.value = ''; mk.checked = false; apply(); input.focus(); });
+    apply();
+  }
+  if (window.mw && mw.hook) { mw.hook('wikipage.content').add(init); }
+  else if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); }
+  else { init(); }
+})();
+
+/* ----- Mini War: Advent Calendar & Research Tree ----- */
+(function () {
+    function initMiniWarEvents() {
+        /* ----- Advent Calendar ----- */
+        var doors = document.querySelectorAll('.cwa-door');
+
+        var overlay = document.createElement('div');
+        overlay.className = 'cwa-popup-overlay';
+        overlay.innerHTML =
+            '<div class="cwa-popup" role="dialog" aria-modal="true" aria-labelledby="cwa-popup-title">' +
+                '<div class="cwa-popup-icon">🎁</div>' +
+                '<div class="cwa-popup-day"></div>' +
+                '<div class="cwa-popup-title" id="cwa-popup-title">Daily Reward</div>' +
+                '<div class="cwa-popup-reward"></div>' +
+                '<button type="button" class="cwa-popup-close">Continue</button>' +
+            '</div>';
+
+        document.body.appendChild(overlay);
+
+        var popupDay = overlay.querySelector('.cwa-popup-day');
+        var popupReward = overlay.querySelector('.cwa-popup-reward');
+        var closeButton = overlay.querySelector('.cwa-popup-close');
+        var activeDoor = null;
+
+        function closeReward() {
+            overlay.classList.remove('is-open');
+            if (activeDoor) {
+                activeDoor.focus();
+                activeDoor = null;
+            }
+        }
+
+        function showReward(door) {
+            var info = door.dataset.reward || '';
+            var separator = info.indexOf(':');
+
+            var day = separator >= 0 ? info.substring(0, separator) : 'Daily Reward';
+            var reward = separator >= 0 ? info.substring(separator + 1).trim() : info;
+
+            popupDay.textContent = day;
+            popupReward.textContent = reward || 'Reward information unavailable';
+
+            activeDoor = door;
+            overlay.classList.add('is-open');
+            closeButton.focus();
+        }
+
+        doors.forEach(function (door) {
+            var reward = door.getAttribute('title') || '';
+            door.dataset.reward = reward;
+            door.removeAttribute('title');
+            door.setAttribute('role', 'button');
+            door.setAttribute('tabindex', '0');
+            door.setAttribute('aria-label', reward || 'Open calendar reward');
+
+            function openDoor() {
+                if (door.classList.contains('is-opening')) return;
+
+                door.classList.remove('is-opening');
+                void door.offsetWidth;
+                door.classList.add('is-opening');
+
+                window.setTimeout(function () {
+                    door.classList.remove('is-opening');
+                    showReward(door);
+                }, 420);
+            }
+
+            door.addEventListener('click', openDoor);
+
+            door.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openDoor();
+                }
+            });
+        });
+
+        closeButton.addEventListener('click', closeReward);
+
+        overlay.addEventListener('click', function (event) {
+            if (event.target === overlay) closeReward();
+        });
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && overlay.classList.contains('is-open')) {
+                closeReward();
+            }
+        });
+
+        /* ----- Research Tree ----- */
+        var hexes = document.querySelectorAll('.cwr-hex');
+
+        var tooltip = document.createElement('div');
+        tooltip.className = 'cwr-tooltip';
+        tooltip.setAttribute('role', 'tooltip');
+        tooltip.innerHTML =
+            '<span class="cwr-tooltip-title"></span>' +
+            '<span class="cwr-tooltip-description"></span>';
+
+        document.body.appendChild(tooltip);
+
+        var tooltipTitle = tooltip.querySelector('.cwr-tooltip-title');
+        var tooltipDescription = tooltip.querySelector('.cwr-tooltip-description');
+        var currentHex = null;
+
+        function showResearch(hex) {
+            var info = hex.dataset.info || '';
+            var separator = info.indexOf(':');
+
+            var name = separator >= 0 ? info.substring(0, separator) : info;
+            var description = separator >= 0 ? info.substring(separator + 1).trim() : '';
+
+            tooltipTitle.textContent = name;
+            tooltipDescription.textContent = description;
+
+            currentHex = hex;
+            tooltip.classList.add('is-visible');
+
+            var rect = hex.getBoundingClientRect();
+            var tooltipRect = tooltip.getBoundingClientRect();
+
+            var left = rect.left + rect.width / 2;
+            var top = rect.bottom + 10;
+
+            left = Math.max(tooltipRect.width / 2 + 8,
+                Math.min(left, window.innerWidth - tooltipRect.width / 2 - 8));
+
+            if (top + tooltipRect.height > window.innerHeight - 8) {
+                top = rect.top - tooltipRect.height - 10;
+            }
+
+            if (top < 8) top = 8;
+
+            tooltip.style.left = left + 'px';
+            tooltip.style.top = top + 'px';
+            tooltip.style.transform = 'translateX(-50%)';
+        }
+
+        function hideResearch(hex) {
+            if (hex && currentHex !== hex) return;
+            tooltip.classList.remove('is-visible');
+            currentHex = null;
+        }
+
+        hexes.forEach(function (hex) {
+            var info = hex.getAttribute('title') || '';
+            hex.dataset.info = info;
+            hex.removeAttribute('title');
+
+            hex.setAttribute('tabindex', '0');
+            hex.setAttribute('role', 'button');
+            hex.setAttribute('aria-label', info || 'Research upgrade');
+
+            hex.addEventListener('pointerenter', function (event) {
+                if (event.pointerType !== 'touch') showResearch(hex);
+            });
+
+            hex.addEventListener('pointerleave', function (event) {
+                if (event.pointerType !== 'touch') hideResearch(hex);
+            });
+
+            hex.addEventListener('focus', function () {
+                showResearch(hex);
+            });
+
+            hex.addEventListener('blur', function () {
+                hideResearch(hex);
+            });
+
+            hex.addEventListener('click', function () {
+                if (currentHex === hex) {
+                    hideResearch(hex);
+                } else {
+                    showResearch(hex);
+                }
+            });
+
+            hex.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    showResearch(hex);
+                }
+
+                if (event.key === 'Escape') {
+                    hideResearch(hex);
+                    hex.blur();
+                }
+            });
+        });
+
+        window.addEventListener('scroll', function () {
+            hideResearch();
+        }, true);
+
+        window.addEventListener('resize', function () {
+            hideResearch();
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initMiniWarEvents);
+    } else {
+        initMiniWarEvents();
+    }
 })();

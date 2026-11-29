@@ -2,6 +2,7 @@
 Table of Contents
 1. UserTags Code
 2. Configs
+3. Misc
 */
 /*1. UserTags Code*/
 window.UserTagsJS = {
@@ -92,12 +93,12 @@ window.RatedReasonsConfig = {
 /*RatingMilestones Configs*/
 
 window.RatingMilestonesTiers = [
-	{ name: 'Plankbox', score: -29, color: 'blue', textColor: 'orange', fontFamily: 'Bitcount Prop Single' },
-	{ name: 'Particlebox', score: -18, color: '#00008B', textColor: '#BA8E23', fontFamily: 'Bitcount Prop Single' },
-	{ name: 'Quarkbox', score: -12, color: 'blue', textColor: 'yellow', fontFamily: 'Bitcount Prop Single' },
-	{ name: 'Bitbox', score: -8, color: '#00008B', textColor: 'blue', fontFamily: 'Bitcount Prop Single' },
-	{ name: 'Valuebox', score: -5, color: '#CC00CC', textColor: '#FF00FF', fontFamily: 'Exo' },
-    { name: 'Scriptbox', score: -2, color: '#212328', textColor: 'white', fontFamily: 'Happy Monkey' },
+	{ name: 'Planckbox', score: -6, color: 'blue', textColor: 'orange', fontFamily: 'Bitcount Prop Single' },
+	{ name: 'Particlebox', score: -5, color: '#00008B', textColor: '#BA8E23', fontFamily: 'Bitcount Prop Single' },
+	{ name: 'Quarkbox', score: -4, color: 'blue', textColor: 'yellow', fontFamily: 'Bitcount Prop Single' },
+	{ name: 'Bitbox', score: -3, color: '#00008B', textColor: 'blue', fontFamily: 'Bitcount Prop Single' },
+	{ name: 'Valuebox', score: -2, color: '#CC00CC', textColor: '#FF00FF', fontFamily: 'Exo' },
+    { name: 'Scriptbox', score: -1, color: '#212328', textColor: 'white', fontFamily: 'Happy Monkey' },
     { name: 'Skybox', score: 0, color: '#87CEEB', textColor: '#00FFFF', fontFamily: 'DM Sans' },
     { name: 'Blackbox', score: 2, color: 'black', textColor: 'white', fontFamily: 'Oswald' },
     { name: 'Colorbox', score: 5, color: 'yellow', textColor: 'blue', fontFamily: 'Bitcount Prop Single' },
@@ -125,3 +126,12 @@ window.welcomeMessage = {
   testAllEdits: false,
   preferTalk: false,
 };
+/*3. Misc*/
+/*Experimental code for [[Template:Icons]]*/
+$(function () {
+	var icons = $('#icons');
+    if (icons.length) {
+        $('.page-header__meta').after(icons);
+        icons.show();
+    }
+});

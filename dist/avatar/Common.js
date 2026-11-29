@@ -248,3 +248,10 @@ window.UserTagsJS.modules.mwGroups = ['rollback', 'sysop', 'bot', 'bot-global'];
         loadMembers();
     });
 }());
+
+mw.hook('wikipage.content').add(function (content) {
+    var link = content[0].querySelector('#testing');
+    if (link) {
+        document.head.appendChild(link);
+    }
+});

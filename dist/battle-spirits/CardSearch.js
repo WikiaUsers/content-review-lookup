@@ -28,8 +28,21 @@
 
     /* ---------- helpers ---------- */
 
+    // Escapes text for use inside HTML
     function esc(s) {
         return mw.html.escape(String(s === undefined || s === null ? '' : s));
+    }
+
+    // Builds one HTML element. mw.html.element escapes every attribute value.
+    // "inner" must already be safe HTML (built with el() or esc()), or omitted.
+    function el(tag, attrs, inner) {
+        return mw.html.element(tag, attrs || {},
+            inner === undefined ? undefined : new mw.html.Raw(inner));
+    }
+
+    // Turns any value into a safe CSS class fragment (letters, digits, hyphens)
+    function slug(s) {
+        return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
     }
 
     function rawUrl(title, version, maxage) {
@@ -99,27 +112,46 @@
 
     function checkboxes(name, values) {
         return values.map(function (v) {
-            return '<label class="cs-check cs-' + esc(lower(v)) + '"><input type="checkbox" name="' +
-                name + '" value="' + esc(v) + '"> ' + esc(v) + '</label>';
+            return el('label', { 'class': 'cs-check cs-' + slug(v) },
+                el('input', { type: 'checkbox', name: name, value: v }) + ' ' + esc(v));
         }).join('');
     }
 
     function datalist(id, values) {
-        return '<datalist id="' + id + '">' + values.map(function (v) {
-            return '<option value="' + esc(v) + '">';
-        }).join('') + '</datalist>';
+        return el('datalist', { id: id }, values.map(function (v) {
+            return el('option', { value: v }, '');
+        }).join(''));
     }
 
-    function select(name, values, anyLabel) {
-        return '<select name="' + name + '"><option value="">' + esc(anyLabel) + '</option>' +
-            values.map(function (v) {
-                return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
-            }).join('') + '</select>';
+    // options: [[value, label], ...]
+    function select(name, options) {
+        return el('select', { name: name }, options.map(function (o) {
+            return el('option', { value: o[0] }, esc(o[1]));
+        }).join(''));
+    }
+
+    // A "select" whose first option means "any", followed by values from the data
+    function selectAny(name, values, anyLabel) {
+        return select(name, [['', anyLabel]].concat(values.map(function (v) {
+            return [v, v];
+        })));
     }
 
     function range(name) {
-        return '<input type="number" name="' + name + 'min" min="0" placeholder="Min"> to ' +
-            '<input type="number" name="' + name + 'max" min="0" placeholder="Max">';
+        return el('input', { type: 'number', name: name + 'min', min: '0', placeholder: 'Min' }) +
+            ' to ' + el('input', { type: 'number', name: name + 'max', min: '0', placeholder: 'Max' });
+    }
+
+    function input(attrs) {
+        return el('input', attrs);
+    }
+
+    function row(inner) {
+        return el('div', { 'class': 'cs-row' }, inner);
+    }
+
+    function label(text, extraClass) {
+        return el('span', { 'class': 'cs-label' + (extraClass ? ' ' + extraClass : '') }, esc(text));
     }
 
     function buildForm() {
@@ -139,45 +171,43 @@
             return types[b] - types[a];
         });
 
-        var html =
-            '<form class="cs-form" autocomplete="off">' +
-            '<div class="cs-row"><label class="cs-label">Name</label>' +
-            '<input type="search" name="name" class="cs-wide" placeholder="English or Japanese name"></div>' +
-            '<div class="cs-row"><label class="cs-label">Card text</label>' +
-            '<input type="search" name="text" class="cs-wide" placeholder="Words in the effect, e.g. destroy &quot;when attacks&quot;"></div>' +
-            '<div class="cs-row"><span class="cs-label">Color</span>' + checkboxes('color', COLORS) +
-            '<select name="colormode"><option value="any">Any of these</option>' +
-            '<option value="all">All of these</option><option value="exact">Exactly these</option></select></div>' +
-            '<div class="cs-row"><span class="cs-label">Type</span>' + checkboxes('type', typeList) + '</div>' +
-            '<div class="cs-row"><span class="cs-label">Cost</span>' + range('cost') +
-            '<span class="cs-label cs-gap">Highest BP</span>' + range('bp') + '</div>' +
-            '<div class="cs-row"><label class="cs-label">Family</label>' +
-            '<input name="family" list="cs-fam" placeholder="Any family">' +
-            '<label class="cs-label cs-gap">Keyword</label>' +
-            '<input name="keyword" list="cs-kw" placeholder="Any keyword"></div>' +
-            '<div class="cs-row"><label class="cs-label">Set</label>' +
-            '<input name="set" list="cs-set" placeholder="e.g. BS14" size="12">' +
-            '<span class="cs-label cs-gap">Rarity</span>' + select('rarity', uniqueSorted(rar), 'Any rarity') +
-            '<span class="cs-label cs-gap">Block icon</span>' + select('block', uniqueSorted(blk, true), 'Any') + '</div>' +
-            '<details class="cs-more"><summary>More filters</summary>' +
-            '<div class="cs-row"><span class="cs-label">Reductions</span>' + range('red') +
-            '<span class="cs-label cs-gap">Symbols</span>' + range('sym') + '</div>' +
-            '<div class="cs-row"><label class="cs-label">Artist</label>' +
-            '<input name="artist" list="cs-art" class="cs-wide" placeholder="Any artist"></div>' +
-            '</details>' +
-            '<div class="cs-row cs-bar"><span class="cs-label">Sort by</span>' +
-            '<select name="sort"><option value="name">Name (A to Z)</option>' +
-            '<option value="costup">Cost (low to high)</option><option value="costdown">Cost (high to low)</option>' +
-            '<option value="bp">Highest BP</option></select>' +
-            '<span class="cs-views"><button type="button" data-view="grid" class="cs-on">Images</button>' +
-            '<button type="button" data-view="list">List</button></span>' +
-            '<button type="reset" class="cs-reset">Clear all</button></div>' +
+        var form =
+            row(label('Name') +
+                input({ type: 'search', name: 'name', 'class': 'cs-wide', placeholder: 'English or Japanese name' })) +
+            row(label('Card text') +
+                input({ type: 'search', name: 'text', 'class': 'cs-wide',
+                    placeholder: 'Words in the effect, e.g. destroy "when attacks"' })) +
+            row(label('Color') + checkboxes('color', COLORS) +
+                select('colormode', [['any', 'Any of these'], ['all', 'All of these'], ['exact', 'Exactly these']])) +
+            row(label('Type') + checkboxes('type', typeList)) +
+            row(label('Cost') + range('cost') + label('Highest BP', 'cs-gap') + range('bp')) +
+            row(label('Family') + input({ name: 'family', list: 'cs-fam', placeholder: 'Any family' }) +
+                label('Keyword', 'cs-gap') + input({ name: 'keyword', list: 'cs-kw', placeholder: 'Any keyword' })) +
+            row(label('Set') + input({ name: 'set', list: 'cs-set', placeholder: 'e.g. BS14', size: '12' }) +
+                label('Rarity', 'cs-gap') + selectAny('rarity', uniqueSorted(rar), 'Any rarity') +
+                label('Block icon', 'cs-gap') + selectAny('block', uniqueSorted(blk, true), 'Any')) +
+            el('details', { 'class': 'cs-more' },
+                el('summary', {}, esc('More filters')) +
+                row(label('Reductions') + range('red') + label('Symbols', 'cs-gap') + range('sym')) +
+                row(label('Artist') + input({ name: 'artist', list: 'cs-art', 'class': 'cs-wide', placeholder: 'Any artist' }))) +
+            el('div', { 'class': 'cs-row cs-bar' },
+                label('Sort by') +
+                select('sort', [['name', 'Name (A to Z)'], ['costup', 'Cost (low to high)'],
+                    ['costdown', 'Cost (high to low)'], ['bp', 'Highest BP']]) +
+                el('span', { 'class': 'cs-views' },
+                    el('button', { type: 'button', 'data-view': 'grid', 'class': 'cs-on' }, esc('Images')) +
+                    el('button', { type: 'button', 'data-view': 'list' }, esc('List'))) +
+                el('button', { type: 'reset', 'class': 'cs-reset' }, esc('Clear all'))) +
             datalist('cs-fam', uniqueSorted(fam)) + datalist('cs-kw', uniqueSorted(kw)) +
-            datalist('cs-set', uniqueSorted(sets, true)) + datalist('cs-art', uniqueSorted(art)) +
-            '</form>' +
-            '<div class="cs-status"></div><div class="cs-results"></div>' +
-            '<div class="cs-morewrap"><button type="button" class="cs-showmore">Show more</button></div>';
-        $root.html(html);
+            datalist('cs-set', uniqueSorted(sets, true)) + datalist('cs-art', uniqueSorted(art));
+
+        $root.html(
+            el('form', { 'class': 'cs-form', autocomplete: 'off' }, form) +
+            el('div', { 'class': 'cs-status' }, '') +
+            el('div', { 'class': 'cs-results' }, '') +
+            el('div', { 'class': 'cs-morewrap' },
+                el('button', { type: 'button', 'class': 'cs-showmore' }, esc('Show more')))
+        );
     }
 
     /* ---------- reading the form ---------- */
@@ -402,42 +432,52 @@
 
     function colorBadges(c) {
         return (c.c || []).map(function (col) {
-            return '<span class="cs-dot cs-' + esc(lower(col)) + '" title="' + esc(col) + '"></span>';
+            return el('span', { 'class': 'cs-dot cs-' + slug(col), title: col }, '');
         }).join('');
     }
 
-    function cardLink(c, label) {
-        return '<a href="' + esc(mw.util.getUrl(c.p)) + '">' + esc(label) + '</a>';
+    function cardLink(c, text) {
+        return el('a', { href: mw.util.getUrl(c.p) }, esc(text));
     }
 
     function renderGrid(list) {
         return list.map(function (c) {
-            var img = c.i ? '<img loading="lazy" src="' + esc(thumb(c.i, 180)) + '" alt="">' :
-                '<div class="cs-noimg">No image</div>';
-            return '<div class="cs-card"><a class="cs-img" href="' + esc(mw.util.getUrl(c.p)) + '">' + img + '</a>' +
-                '<div class="cs-name">' + cardLink(c, displayName(c)) + '</div>' +
-                (c.v ? '<div class="cs-ver">' + esc(c.v) + '</div>' : '') +
-                '<div class="cs-meta">' + colorBadges(c) + ' ' + esc(c.t) +
-                (c.co !== undefined ? ' · Cost ' + esc(c.co) : '') + '</div></div>';
+            var img = c.i ? el('img', { loading: 'lazy', src: thumb(c.i, 180), alt: '' }) :
+                el('div', { 'class': 'cs-noimg' }, esc('No image'));
+            return el('div', { 'class': 'cs-card' },
+                el('a', { 'class': 'cs-img', href: mw.util.getUrl(c.p) }, img) +
+                el('div', { 'class': 'cs-name' }, cardLink(c, displayName(c))) +
+                (c.v ? el('div', { 'class': 'cs-ver' }, esc(c.v)) : '') +
+                el('div', { 'class': 'cs-meta' }, colorBadges(c) + ' ' + esc(c.t) +
+                    (c.co !== undefined ? esc(' · Cost ' + c.co) : '')));
         }).join('');
     }
 
+    function cell(inner) {
+        return el('td', {}, inner);
+    }
+
     function renderList(list) {
-        return '<table class="wikitable cs-table"><tr><th>Name</th><th>Type</th><th>Color</th>' +
-            '<th>Cost</th><th>Highest BP</th><th>Family</th><th>Sets</th></tr>' +
-            list.map(function (c) {
-                var sets = uniqueSorted((c.pr || []).map(function (p) {
-                    return p[0];
-                }), true);
-                return '<tr><td>' + cardLink(c, displayName(c)) + (c.v ? ' <small>(' + esc(c.v) + ')</small>' : '') +
-                    (c.k ? '<br><small>' + esc(c.k) + '</small>' : '') + '</td>' +
-                    '<td>' + esc(c.t) + '</td><td>' + colorBadges(c) + ' ' + esc((c.c || []).join(', ')) + '</td>' +
-                    '<td>' + esc(c.co !== undefined ? c.co : '') + '</td>' +
-                    '<td>' + esc(c._bp !== null ? c._bp : '') + '</td>' +
-                    '<td>' + esc((c.f || []).join(', ')) + '</td>' +
-                    '<td>' + esc(sets.slice(0, 6).join(', ') + (sets.length > 6 ? ' and ' + (sets.length - 6) + ' more' : '')) +
-                    '</td></tr>';
-            }).join('') + '</table>';
+        var head = el('tr', {}, ['Name', 'Type', 'Color', 'Cost', 'Highest BP', 'Family', 'Sets'].map(function (h) {
+            return el('th', {}, esc(h));
+        }).join(''));
+        var rows = list.map(function (c) {
+            var sets = uniqueSorted((c.pr || []).map(function (p) {
+                return p[0];
+            }), true);
+            var setText = sets.slice(0, 6).join(', ') + (sets.length > 6 ? ' and ' + (sets.length - 6) + ' more' : '');
+            return el('tr', {},
+                cell(cardLink(c, displayName(c)) +
+                    (c.v ? ' ' + el('small', {}, esc('(' + c.v + ')')) : '') +
+                    (c.k ? el('br') + el('small', {}, esc(c.k)) : '')) +
+                cell(esc(c.t)) +
+                cell(colorBadges(c) + ' ' + esc((c.c || []).join(', '))) +
+                cell(esc(c.co !== undefined ? c.co : '')) +
+                cell(esc(c._bp !== null ? c._bp : '')) +
+                cell(esc((c.f || []).join(', '))) +
+                cell(esc(setText)));
+        }).join('');
+        return el('table', { 'class': 'wikitable cs-table' }, head + rows);
     }
 
     function render(reset) {

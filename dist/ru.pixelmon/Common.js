@@ -123,7 +123,7 @@
 				row.base.text(set.stats[i]);
 				row.total.text(statValue(i, set.stats[i], iv, ev, level, mult));
 			});
-			$sum.text(UI.evSum.replace('$1', evTotal) + (evTotal > MAX_TOTAL_EV ? ' — ' + UI.evOver : ''));
+			$sum.text(UI.evSum.replace('$1', evTotal) + (evTotal > MAX_TOTAL_EV ? ' — ' + UI.evOver : '') + '.');
 			$sum.toggleClass('stat-calc__sum--over', evTotal > MAX_TOTAL_EV);
 		}
 

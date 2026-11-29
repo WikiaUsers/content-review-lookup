@@ -1,89 +1,58 @@
 /* Any JavaScript here will be loaded for all users on every page load. */
-// Highlight text on hover for vote tables
-mw.hook('wikipage.content').add(function ($content) {
-	$content.find('table.vote-hover').each(function () {
-		var table = this;
 
-		// Cell text that should never be highlighted (compared in lowercase)
-		var IGNORE = { 'tbd': 1, 'tba': 1, 'tie': 1, 'none': 1, '—': 1, '–': 1, '-': 1, '?': 1 };
+/*** Twistvivor Vote Hover Highlighting ***/
 
-		// Visible text of a cell, ignoring footnote markers
-		var text = function (el) {
-			var clone = el.cloneNode(true);
-			[].slice.call(clone.querySelectorAll('sup, .reference, .mw-ref')).forEach(function (n) {
-				n.parentNode.removeChild(n);
-			});
-			return clone.textContent.replace(/\s+/g, ' ').trim();
-		};
+$(function () {
 
-		// All names a cell refers to: "Chrissy & Coach" -> ["chrissy", "coach"].
-		// data-name overrides the text and can use | as a separator.
-		var keysOf = function (td) {
-			var raw = (td.getAttribute('data-name') || text(td)).toLowerCase();
-			return raw.split(/\s+(?:&|and)\s+|\s*[|\/,+&]\s*/)
-				.map(function (k) { return k.trim(); })
-				.filter(function (k) { return k && !IGNORE[k]; });
-		};
+    function getVoteName(cell) {
+        var copy = $(cell).clone();
 
-		var rows = [].slice.call(table.rows);
-		var votedRow, voteRow;
-		rows.forEach(function (r) {
-			var h = r.cells[0] ? text(r.cells[0]) : '';
-			if (!votedRow && /^(Voted Out|Voted In|Eliminated)\b/i.test(h)) votedRow = r;
-			if (!voteRow && /^Votes?$/i.test(h)) voteRow = r;
-		});
-		if (!votedRow) return;
+        // Remove footnotes
+        copy.find('sup').remove();
 
-		var manual = parseInt(table.getAttribute('data-vote-start'), 10);
-		var startIndex = !isNaN(manual)
-			? manual
-			: Math.max(votedRow.rowIndex, voteRow ? voteRow.rowIndex : 0);
+        return copy.text()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
 
-		// Cells to leave alone: the notes/footnote list, or anything marked data-vote-ignore
-		var isIgnored = function (td) {
-			return td.hasAttribute('data-vote-ignore')
-				|| /^Notes?:/i.test(text(td))
-				|| !!td.querySelector('.reflist, ol.references, .mw-references-wrap');
-		};
+    // Detect when a vote cell is hovered
+    $(document).on('mouseenter', '.vote-hover td.efn-inherit', function () {
 
-		var cells = [].slice.call(table.querySelectorAll('td')).filter(function (td) {
-			if (isIgnored(td)) {
-				td.classList.add('vote-notes');
-				return false;
-			}
-			return true;
-		});
-		var isName = function (td) { return td.getAttribute('align') === 'left'; };
+        var cell = $(this);
+        var table = cell.closest('table.vote-hover');
+        var selectedVote = getVoteName(this);
 
-		// A vote cell is registered under every name it contains
-		var votes = {};
-		cells.forEach(function (td) {
-			if (isName(td) || td.parentNode.rowIndex <= startIndex) return;
-			keysOf(td).forEach(function (k) {
-				(votes[k] = votes[k] || []).push(td);
-			});
-		});
+        // Ignore empty and non-vote cells
+        if (!selectedVote || selectedVote === 'None' ||
+            selectedVote === 'Justin' || selectedVote === '—') {
+            return;
+        }
 
-		cells.forEach(function (td) {
-			if (!(isName(td) || td.parentNode === votedRow)) return;
+        // Activate hover effect
+        table.addClass('vote-hovering');
 
-			var targets = [];
-			keysOf(td).forEach(function (k) {
-				(votes[k] || []).forEach(function (c) {
-					if (targets.indexOf(c) === -1) targets.push(c);
-				});
-			});
-			if (!targets.length) return;
+        // Clear previous highlights
+        table.find('td').removeClass('vote-hl');
 
-			td.classList.add('vote-trigger');
-			td.addEventListener('mouseenter', function () {
-				table.classList.add('vote-hovering');
-				targets.forEach(function (c) { c.classList.add('vote-hl'); });
-			});
-			td.addEventListener('mouseleave', function () {
-				table.classList.remove('vote-hovering');
-				targets.forEach(function (c) { c.classList.remove('vote-hl'); });
-			});
-		});
-	});
+        // Find and highlight matching votes
+        table.find('td.efn-inherit').each(function () {
+
+            var currentVote = getVoteName(this);
+
+            if (currentVote === selectedVote) {
+                $(this).addClass('vote-hl');
+            }
+
+        });
+
+    });
+
+    // Reset when leaving the voting table
+    $(document).on('mouseleave', 'table.vote-hover', function () {
+
+        $(this).removeClass('vote-hovering');
+        $(this).find('td').removeClass('vote-hl');
+
+    });
+
 });

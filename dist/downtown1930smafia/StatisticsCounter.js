@@ -1,4 +1,4 @@
-jQuery(function () {
+mw.hook("d1930.statistics-counter-entrance").fire(function (d1930MainBoxEntrance) {
   // Statistics Counter STARTS HERE
   const states = new WeakMap();
 
@@ -48,7 +48,16 @@ jQuery(function () {
       states.set(element, state);
       if (!state.finished) {
         showCount(element, 0);
-        observer.observe(element);
+        const entrance = d1930MainBoxEntrance(element);
+        if (entrance) {
+          entrance.then(function () {
+            if (element.isConnected) {
+              observer.observe(element);
+            }
+          });
+        } else {
+          observer.observe(element);
+        }
       }
     }
     state.target = target;
@@ -57,14 +66,15 @@ jQuery(function () {
     }
   }
 
-  document.querySelectorAll(".counter[data-target]").forEach(function (element) {
-    const target = parseInt(element.getAttribute("data-target").replace(/,/g, ""), 10);
-    if (Number.isFinite(target)) {
-      setCounter(element, target);
-    }
+  jQuery(function () {
+    document.querySelectorAll(".counter[data-target]").forEach(function (element) {
+      const target = parseInt(element.getAttribute("data-target").replace(/,/g, ""), 10);
+      if (Number.isFinite(target)) {
+        setCounter(element, target);
+      }
+    });
+    // Live widgets can register a count when their first value arrives.
+    mw.hook("d1930.statistics-counter").fire(setCounter);
   });
-
-  // Live widgets can register a count when their first value arrives.
-  mw.hook("d1930.statistics-counter").fire(setCounter);
   // Statistics Counter ENDS HERE
 });

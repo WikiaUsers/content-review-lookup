@@ -149,13 +149,11 @@ document.querySelectorAll('.page-header__title').forEach(h1 => {
 });
 
 // Audio from URL---------------------------------------------------------------
-document.querySelectorAll('.mw-default-size').forEach(span => {
-	span.innerHTML = span.innerHTML
-		.replace('&lt;', '<')
-		.replace('&gt;', '>')
-		.replace('delete', '')
-		.replace('<span style="display:none">', '');
-});
+// document.querySelectorAll('.mw-default-size').forEach(span => {
+// 	span.innerHTML = span.innerHTML
+// 		.replaceAll('div', 'audio')
+// 		.replaceAll('data-', '');
+// });
 
 // History button --------------------------------------------------------------
 (function($){

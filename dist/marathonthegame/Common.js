@@ -1,5 +1,7 @@
 /* Any JavaScript here will be loaded for all users on every page load. */
 importScript('MediaWiki:ModStats.js');
+importScript('MediaWiki:CodecDiscord.js');
+importScript('MediaWiki:MainPageRows.js');
 
 /* MapsExtended global config */
 window.mapsExtendedConfig = {

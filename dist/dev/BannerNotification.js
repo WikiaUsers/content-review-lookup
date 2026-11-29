@@ -156,7 +156,7 @@
 
 	mw.loader.using(bannerModule).then(function(require) {
 		var mod = require(bannerModule);
-		var Wrapper = createBannerNotificationWrapper(mod.BannerNotification);
+		var Wrapper = createBannerNotificationWrapper(BannerNotification);
 		
 		window.dev.banners.BannerNotification = Wrapper;
 		

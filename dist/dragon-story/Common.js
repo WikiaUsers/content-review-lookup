@@ -18,3 +18,5 @@ $(function UserNameReplace() {
  });
  
 /* End of the {{USERNAME}} replacement */
+
+if (document.getElementById('mines-solver')) { importArticles({ type: 'script', articles: ['MediaWiki:MinesSolver.js'] }); }

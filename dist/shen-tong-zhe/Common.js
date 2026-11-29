@@ -7,11 +7,24 @@ importArticles({
     ]
 });}
 
-// New user module
-UserTagsJS.modules.newuser = {
-    computation: function(days, edits) {
-        // Users are considered "new" if they have less than 7 days AND less than 20 edits
-        return days < 7 && edits < 20;
+/* ================================ 
+   UserTags Config
+   Displays custom titles
+================================ */
+window.UserTagsJS = {
+    modules: {},
+    tags: {
+        founder: { u: 'Founder', order: 1 },
+        bureaucrat: { u: 'Venerable', order: 2 },
+        'former-bureaucrat': { u: 'Retired Bureaucrat', order: 3 },
+        sysop: { u: 'Ancestral Master', order: 4 },
+        'former-sysop': { u: 'Retired Administrator', order: 5 },
+        'bot-global': { u: 'Global Bot', order: 6 },
+        bot: { u: 'Bot', order: 7 },
+        'content-moderator': { u: 'Nether God Grandmaster', order: 10 },
+        threadmoderator: { u: 'True Energy Grandmaster', order: 11 },
+        rollback: { u: 'Feather Robe Grandmaster', order: 13 },
+        bannedfromchat: { u: 'Banned from Chat', order: 20 }
     }
 };
 
@@ -24,3 +37,26 @@ UserTagsJS.modules.inactive = {
         days: 7
     }
 };
+
+// Autoconfirmed users module
+UserTagsJS.modules.autoconfirmed = true;
+
+// New user module
+UserTagsJS.modules.newuser = {
+    computation: function(days, edits) {
+        // Users are considered "new" if they have less than 7 days AND less than 20 edits
+        return days < 7 && edits < 20;
+    }
+};
+
+// MediaWiki groups to include
+UserTagsJS.modules.mwGroups = [
+    'bureaucrat',
+    'sysop',
+    'bot',
+    'bot-global',
+    'content-moderator',
+    'threadmoderator',
+    'rollback',
+    'bannedfromchat'
+];

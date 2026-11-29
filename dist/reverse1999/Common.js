@@ -58,6 +58,28 @@ mw.hook('wikipage.content').add(function($content) {
   });
 });
 
+//Portrayal toggle snap
+mw.hook('wikipage.content').add(function ($content) {
+	function set(level, updateUrl) {
+		document.documentElement.setAttribute('data-pl', level);
+		if (updateUrl) {
+			history.replaceState(null, '', '#pl-' + level);
+		}
+	}
+
+	var init = /^#pl-(\d+)$/.exec(location.hash);
+	if (init) {
+		set(init[1], false);
+	}
+
+	$content.find('.portrayal-toggle a, .pl-row a').on('click', function (e) {
+		var m = /^#pl-(\d+)$/.exec($(this).attr('href'));
+		if (!m) return;
+		e.preventDefault();
+		set(m[1], true);
+	});
+});
+
 // Back to top button
 window.BackToTopModern = true;
 window.BackToTopSpeed = 100;

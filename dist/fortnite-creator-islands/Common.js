@@ -61,8 +61,10 @@
 	 * Shared formula code
 	 * ================================================================ */
 
+	// Dd (duodecillion) seen by a player, 2026-10-25; Td and Qad (the next two)
+	// added ahead of time on the usual pattern, not seen in game yet (user, 2026-10-25)
 	var SUFFIXES = [
-		[ 1e36, 'Ud' ], [ 1e33, 'Dc' ], [ 1e30, 'No' ], [ 1e27, 'Oc' ],
+		[ 1e45, 'Qad' ], [ 1e42, 'Td' ], [ 1e39, 'Dd' ], [ 1e36, 'Ud' ], [ 1e33, 'Dc' ], [ 1e30, 'No' ], [ 1e27, 'Oc' ],
 		[ 1e24, 'Sp' ], [ 1e21, 'Sx' ], [ 1e18, 'Qi' ], [ 1e15, 'Qa' ],
 		[ 1e12, 'T' ], [ 1e9, 'B' ], [ 1e6, 'M' ], [ 1e3, 'K' ]
 	];
@@ -109,7 +111,8 @@
 	 * into a number. Returns null for anything it does not recognise.
 	 */
 	function parseMoney( text ) {
-		var m = String( text || '' ).trim().replace( /^\$/, '' )
+		// commas are fine: "2,400,000" (a player typed the whole number, 2026-10-25)
+		var m = String( text || '' ).trim().replace( /^\$/, '' ).replace( /,/g, '' )
 			.match( /^([0-9]*\.?[0-9]+)\s*([A-Za-z]*)\/?s?$/ );
 		var n, i;
 		if ( !m ) {
@@ -316,6 +319,36 @@
 		}
 	}
 
+	/**
+	 * Run rerender(), then scroll so the element marked data-keep="key" sits
+	 * where `from` was on screen. Rebuilding a list removes the row that was
+	 * tapped, and iPhone Safari then jumps to the top (user, 2026-10-25).
+	 */
+	function keepInPlace( from, key, rerender ) {
+		var before = from && from.getBoundingClientRect ? from.getBoundingClientRect().top : null;
+		rerender();
+		if ( before === null || !document.querySelector || !window.scrollBy ) {
+			return;
+		}
+		function fix() {
+			var now = document.querySelector( '[data-keep="' + key + '"]' );
+			var shift = now ? now.getBoundingClientRect().top - before : 0;
+			if ( Math.abs( shift ) > 1 ) {
+				window.scrollBy( 0, shift );
+			}
+			return now;
+		}
+		var now = fix();
+		if ( now && now.focus ) {
+			try {
+				now.focus( { preventScroll: true } );
+			} catch ( e ) {}
+		}
+		if ( window.requestAnimationFrame ) {
+			window.requestAnimationFrame( fix );
+		}
+	}
+
 	/* ================================================================
 	 * Value calculator
 	 * ================================================================ */
@@ -325,6 +358,7 @@
 	 * brainrot), to read and write the saved list and draw the picture.
 	 */
 	function valueCatalog( data ) {
+		rememberEvoPrices( data );
 		var evos = [ 0 ].concat( data.evolutions );
 		var cat = {
 			data: { maxTraits: data.maxTraits || 3, maxEvolution: data.maxEvolution || data.evolutions.length,
@@ -472,7 +506,7 @@
 		return { vals: vals, by: by };
 	}
 
-	function buildValueCalculator( container, data, env ) {
+	function buildValueCalculator( container, data, env, carry ) {
 		var cat = valueCatalog( data );
 		var uid = 'ffb-calc-' + ( ++valueCount ) + '-';
 		var maxTraits = cat.data.maxTraits;
@@ -481,11 +515,11 @@
 		var fresh = function () {
 			return { mutation: mutIndex( 'Default' ), traits: [], evolution: 0, level: env && env.planner ? 1 : data.maxLevel };
 		};
-		var state = fresh();
+		var state = carry ? carried( carry ) : fresh();
 		var store = env ? chooseStore( env ) : { kind: 'none', load: function () {
 			return null;
 		} };
-		// the reader's own copy loaded from My base: its place in the list and
+		// the reader's own copy loaded from My Collection: its place in the list and
 		// what it was when loaded, to find it again when saving
 		var loaded = null;
 
@@ -506,6 +540,30 @@
 				}
 			}
 			return -1;
+		}
+		/**
+		 * Another brainrot's picks ({ mutation, traits, evolution, level } by
+		 * name), so the phone site keeps them when the brainrot changes (user,
+		 * 2026-10-30). Anything this one can't take is left at the start value.
+		 */
+		function carried( row ) {
+			var s = fresh();
+			var e = parseInt( row.evolution, 10 );
+			var l = parseInt( row.level, 10 );
+			s.mutation = mutIndex( row.mutation );
+			( Array.isArray( row.traits ) ? row.traits : [] ).forEach( function ( n ) {
+				var i = traitIndex( n );
+				if ( i !== -1 && s.traits.indexOf( i ) === -1 && s.traits.length < maxTraits ) {
+					s.traits.push( i );
+				}
+			} );
+			if ( e >= 0 && e <= data.maxEvolution ) {
+				s.evolution = e;
+			}
+			if ( l >= 1 && l <= data.maxLevel ) {
+				s.level = l;
+			}
+			return s;
 		}
 		function savedRows() {
 			return store.kind === 'account' || store.kind === 'browser' ?
@@ -661,7 +719,7 @@
 		var dd = null;
 		var root = el( 'div', 'ffb-calc ffb-v2' + ( dropdowns ? ' ffb-v2-dropdowns' : '' ) );
 
-		// ---- In My base: the reader's own copies of this brainrot ----------
+		// ---- In My Collection: the reader's own copies of this brainrot ----------
 		var strip = el( 'div', 'ffb-v2-strip' );
 		root.appendChild( strip );
 
@@ -695,7 +753,8 @@
 			var mutOrder = data.mutations.map( function ( m, i ) {
 				return i;
 			} ).sort( function ( a, b ) {
-				return data.mutations[ b ].m - data.mutations[ a ].m || a - b;
+				// a tie shows the newest first (user, 2026-10-30)
+				return data.mutations[ b ].m - data.mutations[ a ].m || b - a;
 			} );
 			var mutChips = el( 'div', 'ffb-calc-chips' );
 			var mutChipNodes = [];
@@ -837,17 +896,19 @@
 			lvlLine.appendChild( lvlOut );
 			lvlBody.appendChild( lvlLine );
 		}
+		// just the two ends: the Lv buttons and Reset went (user, 2026-11-23)
 		var quick = el( 'div', 'ffb-v2-quick' );
-		[ 1, 100, 150, 175, data.maxLevel ].forEach( function ( q ) {
-			var b = el( 'button', 'ffb-calc-reset', 'Lv ' + q );
-			b.type = 'button';
-			b.addEventListener( 'click', function () {
-				state.level = q;
-				syncControls();
-				refresh();
-			} );
-			quick.appendChild( b );
+		// back to the start, keeping the mutation and traits (Reset clears
+		// those too; user, 2026-11-23)
+		var startBtn = el( 'button', 'ffb-calc-reset ffb-v2-start', 'Unevolved, Lv 1' );
+		startBtn.type = 'button';
+		startBtn.addEventListener( 'click', function () {
+			state.level = 1;
+			state.evolution = 0;
+			syncControls();
+			refresh();
 		} );
+		quick.appendChild( startBtn );
 		var maxBtn = el( 'button', 'ffb-calc-reset ffb-v2-max', 'Fully upgraded' );
 		maxBtn.type = 'button';
 		maxBtn.addEventListener( 'click', function () {
@@ -857,15 +918,6 @@
 			refresh();
 		} );
 		quick.appendChild( maxBtn );
-		var reset = el( 'button', 'ffb-calc-reset', 'Reset' );
-		reset.type = 'button';
-		reset.addEventListener( 'click', function () {
-			state = fresh();
-			loaded = null;
-			syncControls();
-			refresh();
-		} );
-		quick.appendChild( reset );
 		lvlBody.appendChild( quick );
 
 		// ---- the answer --------------------------------------------------------
@@ -878,9 +930,28 @@
 		var working = el( 'div', 'ffb-calc-working' );
 		result.appendChild( incomeOut );
 		result.appendChild( valueOut );
+		// the phone site shows the brainrot's picture under Value (user,
+		// 2026-11-21); the wiki's pages have it in the infobox already
+		if ( typeof window !== 'undefined' && window.ffbStandalone && safeIconUrl( data.image ) ) {
+			var picOut = el( 'div', 'ffb-calc-figure ffb-v2-pic' );
+			var pic = el( 'img', 'ffb-v2-pic-img' );
+			pic.alt = data.name;
+			pic.setAttribute( 'referrerpolicy', 'no-referrer' );
+			pic.src = safeIconUrl( data.image ).replace( '/scale-to-width-down/40?', '/scale-to-width-down/160?' );
+			picOut.appendChild( pic );
+			result.appendChild( picOut );
+		}
 		result.appendChild( ceilOut );
 		result.appendChild( costOut );
 		result.appendChild( fullCostOut );
+		// ---- at level 200: what to save before evolving, so the next
+		// evolution climbs straight back to what it earns now (user, 2026-11-28)
+		// two figures (user, 2026-11-29): the level the next evolution
+		// catches up at, with its $/s, then what that climb costs
+		var evoMatchOut = el( 'div', 'ffb-calc-figure ffb-v2-evomatch' );
+		var evoWaitOut = el( 'div', 'ffb-calc-figure ffb-v2-cost ffb-v2-evowait' );
+		result.appendChild( evoMatchOut );
+		result.appendChild( evoWaitOut );
 
 		// ---- cost to reach any evolution and level, from where this is set;
 		// the last target is remembered (user, 2026-10-09)
@@ -895,9 +966,18 @@
 				{ e: Math.floor( t.e ), l: Math.floor( t.l ) } : { e: 1, l: data.maxLevel };
 		}() );
 		var targetBox = el( 'div', 'ffb-calc-figure ffb-v2-target' );
-		targetBox.appendChild( el( 'span', 'ffb-calc-figure-label', 'Cost to reach' ) );
+		// a short how-to as the heading's hover tooltip (user, 2026-11-23)
+		var targetHead = el( 'span', 'ffb-calc-figure-label', 'Cost to reach' );
+		targetHead.title = 'Pick an evolution and level to see what it costs to get this brainrot there from where it is now (same mutation and traits). Evolving is free but starts the level again at 1.';
+		targetBox.appendChild( targetHead );
 		var targetFields = el( 'div', 'ffb-v2-target-fields' );
-		var targetEvo = buildListPicker( uid + 'te', evolutionOptions( cat ), String( target.e ),
+		// a small box that shows just the evolution's icon, so Evolution, Level
+		// and the cost fit on one row (user, 2026-11-21); the open list keeps
+		// the full names, and the box's text stays for screen readers
+		var targetEvoOpts = evolutionOptions( cat ).map( function ( o, i ) {
+			return i === 0 ? { value: o.value, label: 'None', icon: o.icon } : o;
+		} );
+		var targetEvo = buildListPicker( uid + 'te', targetEvoOpts, String( target.e ),
 			'ffb-trade-input ffb-trade-select-evo', function ( v ) {
 				target.e = parseInt( v, 10 );
 				keepTarget();
@@ -919,11 +999,18 @@
 		targetLvl.addEventListener( 'change', function () {
 			targetLvl.value = String( target.l );
 		} );
-		targetFields.appendChild( pickerField( uid + 'te', 'Evolution', targetEvo, 'ffb-trade-field-evo' ).node );
+		targetFields.appendChild( pickerField( uid + 'te', 'Evolution', targetEvo, 'ffb-trade-field-evo ffb-v2-evo-iconly' ).node );
 		targetFields.appendChild( field( uid + 'tl', 'Level', targetLvl, 'ffb-trade-field-level' ).node );
-		targetBox.appendChild( targetFields );
+		var targetRes = el( 'div', 'ffb-trade-field ffb-v2-target-res' );
+		targetRes.appendChild( el( 'span', 'ffb-trade-label', 'Cost' ) );
 		var targetOut = el( 'div', 'ffb-v2-target-out' );
-		targetBox.appendChild( targetOut );
+		targetRes.appendChild( targetOut );
+		targetFields.appendChild( targetRes );
+		targetBox.appendChild( targetFields );
+		// "already there / past it" notes run the whole width, under the row
+		// (user, 2026-11-23)
+		var targetNote = el( 'div', 'ffb-v2-target-note' );
+		targetBox.appendChild( targetNote );
 		result.appendChild( targetBox );
 
 		function keepTarget() {
@@ -943,47 +1030,51 @@
 		}
 
 		function renderTarget() {
+			// already at Evo 7, level 200: nothing left to reach, so the
+			// section goes (user, 2026-11-23)
+			targetBox.hidden = state.evolution >= data.maxEvolution && state.level >= data.maxLevel;
+			if ( targetBox.hidden ) {
+				clear( targetOut );
+				clear( targetNote );
+				return;
+			}
 			var tc = data.base === null || data.base === undefined ? null :
 				targetCost( data, data.base * totalFor( 0 ), state.evolution, state.level, target.e, target.l, evoOf );
-			var steps;
 			clear( targetOut );
+			clear( targetNote );
+			targetNote.hidden = true;
 			if ( !tc || tc.there || tc.behind ) {
 				targetOut.appendChild( el( 'strong', 'ffb-calc-figure-value ffb-v2-cost-done',
 					!tc ? 'Not known yet' : tc.there ? 'Already there' : 'Already past it' ) );
 				if ( tc ) {
-					targetOut.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-base-block', tc.there ?
+					targetNote.hidden = false;
+					targetNote.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-base-block', tc.there ?
 						'The calculator is set to ' + where( target.e, target.l ) + ' already.' :
 						'This ' + data.name + ' is at ' + where( state.evolution, state.level ) + ', beyond ' +
 							where( target.e, target.l ) + '. Pick a later evolution or a higher level.' ) );
 				}
 				return;
 			}
+			// just the cost: no step-by-step note under it (user, 2026-11-21)
 			targetOut.appendChild( fullTip( el( 'strong', 'ffb-calc-figure-value', money( tc.cost ) ), tc.cost, false, true ) );
-			if ( !tc.evolves ) {
-				steps = 'levels ' + state.level + ' → ' + target.l + ', no evolving.';
-			} else {
-				steps = ( tc.finish ? 'levels ' + state.level + ' → ' + data.maxLevel + ', ' : '' ) +
-					'evolve ' + ( tc.evolves === 1 ? 'once' : tc.evolves + ' times' ) + ' (free), ' +
-					( tc.between.length ? 'a full climb at ' + joinNames( tc.between.map( function ( e ) {
-						return 'Evo ' + e;
-					} ) ) + ', ' : '' ) +
-					'then level 1 → ' + target.l + ' at Evo ' + target.e + '.';
-			}
-			targetOut.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-base-block',
-				'From ' + where( state.evolution, state.level ) + ': ' + steps ) );
 		}
 		// ---- What can my cash do? How far a sum takes this brainrot (user,
 		// 2026-10-20); the sum is remembered like the target
 		var CASH_KEY = 'ffb-value-cash';
 		var cashEvolve = false;
 		var cashBox = el( 'div', 'ffb-calc-figure ffb-v2-cash' );
-		cashBox.appendChild( el( 'span', 'ffb-calc-figure-label', 'What can my cash do?' ) );
+		// the how-to shows as the heading's hover tooltip (user, 2026-11-23)
+		var cashHead = el( 'span', 'ffb-calc-figure-label', 'What can my cash do?' );
+		cashHead.title = 'Type how much you have (or want to spend on this brainrot) to see how far it takes it.';
+		cashBox.appendChild( cashHead );
 		var cashIn = el( 'input', 'ffb-trade-input' );
 		cashIn.type = 'text';
-		cashIn.placeholder = 'e.g. 2.5Qa';
-		cashIn.setAttribute( 'inputmode', 'decimal' );
+		cashIn.placeholder = 'e.g. 2.5';
 		cashIn.value = readStorage( storage, CASH_KEY ) || '';
-		cashBox.appendChild( field( uid + 'cash', 'Cash to spend', cashIn, 'ffb-v2-cash-field' ).node );
+		var cashWrap = withUnits( cashIn );
+		cashBox.appendChild( field( uid + 'cash', 'Cash to spend', cashWrap, 'ffb-v2-cash-field' ).node );
+		cashWrap.id = '';
+		cashIn.id = uid + 'cash';
 		var cashTog = el( 'label', 'ffb-base-check' );
 		var cashCheck = el( 'input' );
 		cashCheck.type = 'checkbox';
@@ -995,7 +1086,7 @@
 		result.appendChild( cashBox );
 		cashIn.addEventListener( 'input', function () {
 			if ( storage ) {
-				writeStorage( storage, CASH_KEY, cashIn.value );
+				writeStorage( storage, CASH_KEY, moneyText( cashIn ) );
 			}
 			renderCash();
 		} );
@@ -1004,26 +1095,53 @@
 			renderCash();
 		} );
 
+		/**
+		 * At level 200 with an evolution left: the level the next evolution
+		 * has to climb back to before it earns what this one earns now, and
+		 * what that climb costs. Evolving with less leaves it earning less.
+		 */
+		function renderEvoWait() {
+			clear( evoMatchOut );
+			clear( evoWaitOut );
+			var cc = evoWaitAt( data, data.base, totalFor, evoOf, state.evolution, state.level );
+			evoMatchOut.hidden = evoWaitOut.hidden = !cc;
+			if ( !cc ) {
+				return;
+			}
+			var next = state.evolution + 1;
+			figure( evoMatchOut, 'Comparable $/s at Evo ' + next + ', level ' + cc.level, cc.matchRate, money( cc.matchRate ) + '/s' );
+			evoMatchOut.firstChild.title = 'Evolving starts it again at level 1 (' + money( cc.startRate ) + '/s). Level ' + cc.level +
+				' is the first level where Evo ' + next + ' earns at least what it earns now.';
+			costFigure( evoWaitOut, 'Cost to reach Evo ' + next + ', level ' + cc.level, cc.cost, null, '' );
+			evoWaitOut.firstChild.title = 'What it costs to get Evo ' + next + ' from level 1 back to level ' + cc.level +
+				'. Evolve once you have this much and buy the levels straight away, so it never earns less than now.';
+		}
+
 		function renderCash() {
 			clear( cashOut );
-			var cash = parseMoney( cashIn.value );
+			// fully evolved: nothing left to evolve into, so the section goes
+			// (user, 2026-11-23)
+			cashBox.hidden = state.evolution >= data.maxEvolution;
+			if ( cashBox.hidden ) {
+				return;
+			}
+			var cash = parseMoney( moneyText( cashIn ) );
 			if ( data.base === null || data.base === undefined ) {
 				cashOut.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-base-block', 'Not known yet: this brainrot’s income hasn’t been measured.' ) );
 				return;
 			}
 			if ( cash === null || !( cash > 0 ) ) {
-				cashOut.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-base-block',
-					'Type how much you have (or want to spend on this brainrot) to see how far it takes it.' ) );
 				return;
 			}
 			var strength = data.base * totalFor( 0 );
 			var price = function ( e, L ) {
-				return strength * Math.sqrt( evoOf( e ) ) * priceCurve( data, L );
+				return strength * evoPrice( evoOf( e ) ) * priceCurve( data, L );
 			};
 			var rateAt = function ( e, L ) {
 				return income( data.base, totalFor( e ), L, data );
 			};
 			var r = cashClimb( price, data.maxLevel, data.maxEvolution, state.evolution, state.level, cash, cashEvolve );
+			var behind = r.evo > state.evolution && rateAt( r.evo, r.level ) < rateAt( state.evolution, state.level );
 			if ( r.evo === state.evolution && r.level === state.level ) {
 				cashOut.appendChild( el( 'span', 'ffb-base-small ffb-base-block', r.next === null ? 'Nothing left to buy at this evolution.' :
 					'Not enough for the next level yet: it costs ' + money( r.next ) + '.' ) );
@@ -1041,6 +1159,10 @@
 			}
 			facts.appendChild( el( 'li', null, 'Earns ' + money( rateAt( state.evolution, state.level ) ) + '/s now → ' +
 				money( rateAt( r.evo, r.level ) ) + '/s, before your base’s multiplier' ) );
+			if ( behind ) {
+				facts.appendChild( el( 'li', 'ffb-v2-cash-warn', 'That’s less than it earns now: evolving with this much leaves it earning less. ' +
+					'Wait until you can buy it back to at least the level it needs to catch up (see Cost to reach, above).' ) );
+			}
 			if ( !cashEvolve && r.level >= data.maxLevel && r.evo < data.maxEvolution ) {
 				var more = cashClimb( price, data.maxLevel, data.maxEvolution, r.evo, r.level, r.left, true );
 				facts.appendChild( el( 'li', 'ffb-base-muted', 'Level ' + data.maxLevel + ' with cash to spare. Evolving is free but starts again at level 1, ' +
@@ -1051,6 +1173,64 @@
 
 		result.appendChild( working );
 		result.appendChild( suffixLegend() );
+		// the answer folds to its first line (picture and Income): open on
+		// large screens, folded on phones; the choice is remembered on this
+		// device (user, 2026-11-23)
+		var FOLD_KEY = 'ffb-value-folded';
+		var foldBtn = el( 'button', 'ffb-v2-fold' );
+		foldBtn.type = 'button';
+		function setFolded( f ) {
+			result.classList.toggle( 'ffb-v2-folded', f );
+			foldBtn.setAttribute( 'aria-expanded', f ? 'false' : 'true' );
+			foldBtn.textContent = f ? 'More' : 'Less';
+			foldBtn.title = f ? 'Show sell price, costs and more' : 'Show just Income';
+		}
+		var foldSaved = readStorage( storage, FOLD_KEY );
+		setFolded( foldSaved !== null ? foldSaved === '1' :
+			!!( typeof window !== 'undefined' && window.matchMedia && window.matchMedia( '(max-width: 760px)' ).matches ) );
+		// opening and closing slide the box's height, and what appears fades
+		// in (user, 2026-11-23); no motion for readers who ask for none
+		var foldAnim = null;
+		function animateFold( f ) {
+			var still = !result.animate || ( window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches );
+			if ( foldAnim ) {
+				foldAnim.cancel();
+				foldAnim = null;
+			}
+			if ( still ) {
+				setFolded( f );
+				return;
+			}
+			var from = result.getBoundingClientRect().height;
+			setFolded( f );
+			var to = result.getBoundingClientRect().height;
+			if ( !f ) {
+				result.classList.add( 'ffb-v2-unfolding' );
+			} else {
+				// keep the rest showing while the box closes over it
+				result.classList.remove( 'ffb-v2-folded' );
+				result.classList.add( 'ffb-v2-folding' );
+			}
+			result.style.overflow = 'hidden';
+			foldAnim = result.animate( [ { height: from + 'px' }, { height: to + 'px' } ],
+				{ duration: f ? 260 : 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' } );
+			function done() {
+				result.style.overflow = '';
+				result.classList.remove( 'ffb-v2-unfolding', 'ffb-v2-folding' );
+				result.classList.toggle( 'ffb-v2-folded', f );
+				foldAnim = null;
+			}
+			foldAnim.onfinish = done;
+			foldAnim.oncancel = done;
+		}
+		foldBtn.addEventListener( 'click', function () {
+			var f = foldBtn.getAttribute( 'aria-expanded' ) === 'true';
+			animateFold( f );
+			if ( storage ) {
+				writeStorage( storage, FOLD_KEY, f ? '1' : '0' );
+			}
+		} );
+		result.appendChild( foldBtn );
 		side.appendChild( result );
 		var saveBox = el( 'div', 'ffb-v2-save' );
 		var toastBox = el( 'div', 'ffb-v2-toast' );
@@ -1061,7 +1241,7 @@
 		function figure( box, label, n, text ) {
 			clear( box );
 			box.appendChild( el( 'span', 'ffb-calc-figure-label', label ) );
-			box.appendChild( fullTip( el( 'strong', 'ffb-calc-figure-value', text ), n, /\/sec$/.test( text ), true ) );
+			box.appendChild( fullTip( el( 'strong', 'ffb-calc-figure-value', text ), n, /\/s(ec)?$/.test( text ), true ) );
 		}
 
 		/** A cash figure with a line under it; done replaces the figure once there's nothing left to pay. */
@@ -1117,8 +1297,9 @@
 			if ( !mine.length ) {
 				return;
 			}
-			strip.appendChild( el( 'span', 'ffb-v2-strip-title', 'In My base' ) );
-			strip.appendChild( el( 'span', 'ffb-base-small', 'You have ' + mine.length + ' ' + data.name + ':' ) );
+			strip.appendChild( el( 'span', 'ffb-v2-strip-title', 'In My Collection' ) );
+			// no "You have N …:" line: the "In My Collection" title and the
+			// buttons say it (user, 2026-11-23)
 			mine.forEach( function ( x ) {
 				var on = loaded && loaded.at === x.at;
 				var b = el( 'button', 'ffb-v2-mine' + ( on ? ' ffb-v2-mine-on' : '' ) );
@@ -1128,7 +1309,11 @@
 				if ( mk ) {
 					b.appendChild( mk );
 				}
-				b.appendChild( el( 'span', null, describe( x.r ) ) );
+				// with the mutation's icon showing, the text leaves its name out
+				// (user, 2026-11-21); the full description stays as the tooltip
+				var hasIcon = !isDefault( x.r.mutation ) && !!cat.mutationIcon[ x.r.mutation ];
+				b.title = describe( x.r );
+				b.appendChild( el( 'span', null, hasIcon ? 'L' + x.r.level + ( x.r.evolution ? ', Evo ' + x.r.evolution : '' ) : describe( x.r ) ) );
 				var rate = income( data.base, rowTotal( cat, x.r, x.r.evolution ), x.r.level, data );
 				b.appendChild( fullTip( el( 'span', 'ffb-v2-mine-fig', money( rate ) + '/s' ), rate, true ) );
 				if ( on ) {
@@ -1139,7 +1324,8 @@
 				} );
 				strip.appendChild( b );
 			} );
-			strip.appendChild( el( 'span', 'ffb-base-muted ffb-base-small ffb-v2-strip-hint', loaded ? 'loaded into the calculator' : 'click one to load it' ) );
+			// no hint after the buttons: the "· loaded" tag says which one is in
+			// (user, 2026-11-23)
 		}
 
 		function save( mode ) {
@@ -1165,15 +1351,15 @@
 			if ( at !== -1 ) {
 				row.inBase = list[ at ].inBase;
 				list[ at ] = row;
-				said = 'Saved. Your ' + data.name + ' is now ' + describe( row ) + ' in My base.';
+				said = 'Saved. Your ' + data.name + ' is now ' + describe( row ) + ' in My Collection.';
 			} else {
 				if ( list.length >= COLLECTION_MAX ) {
-					savedToast( toastBox, 'My base is full (' + COLLECTION_MAX + '). Remove some there first.', null );
+					savedToast( toastBox, 'My Collection is full (' + COLLECTION_MAX + '). Remove some there first.', null );
 					return;
 				}
 				list.push( row );
 				at = list.length - 1;
-				said = 'Added to My base: ' + data.name + ' (' + describe( row ) + ').';
+				said = 'Added to My Collection: ' + data.name + ' (' + describe( row ) + ').';
 			}
 			store.save( serializeCollection( list ), function ( err ) {
 				if ( err ) {
@@ -1227,18 +1413,24 @@
 				} );
 				saveBox.appendChild( b );
 			} else {
-				b = el( 'button', 'ffb-trade-add ffb-v2-save-main', '+ Add to My base' );
+				b = el( 'button', 'ffb-trade-add ffb-v2-save-main', '+ Add to My Collection' );
 				b.type = 'button';
 				b.addEventListener( 'click', function () {
 					save( 'add' );
 				} );
+				// the note shows as the button's hover tooltip, not under it
+				// (user, 2026-11-23)
+				b.title = 'Adds a ' + data.name + ' with these settings.';
 				saveBox.appendChild( b );
-				saveBox.appendChild( el( 'div', 'ffb-base-muted ffb-base-small', 'Adds a ' + data.name + ' with these settings.' ) );
 			}
 			useInTrade();
 		}
 
 		function refresh() {
+			// already at that end: the button is greyed out rather than hidden
+			// (user, 2026-11-23)
+			startBtn.disabled = state.level <= 1 && state.evolution === 0;
+			maxBtn.disabled = state.level >= data.maxLevel && state.evolution >= data.evolutions.length;
 			var terms = [];
 			var evoFactor = state.evolution > 0 ? data.evolutions[ state.evolution - 1 ] : 1;
 			var mut = data.mutations[ state.mutation ];
@@ -1254,24 +1446,39 @@
 			var rate = income( data.base, total, state.level, data );
 			var ceil = income( data.base, totalFor( data.evolutions.length ), data.maxLevel, data );
 
-			figure( incomeOut, 'Income', rate, money( rate ) + '/sec' );
-			figure( valueOut, 'Value', saleValue( rate, data.valueMult ), money( saleValue( rate, data.valueMult ) ) );
-			figure( ceilOut, 'Fully upgraded (level ' + data.maxLevel + ', Evo ' + data.evolutions.length + ')', ceil, money( ceil ) + '/sec' );
+			figure( incomeOut, 'Income', rate, money( rate ) + '/s' );
+			// what it sells for, named plainly (user, 2026-11-23)
+			figure( valueOut, 'Sell price', saleValue( rate, data.valueMult ), money( saleValue( rate, data.valueMult ) ) );
+			// where it starts: level 1, unevolved, same mutation and traits;
+			// already there, it shows fully upgraded instead (user, 2026-11-21)
+			if ( state.evolution > 0 || state.level > 1 ) {
+				var start = income( data.base, totalFor( 0 ), 1, data );
+				figure( ceilOut, 'Earns at unevolved, level 1', start, money( start ) + '/s' );
+				ceilOut.firstChild.title = 'What it earns each second while placed in your base, unevolved, at level 1 (same mutation and traits).';
+			} else {
+				// "earns" + the /s on the figure says per second; the tooltip says
+				// it has to be placed (user, 2026-11-23)
+				figure( ceilOut, 'Earns when maxed (Evo ' + data.evolutions.length + ', Lv ' + data.maxLevel + ')', ceil, money( ceil ) + '/s' );
+				ceilOut.firstChild.title = 'What it earns each second while placed in your base, at Evo ' + data.evolutions.length + ' and level ' + data.maxLevel + '.';
+			}
 
 			// what the climb still costs: the next step (to level 200, or at
 			// level 200 the next evolution), and all the way to Evo 7
 			var cc = data.base === null || data.base === undefined ? null :
 				climbCost( data, data.base * totalFor( 0 ), state.evolution, state.level, evoOf );
-			var estimate = 'An estimate: some upgrade prices are fitted to a few readings, not read level by level.';
 			var evolving = cc && cc.next.evolution > state.evolution;
 			var done = cc && state.level >= data.maxLevel && !cc.climbsLeft;
 			var after = cc ? data.maxEvolution - cc.next.evolution : 0;
 			costFigure( costOut, evolving || done ?
-				'Upgrade cost to Evo ' + ( done ? state.evolution : cc.next.evolution ) + ', level ' + data.maxLevel :
-				'Upgrade cost to level ' + data.maxLevel + ' (' + ( state.evolution ? 'Evo ' + state.evolution : 'unevolved' ) + ')',
-				cc && cc.next.cost, cc ? ( done ? 'Already fully upgraded' : null ) : 'Not known yet',
-				cc && !done ? ( evolving ? 'Evolve (free), then level 1 → ' + data.maxLevel + ' at Evo ' + cc.next.evolution + '. ' :
-					'From level ' + state.level + '. ' ) + estimate : '' );
+				// the next step and all the way: "Cost to level 200", "Cost to max"
+				// (user, 2026-11-23)
+				'Cost to Evo ' + ( done ? state.evolution : cc.next.evolution ) + ', level ' + data.maxLevel :
+				'Cost to level ' + data.maxLevel,
+				// no note under it: the label says it all (user, 2026-11-21)
+				cc && cc.next.cost, cc ? ( done ? 'Already fully upgraded' : null ) : 'Not known yet', '' );
+			// fully upgraded: no upgrade cost to show (user, 2026-11-23)
+			costOut.hidden = !!done;
+			renderEvoWait();
 			renderTarget();
 			renderCash();
 			// once the next step already ends at Evo 7, level 200, the same figure twice says nothing
@@ -1279,23 +1486,64 @@
 			if ( fullCostOut.hidden ) {
 				clear( fullCostOut );
 			} else {
-				costFigure( fullCostOut, 'Upgrade cost to Evo ' + data.maxEvolution + ', level ' + data.maxLevel,
-					cc && cc.toFull, cc ? null : 'Not known yet',
-					cc ? 'The step above, then ' + after + ' more climb' + ( after === 1 ? '' : 's' ) +
-						' from level 1 to ' + data.maxLevel + ': evolving is free but resets the level.' : '' );
+				costFigure( fullCostOut, 'Cost to max (Evo ' + data.maxEvolution + ', Lv ' + data.maxLevel + ')',
+					// no note under it: the label says it all (user, 2026-11-21)
+					cc && cc.toFull, cc ? null : 'Not known yet', '' );
 			}
 
 			// e.g. "(Ruby 7.00  +  Evil 5.00)  ×  Evolution 7 5.01  =  ×60.12   × 1.3^174 × 1.03^25"
-			var sumText = terms.length ? terms.join( '  +  ' ) : 'nothing applied';
-			if ( state.evolution > 0 ) {
-				sumText = ( terms.length > 1 ? '(' + sumText + ')' : sumText ) +
-					'  ×  Evolution ' + state.evolution + ' ' + evoFactor.toFixed( 2 );
-			}
+			// no mutation and no traits: the base multiplier, 1 (user, 2026-11-23).
+			// The mutation, traits and evolution show their game icons in front
+			// of their names (user, 2026-11-23)
 			var from = data.highGrowthFrom || data.maxLevel + 1;
 			var growthText = state.level < from ?
 				data.growth + '^' + ( state.level - 1 ) :
 				data.growth + '^' + ( from - 2 ) + ' × ' + data.highGrowth + '^' + ( state.level - from + 1 );
-			working.textContent = sumText + '  =  ×' + total.toFixed( 2 ) + '   × ' + growthText;
+			clear( working );
+			var wTerm = function ( mk, text ) {
+				var t = el( 'span', 'ffb-calc-term' );
+				if ( mk ) {
+					t.appendChild( mk );
+				}
+				t.appendChild( document.createTextNode( text ) );
+				working.appendChild( t );
+			};
+			var wText = function ( text ) {
+				working.appendChild( document.createTextNode( text ) );
+			};
+			var wTerms = [];
+			if ( mut && !isDefault( mut.n ) ) {
+				wTerms.push( [ mark( cat.mutationColor[ mut.n ] || null, cat.mutationIcon[ mut.n ] || null ), mut.n + ' ' + mut.m.toFixed( 2 ) ] );
+			}
+			state.traits.slice().sort( function ( a, b ) {
+				return a - b;
+			} ).forEach( function ( i ) {
+				var tr = data.traits[ i ];
+				var ic = cat.traitIcon && cat.traitIcon[ tr.n ];
+				wTerms.push( [ ic ? mark( null, ic ) : null, ( ic ? tr.n : emojiName( tr.e, tr.n ) ) + ' ' + tr.m.toFixed( 2 ) ] );
+			} );
+			var bracket = state.evolution > 0 && wTerms.length > 1;
+			if ( bracket ) {
+				wText( '(' );
+			}
+			if ( !wTerms.length ) {
+				wTerm( null, 'No mutation or traits 1.00' );
+			}
+			wTerms.forEach( function ( x, k ) {
+				if ( k ) {
+					wText( '  +  ' );
+				}
+				wTerm( x[ 0 ], x[ 1 ] );
+			} );
+			if ( bracket ) {
+				wText( ')' );
+			}
+			if ( state.evolution > 0 ) {
+				wText( '  ×  ' );
+				var evIc = cat.evolutionIcon && cat.evolutionIcon[ state.evolution ];
+				wTerm( evIc ? mark( null, evIc ) : null, 'Evolution ' + state.evolution + ' ' + evoFactor.toFixed( 2 ) );
+			}
+			wText( '  =  ×' + total.toFixed( 2 ) + '   × ' + growthText );
 
 			if ( !dd ) {
 				lvlOut.textContent = String( state.level );
@@ -1342,15 +1590,32 @@
 			b.setAttribute( 'role', 'tab' );
 			sw.appendChild( b );
 		} );
-		function showSame( on ) {
-			swValue.setAttribute( 'aria-selected', on ? 'false' : 'true' );
-			swValue.setAttribute( 'aria-pressed', on ? 'false' : 'true' );
-			swSame.setAttribute( 'aria-selected', on ? 'true' : 'false' );
-			swSame.setAttribute( 'aria-pressed', on ? 'true' : 'false' );
-			root.hidden = on;
-			sameView.hidden = !on;
-			if ( on ) {
+		// Same income sits under the calculator in a fold, not a separate view
+		// (user, 2026-10-23); once opened it stays open on later visits until
+		// it's closed again
+		var sameFold = el( 'details', 'ffb-same-fold' );
+		var sameSum = el( 'summary', 'ffb-same-fold-sum', 'Who earns the same' );
+		sameFold.appendChild( sameSum );
+		sameFold.appendChild( sameView );
+		try { sameFold.open = localStorage.getItem( 'ffb-same-open' ) === '1'; } catch ( e ) {}
+		sameView.hidden = !sameFold.open;
+		sameFold.addEventListener( 'toggle', function () {
+			sameView.hidden = !sameFold.open;
+			try { localStorage.setItem( 'ffb-same-open', sameFold.open ? '1' : '0' ); } catch ( e ) {}
+			if ( sameFold.open ) {
 				renderSame();
+			}
+		} );
+		function showSame( on ) {
+			if ( on ) {
+				sameFold.open = true;
+				sameView.hidden = false;
+				renderSame();
+				if ( sameFold.scrollIntoView ) {
+					sameFold.scrollIntoView( { block: 'start', behavior: 'smooth' } );
+				}
+			} else if ( root.scrollIntoView ) {
+				root.scrollIntoView( { block: 'start', behavior: 'smooth' } );
 			}
 		}
 		swValue.addEventListener( 'click', function () {
@@ -1556,7 +1821,7 @@
 				groups[ c.m ].push( c );
 			} );
 			order.sort( function ( a, b ) {
-				return data.mutations[ b ].m - data.mutations[ a ].m;
+				return data.mutations[ b ].m - data.mutations[ a ].m || b - a;
 			} );
 			var box = el( 'div', 'ffb-same-ties' );
 			( tieAll ? order : order.slice( 0, 5 ) ).forEach( function ( mi ) {
@@ -1596,7 +1861,7 @@
 				} );
 				links.appendChild( back );
 			}
-			var edit = el( 'button', 'ffb-same-link', 'Change mutation, traits, evolution or level' );
+			var edit = el( 'button', 'ffb-same-link', 'Back up to mutation, traits, evolution and level' );
 			edit.type = 'button';
 			edit.addEventListener( 'click', function () {
 				showSame( false );
@@ -1607,11 +1872,14 @@
 
 		root.appendChild( sameLine );
 		refresh();
+		// what's picked now, for the next brainrot the phone site swaps in
+		container.ffbValueRow = stateRow;
 		clear( container );
-		container.appendChild( sw );
 		container.appendChild( root );
-		container.appendChild( sameView );
-		showSame( false );
+		container.appendChild( sameFold );
+		if ( sameFold.open ) {
+			renderSame();
+		}
 	}
 
 	/* ================================================================
@@ -1629,6 +1897,7 @@
 
 	/** Indexes the tradeMount payload by name. */
 	function buildCatalog( data ) {
+		rememberEvoPrices( data );
 		var cat = { data: data, brainrots: {}, groups: [], mutations: {}, traits: {} };
 		var groupAt = {};
 		data.brainrots.forEach( function ( b ) {
@@ -1985,11 +2254,12 @@
 	}
 
 	function mutationOptions( cat ) {
-		// best first (ties keep the catalog order), like the trait lists
+		// best first, a tie newest first (the catalog lists it after; user,
+		// 2026-10-30: Halloween above Darkness)
 		return cat.data.mutations.map( function ( m, i ) {
 			return { m: m, i: i };
 		} ).sort( function ( a, b ) {
-			return b.m[ 1 ] - a.m[ 1 ] || a.i - b.i;
+			return b.m[ 1 ] - a.m[ 1 ] || b.i - a.i;
 		} ).map( function ( x ) {
 			var m = x.m;
 			return { value: m[ 0 ], label: isDefault( m[ 0 ] ) ? m[ 0 ] : m[ 0 ] + ' ' + plus( m[ 1 ] ) };
@@ -2621,13 +2891,13 @@
 						getRows.length + ' brainrots for ' + giveRows.length + '. That helps if they out-earn what they push out of your base, and hurts if your base is already full of stronger ones.' );
 				}
 			}
-			// with My base saved: what the trade does to the brainrots that
+			// with My Collection saved: what the trade does to the brainrots that
 			// actually earn, your strongest `slots` (as Suggest an offer counts)
 			if ( judge && trade.slots && trade.owned && trade.owned.length ) {
 				var base = baseAfterTrade( cat, trade.owned, giveRows, getRows, trade.slots );
 				if ( !base ) {
-					notes.push( 'Something you give isn’t in My base, so what this trade does to your strongest ' + trade.slots +
-						' can’t be worked out. Add it to My base to see.' );
+					notes.push( 'Something you give isn’t in My Collection, so what this trade does to your strongest ' + trade.slots +
+						' can’t be worked out. Add it to My Collection to see.' );
 				} else if ( base.before > 0 && sameSize( base.after / base.before ) ) {
 					notes.push( 'Your base: your strongest ' + base.slots + ' earn the same after this trade, ' + say( base.after ) + '/s.' );
 				} else if ( base.before > 0 ) {
@@ -3163,8 +3433,32 @@
 	 * brainrots last; rarity follows the catalog (rarest first), then
 	 * income. Ties keep the saved order, so the sort is stable everywhere.
 	 */
+	/**
+	 * Each brainrot's place in the game's Index: base income (the Default
+	 * version's), lowest first, whatever the rarity (user, 2026-10-25). The
+	 * game's order for equal incomes isn't known, so those go by name.
+	 * Unmeasured brainrots go last.
+	 */
+	function indexRank( cat ) {
+		if ( !cat.indexRank ) {
+			var order = Object.keys( cat.brainrots ).sort( function ( a, b ) {
+				var ba = cat.brainrots[ a ].base, bb = cat.brainrots[ b ].base;
+				if ( ba !== bb ) {
+					return ba == null ? 1 : ( bb == null ? -1 : ba - bb );
+				}
+				return a.toLowerCase() < b.toLowerCase() ? -1 : 1;
+			} );
+			cat.indexRank = {};
+			order.forEach( function ( n, i ) {
+				cat.indexRank[ n ] = i;
+			} );
+		}
+		return cat.indexRank;
+	}
+
 	function sortCollection( cat, rows, key ) {
 		var rarityRank = {};
+		var inIndex = indexRank( cat );
 		cat.groups.forEach( function ( g, i ) {
 			rarityRank[ g.label ] = i;
 		} );
@@ -3176,8 +3470,9 @@
 				at: i,
 				now: s.measured ? s.now : -1,
 				ceil: s.measured ? s.ceil : -1,
-				strength: s.measured ? rowStrength( cat, r ) : -1,
+				strength: s.measured ? levelOneValue( cat, r ) : -1,
 				rarity: entry ? rarityRank[ entry.rarity ] : cat.groups.length,
+				index: has( inIndex, r.name ) ? inIndex[ r.name ] : Infinity,
 				name: r.name.toLowerCase()
 			};
 		} );
@@ -3188,7 +3483,10 @@
 			} else if ( key === 'strength' ) {
 				d = b.strength - a.strength;
 			} else if ( key === 'rarity' ) {
-				d = a.rarity - b.rarity || b.now - a.now;
+				// inside a rarity, the Index order (user, 2026-10-25)
+				d = a.rarity - b.rarity || ( a.index === b.index ? 0 : ( a.index < b.index ? -1 : 1 ) );
+			} else if ( key === 'index' ) {
+				d = a.index === b.index ? 0 : ( a.index < b.index ? -1 : 1 );
 			} else if ( key === 'name' ) {
 				d = a.name < b.name ? -1 : ( a.name > b.name ? 1 : 0 );
 			} else {
@@ -3213,20 +3511,40 @@
 	}
 
 	/**
+	 * What the brainrot makes at level 1 with no evolution: its base income
+	 * times mutation + traits. The list's "Level 1 $/s" shows and sorts by
+	 * this (user, 2026-10-25); the base planner keeps the real evolution.
+	 */
+	function levelOneValue( cat, row ) {
+		var s = rowStrength( cat, row );
+		var evo = row.evolution > 0 ? cat.data.evolutions[ row.evolution ] : 1;
+		return s === null ? null : s / evo;
+	}
+
+	/**
 	 * The strength upgrade prices follow: like rowStrength, but evolution
-	 * counts as the SQUARE ROOT of its multiplier (2026-10-05: all 21 level-1
-	 * prices of the user's Tim Cheese at every evolution stage fit this).
+	 * counts as its price factor, evoPrice (the square root of the multiplier
+	 * for Evo 1-7, 2026-10-05; Evo 9 is 3 x Evo 7, 2026-11-28).
 	 */
 	function priceStrength( cat, row ) {
 		var s = rowStrength( cat, row );
 		var evo = row.evolution > 0 ? cat.data.evolutions[ row.evolution ] : 1;
-		return s === null ? null : s / Math.sqrt( evo );
+		return s === null ? null : s / evo * evoPrice( evo );
 	}
 
-	/** Base slots, as the collection page remembers them. */
-	var BASE_SLOTS_KEY = 'ffb-base-slots';
-	var BASE_SLOTS_DEFAULT = 24;
-	var BASE_SLOTS_MAX = 60;
+	/**
+	 * Base slots come from rebirths (user, 2026-10-21; the Rebirths page):
+	 * 8 to start, one more at each of these rebirths, 24 at rebirth 35.
+	 */
+	var BASE_SLOTS_START = 8;
+	var BASE_SLOT_REBIRTHS = [ 5, 8, 12, 15, 19, 23, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 ];
+	var BASE_SLOTS_DEFAULT = BASE_SLOTS_START;
+
+	function baseSlots( rebirth ) {
+		return BASE_SLOTS_START + BASE_SLOT_REBIRTHS.filter( function ( r ) {
+			return r <= rebirth;
+		} ).length;
+	}
 
 	/**
 	 * Which saved brainrots belong in a base of `slots`: the strongest ones.
@@ -3276,15 +3594,17 @@
 		};
 	}
 
-	/* ---- My base: the profile and the plans built from it ---------------- */
+	/* ---- My Collection: the profile and the plans built from it ---------------- */
 
 	var PROFILE_KEY = 'ffb-profile';
-	var REBIRTH_MAX = 45;
+	var REBIRTH_MAX = 55;
+	// the top Fishing Skill (650 since 2026-11-28)
+	var SKILL_MAX = 650;
 	// a server holds 4 players, so up to 3 friends (user, 2026-10-12)
 	var FRIENDS_MAX = 3;
 	// play sessions the Your base card can count earnings over; brainrots
 	// only earn while you play (user, 2026-10-19)
-	var PLAY_HOURS = [ 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12 ];
+	var PLAY_HOURS = [ 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24 ];
 
 	/** A stored profile, cleaned: { slots, rebirth, indexes: [names], vip, friends, hours, price }. */
 	function readProfile( cat, text ) {
@@ -3295,9 +3615,6 @@
 		} catch ( err ) {
 			p = {};
 		}
-		if ( wholeNumber( p.slots, 1, BASE_SLOTS_MAX ) ) {
-			out.slots = p.slots;
-		}
 		if ( wholeNumber( p.rebirth, 0, REBIRTH_MAX ) ) {
 			out.rebirth = p.rebirth;
 		}
@@ -3306,12 +3623,21 @@
 				return typeof m === 'string' && has( cat.mutations, m ) && p.indexes.indexOf( m ) === i;
 			} );
 		}
+		// slots aren't asked any more: they follow the rebirth
+		out.slots = baseSlots( out.rebirth );
+		// only permanent VIP is saved (user, 2026-10-22); timed VIP runs out,
+		// so it's kept for the visit only (see saveProfile)
 		out.vip = p.vip === true;
+		out.vipKind = out.vip ? 'permanent' : 'none';
 		if ( wholeNumber( p.friends, 0, FRIENDS_MAX ) ) {
 			out.friends = p.friends;
 		}
 		if ( PLAY_HOURS.indexOf( p.hours ) !== -1 ) {
 			out.hours = p.hours;
+		}
+		// Fishing Skill, for What can I catch? (user, 2026-10-23)
+		if ( wholeNumber( p.skill, 0, SKILL_MAX ) ) {
+			out.skill = p.skill;
 		}
 		if ( p.price && typeof p.price === 'object' && typeof p.price.cost === 'number' && p.price.cost > 0 &&
 			typeof p.price.strength === 'number' && p.price.strength > 0 && wholeNumber( p.price.level, 1, cat.data.maxLevel ) ) {
@@ -3322,15 +3648,16 @@
 	}
 
 	/**
-	 * Your base's cash multiplier: rebirths 1-35 add +0.5x each and 36-45
-	 * +0.25x each (rebirth 45 is 21x), each finished mutation index +0.5x and
+	 * Your base's cash multiplier: rebirths 1-35 add +0.5x each, 36-54
+	 * +0.25x each and 55 +0.5x (rebirth 45 is 21x, 55 is 23.75x; 46-55 since
+	 * 2026-11-28), each finished mutation index +0.5x and
 	 * each friend in your server +0.5x (user, 2026-10-12). VIP doubles the
 	 * total (user, 2026-10-19: rebirth 45 + 4 indexes + VIP shows x46 on the
 	 * base). ASSUMED: friends are inside what VIP doubles.
 	 */
 	function baseMultiplier( profile ) {
 		var r = profile.rebirth;
-		var fromRebirth = r <= 35 ? 1 + 0.5 * r : 18.5 + 0.25 * ( r - 35 );
+		var fromRebirth = rebirthMultiplier( r );
 		return ( fromRebirth + 0.5 * profile.indexes.length + 0.5 * ( profile.friends || 0 ) ) * ( profile.vip ? 2 : 1 );
 	}
 
@@ -3348,11 +3675,14 @@
 
 	/** "15 min", "1 hour", "3 hours" */
 	function hoursLabel( h ) {
+		if ( h === 24 ) {
+			return '1 day';
+		}
 		return h < 1 ? Math.round( h * 60 ) + ' min' : h + ( h === 1 ? ' hour' : ' hours' );
 	}
 
 	function rebirthMultiplier( r ) {
-		return r <= 35 ? 1 + 0.5 * r : 18.5 + 0.25 * ( r - 35 );
+		return r <= 35 ? 1 + 0.5 * r : 18.5 + 0.25 * ( Math.min( r, 54 ) - 35 ) + ( r >= 55 ? 0.5 : 0 );
 	}
 
 	/**
@@ -3362,6 +3692,32 @@
 	 * and from lateCostFrom the level before x lateCostStep, then
 	 * lateCostGrowth per level). Same as Module:Brainrot's p._price.
 	 */
+	/**
+	 * What an evolution multiplies upgrade prices by, keyed by its multiplier
+	 * as the payloads carry it. Evo 1-7 follow the square root of the
+	 * multiplier (2026-10-05); Evo 9 measured at 3 x Evo 7 (2026-11-28), so
+	 * the payloads send each stage's factor ("evoPrices"). Square root when
+	 * a payload doesn't say.
+	 */
+	var EVO_PRICES = {};
+	function rememberEvoPrices( data ) {
+		var i;
+		if ( !data || !data.evolutions || !data.evoPrices ) {
+			return;
+		}
+		for ( i = 0; i < data.evolutions.length && i < data.evoPrices.length; i++ ) {
+			if ( typeof data.evoPrices[ i ] === 'number' ) {
+				EVO_PRICES[ data.evolutions[ i ] ] = data.evoPrices[ i ];
+			}
+		}
+	}
+	function evoPrice( m ) {
+		if ( !( m > 0 ) || m === 1 ) {
+			return 1;
+		}
+		return Object.prototype.hasOwnProperty.call( EVO_PRICES, m ) ? EVO_PRICES[ m ] : Math.sqrt( m );
+	}
+
 	function priceCurve( d, level ) {
 		var from = d.newCostFrom || d.maxLevel + 1;
 		var late = d.lateCostFrom || d.maxLevel + 1;
@@ -3401,7 +3757,7 @@
 			for ( L = from; L < d.maxLevel; L++ ) {
 				sum += priceCurve( d, L );
 			}
-			return strength * Math.sqrt( evoMult( stage ) ) * sum;
+			return strength * evoPrice( evoMult( stage ) ) * sum;
 		}
 		full = climb( evolution, level );
 		var toMax = full;
@@ -3440,7 +3796,7 @@
 			for ( L = from; L < to; L++ ) {
 				sum += priceCurve( d, L );
 			}
-			return strength * Math.sqrt( evoMult( stage ) ) * sum;
+			return strength * evoPrice( evoMult( stage ) ) * sum;
 		}
 		if ( toEvo === evolution ) {
 			return { cost: climb( evolution, level, toLevel ), evolves: 0, between: [], finish: false };
@@ -3758,6 +4114,30 @@
 	 * bought AT level L. With evolve, a brainrot at the top level evolves
 	 * (free, back to level 1) and keeps climbing.
 	 */
+	/**
+	 * Evolving at the top level is free but starts again at level 1. The
+	 * level the next evolution needs to earn at least what this one earns
+	 * now, and the cost of climbing there (user, 2026-11-28). null when
+	 * not at the top level, fully evolved, or the income isn't known.
+	 * totalFor( e ) is the full multiplier at evolution e; evoOf( e ) the
+	 * evolution's multiplier. { level, cost, nowRate, startRate }
+	 */
+	function evoWaitAt( d, base, totalFor, evoOf, evo, level ) {
+		if ( base === null || base === undefined || level < d.maxLevel || evo >= d.maxEvolution ) {
+			return null;
+		}
+		var nowRate = income( base, totalFor( evo ), d.maxLevel, d );
+		var strength = base * totalFor( 0 ) * evoPrice( evoOf( evo + 1 ) );
+		var cost = 0;
+		var L = 1;
+		while ( L < d.maxLevel && income( base, totalFor( evo + 1 ), L, d ) < nowRate * ( 1 - 1e-9 ) ) {
+			cost += strength * priceCurve( d, L );
+			L++;
+		}
+		return { level: L, cost: cost, nowRate: nowRate, matchRate: income( base, totalFor( evo + 1 ), L, d ),
+			startRate: income( base, totalFor( evo + 1 ), 1, d ) };
+	}
+
 	function cashClimb( price, maxLevel, maxEvo, evo, level, cash, evolve ) {
 		var spent = 0;
 		var p;
@@ -3905,7 +4285,7 @@
 	function chooseStore( env, which ) {
 		var m = env.mw;
 		var storage = workingStorage( env.storage );
-		// My base's profile (slots, rebirth, indexes) is kept the same way as
+		// My Collection's profile (slots, rebirth, indexes) is kept the same way as
 		// the list, under its own key
 		var optionKey = which === 'profile' ? PROFILE_OPTION_KEY : COLLECTION_OPTION_KEY;
 		var browserKey = which === 'profile' ? PROFILE_KEY : COLLECTION_BROWSER_KEY;
@@ -4030,6 +4410,65 @@
 		return { node: wrap, label: label };
 	}
 
+	/**
+	 * A money box with a units list beside it (a player, 2026-10-25: phones
+	 * show only the number keypad, so "2.2Dd" couldn't be typed). The number
+	 * box keeps the number keypad; the list adds K ... Dd. Typing the suffix
+	 * still works. Read the amount with moneyText( input ). Returns the wrapper,
+	 * to put where the input would have gone.
+	 */
+	function withUnits( input ) {
+		var wrap = el( 'div', 'ffb-money-box' );
+		var unit = el( 'select', 'ffb-trade-input ffb-money-unit' );
+		unit.setAttribute( 'aria-label', 'Units' );
+		var none = el( 'option', null, '—' );
+		none.value = '';
+		unit.appendChild( none );
+		SUFFIXES.slice().reverse().forEach( function ( s ) {
+			var o = el( 'option', null, s[ 1 ] );
+			o.value = s[ 1 ];
+			unit.appendChild( o );
+		} );
+		// split a saved "2.2Dd" back into the box and the list
+		var m = String( input.value || '' ).trim().match( /^(.*?)\s*([A-Za-z]+)$/ );
+		if ( m ) {
+			var known = SUFFIXES.filter( function ( s ) {
+				return s[ 1 ].toLowerCase() === m[ 2 ].toLowerCase();
+			} )[ 0 ];
+			if ( known ) {
+				input.value = m[ 1 ];
+				unit.value = known[ 1 ];
+			}
+		}
+		input.setAttribute( 'inputmode', 'decimal' );
+		input.ffbUnit = unit;
+		// a new unit counts as editing the amount (boxes listen for input or change)
+		unit.addEventListener( 'change', function () {
+			[ 'input', 'change' ].forEach( function ( type ) {
+				var e;
+				try {
+					e = new Event( type, { bubbles: true } );
+				} catch ( err ) {
+					e = document.createEvent( 'Event' );
+					e.initEvent( type, true, true );
+				}
+				input.dispatchEvent( e );
+			} );
+		} );
+		wrap.appendChild( input );
+		wrap.appendChild( unit );
+		return wrap;
+	}
+
+	/** What a withUnits box holds, as text parseMoney reads: "2.2" + "Dd". */
+	function moneyText( input ) {
+		var v = String( input.value || '' ).trim();
+		if ( !input.ffbUnit || !v || /[A-Za-z]/.test( v ) ) {
+			return v;
+		}
+		return v + input.ffbUnit.value;
+	}
+
 	function removeButton( ariaLabel ) {
 		var b = el( 'button', 'ffb-trade-remove', '×' );
 		b.type = 'button';
@@ -4082,7 +4521,7 @@
 	 * square. When the icon can't load (offline, say) the square takes its
 	 * place.
 	 */
-	function mark( color, icon ) {
+	function mark( color, icon, ring ) {
 		var img;
 		if ( !icon ) {
 			return color ? swatch( color ) : null;
@@ -4093,6 +4532,15 @@
 		img.setAttribute( 'width', '18' );
 		img.setAttribute( 'height', '18' );
 		img.setAttribute( 'style', 'width: 18px; height: 18px; object-fit: contain; vertical-align: middle; margin-right: 6px; flex-shrink: 0;' );
+		// a brainrot's picture gets an outline in its rarity's colour, in
+		// place of writing the rarity out (user, 2026-11-21)
+		if ( ring && color ) {
+			img.setAttribute( 'width', '24' );
+			img.setAttribute( 'height', '24' );
+			img.setAttribute( 'style', 'width: 24px; height: 24px; object-fit: contain; vertical-align: middle; margin-right: 8px; flex-shrink: 0;' +
+				' box-sizing: border-box; padding: 1px; border-radius: 6px; box-shadow: 0 0 0 2px ' + color + '; background: rgba(0, 0, 0, 0.22);' );
+			img.className = 'ffb-icon ffb-icon-ring';
+		}
 		function fallBack() {
 			if ( img.parentNode ) {
 				if ( color ) {
@@ -4187,21 +4635,24 @@
 		var lead = null;
 		function showLead() {
 			var want = cfg.lead ? cfg.lead( chosen ) : null;
-			var mk = want ? mark( want.color || null, want.icon || null ) : null;
+			var mk = want ? mark( want.color || null, want.icon || null, want.ring ) : null;
 			if ( lead && lead.parentNode ) {
 				lead.parentNode.removeChild( lead );
 			}
 			lead = null;
 			if ( mk ) {
 				lead = el( 'span', 'ffb-pick-lead' );
-				lead.setAttribute( 'style', 'position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; pointer-events: none;' );
+				// a picture needs more room than a colour square, so its ring
+				// keeps clear of the box's edge and of the text (user, 2026-11-21)
+				var pic = !!want.icon;
+				lead.setAttribute( 'style', 'position: absolute; left: ' + ( pic ? 12 : 8 ) + 'px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; pointer-events: none;' );
 				lead.appendChild( mk );
 				if ( wrap.style ) {
 					wrap.style.position = 'relative';
 				}
 				wrap.insertBefore( lead, wrap.firstChild );
 				if ( input.style ) {
-					input.style.paddingLeft = '32px';
+					input.style.paddingLeft = pic ? '50px' : '32px';
 				}
 			} else if ( input.style ) {
 				input.style.paddingLeft = '';
@@ -4248,7 +4699,7 @@
 				li.id = listId + '-' + k;
 				li.setAttribute( 'role', 'option' );
 				var nameCell = el( 'span', 'ffb-pick-name' );
-				var mk = mark( m.color, m.icon );
+				var mk = mark( m.color, m.icon, m.ring );
 				if ( mk ) {
 					nameCell.appendChild( mk );
 				}
@@ -4360,13 +4811,13 @@
 			noun: 'brainrot',
 			search: function ( q ) {
 				return searchBrainrots( cat, q ).map( function ( m ) {
-					return { value: m.value, meta: m.look ? m.rarity + ' · looks like: ' + m.look : m.rarity, color: m.color,
+					return { value: m.value, meta: m.look ? 'looks like: ' + m.look : null, ring: true, color: m.color,
 						icon: cat.brainrotIcon[ m.value ] || null, right: m.base || 'no base yet' };
 				} );
 			},
 			// the chosen brainrot's picture inside the box, like the other pickers
 			lead: function ( v ) {
-				return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ] } : null;
+				return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ], color: cat.brainrots[ v ] && cat.rarityColor[ cat.brainrots[ v ].rarity ] || null, ring: true } : null;
 			},
 			exact: function ( text ) {
 				return exactBrainrot( cat, text );
@@ -5120,7 +5571,7 @@
 				myIncome: state.myIncome,
 				collectionIncome: saved.length ? collectionIncome( cat, inBase.length ? inBase : saved ) : null,
 				owned: saved,
-				// base slots from My base's profile, for the slot-aware reason
+				// base slots from My Collection's profile, for the slot-aware reason
 				slots: saved.length ? readProfile( cat, chooseStore( env, 'profile' ).load() ).slots : null
 			} );
 		}
@@ -5185,7 +5636,7 @@
 			}
 			if ( undo.list !== undefined ) {
 				store.save( undo.list, function ( err ) {
-					toolOut.textContent = err ? 'Couldn’t put My base back: ' + err + '.' : 'Put back, My base too.';
+					toolOut.textContent = err ? 'Couldn’t put My Collection back: ' + err + '.' : 'Put back, My Collection too.';
 				} );
 			}
 			if ( undo.all ) {
@@ -5358,10 +5809,11 @@
 				open.type = 'button';
 				open.setAttribute( 'aria-expanded', view.editing === row ? 'true' : 'false' );
 				open.setAttribute( 'aria-label', 'Edit ' + row.name );
+				open.setAttribute( 'data-keep', uid + key + row.id );
 				open.appendChild( rowLine( row, key ) );
 				open.addEventListener( 'click', function () {
 					view.editing = view.editing === row ? null : row;
-					render();
+					keepInPlace( open, uid + key + row.id, render );
 				} );
 				item.appendChild( open );
 				if ( view.editing === row ) {
@@ -5463,7 +5915,7 @@
 					}
 					list.push( parseSavedRow( JSON.parse( serializeCollection( [ row ] ) ).r[ 0 ], cat ) );
 					store.save( serializeCollection( list ), function ( err ) {
-						done( err ? 'Couldn’t save: ' + err + '.' : 'Saved to My base.' );
+						done( err ? 'Couldn’t save: ' + err + '.' : 'Saved to My Collection.' );
 					} );
 				}
 			} );
@@ -5484,7 +5936,7 @@
 			done.type = 'button';
 			done.addEventListener( 'click', function () {
 				view.editing = null;
-				render();
+				keepInPlace( wrap.previousSibling, uid + key + row.id, render );
 			} );
 			foot.appendChild( move );
 			foot.appendChild( done );
@@ -5580,7 +6032,7 @@
 						return !sq || squash( x.r.name ).indexOf( sq ) !== -1;
 					} );
 					var mineHead = 'Your brainrots · ' + mine.length;
-					var mineHint = sq ? 'every match from My base' : 'strongest first' + ( taken ? ' · ' + taken + ' already in this trade' : '' );
+					var mineHint = sq ? 'every match from My Collection' : 'strongest first' + ( taken ? ' · ' + taken + ' already in this trade' : '' );
 					var out = mine.map( function ( x ) {
 						return { value: 'saved:' + x.k, name: x.r.name + ( isDefault( x.r.mutation ) ? '' : ' · ' + x.r.mutation ),
 							meta: 'Yours · ' + ( x.r.evolution ? 'Evo ' + x.r.evolution + ' · ' : '' ) + 'Lv ' + x.r.level + ' · fills in everything',
@@ -5592,7 +6044,7 @@
 					}
 					var all = searchBrainrots( cat, q );
 					return out.concat( all.map( function ( m ) {
-						return { value: m.value, meta: m.look ? m.rarity + ' · looks like: ' + m.look : m.rarity,
+						return { value: m.value, meta: m.look ? 'looks like: ' + m.look : null, ring: true,
 							color: m.color, icon: cat.brainrotIcon[ m.value ] || null, right: m.base || 'no base yet',
 							group: out.length ? 'All brainrots · ' + all.length : null, groupHint: 'then set mutation, traits, level' };
 					} ) );
@@ -5601,7 +6053,7 @@
 					return String( v || '' ).indexOf( 'saved:' ) === 0 ? '' : v;
 				},
 				lead: function ( v ) {
-					return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ] } : null;
+					return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ], color: cat.brainrots[ v ] && cat.rarityColor[ cat.brainrots[ v ].rarity ] || null, ring: true } : null;
 				},
 				exact: function ( text ) {
 					return exactBrainrot( cat, text );
@@ -5693,7 +6145,7 @@
 			addBtn.type = 'button';
 			foot.appendChild( addBtn );
 			box.appendChild( foot );
-			said.textContent = key === 'give' && saved.length ? 'Your own brainrots from My base come up first and arrive complete.' :
+			said.textContent = key === 'give' && saved.length ? 'Your own brainrots from My Collection come up first and arrive complete.' :
 				'Pick a brainrot, then set its mutation, traits, level and evolution.';
 			box.appendChild( said );
 			function add() {
@@ -5727,7 +6179,7 @@
 			var profile = readProfile( cat, chooseStore( env, 'profile' ).load() );
 			var res = suggestOffers( cat, savedList(), state.get, profile.slots, 5 );
 			var max = data.maxPerSide;
-			box.appendChild( el( 'div', 'ffb-trade-label', 'Suggested offers from My base' ) );
+			box.appendChild( el( 'div', 'ffb-trade-label', 'Suggested offers from My Collection' ) );
 			if ( !res ) {
 				box.appendChild( el( 'p', 'ffb-base-small', 'Something on the Get side has no measured income yet, so there’s nothing to match it against.' ) );
 				return box;
@@ -5737,9 +6189,9 @@
 			if ( !res.offers.length ) {
 				var short = 1 - res.best.now / res.target.now;
 				box.appendChild( el( 'p', 'ffb-base-note', short > 0 ?
-					'Nothing in My base makes a fair offer: your strongest ' + max + ' together earn ' + money( res.best.now ) + '/s, ' +
+					'Nothing in My Collection makes a fair offer: your strongest ' + max + ' together earn ' + money( res.best.now ) + '/s, ' +
 						Math.round( short * 100 ) + '% short of it.' :
-					'Nothing in My base makes a fair offer: whatever would cover it is worth well over 10% more.' ) );
+					'Nothing in My Collection makes a fair offer: whatever would cover it is worth well over 10% more.' ) );
 				return box;
 			}
 			res.offers.forEach( function ( o ) {
@@ -5865,13 +6317,14 @@
 			var inp = el( 'input', 'ffb-trade-input' );
 			inp.type = 'text';
 			inp.value = state.myIncome;
-			inp.placeholder = res.mine.source === 'collection' ? 'Using My base · or type a total, e.g. 40No' : 'e.g. 2.5Qa';
+			inp.placeholder = res.mine.source === 'collection' ? 'Using My Collection · or type a total, e.g. 40' : 'e.g. 2.5';
 			inp.setAttribute( 'aria-label', 'Your total income now' );
+			var inpWrap = withUnits( inp );
 			inp.addEventListener( 'change', function () {
-				state.myIncome = inp.value;
+				state.myIncome = moneyText( inp );
 				changed();
 			} );
-			mine.appendChild( inp );
+			mine.appendChild( inpWrap );
 			panel.appendChild( mine );
 
 			function reasons( title, list, kind ) {
@@ -5906,12 +6359,12 @@
 			}
 		}
 
-		/** "Trade accepted": take what you gave off My base and put what you got on. */
+		/** "Trade accepted": take what you gave off My Collection and put what you got on. */
 		function doneCard() {
 			var box = el( 'div', 'ffb-t2-done' );
 			box.appendChild( el( 'div', 'ffb-trade-label', 'Did the trade go through?' ) );
-			box.appendChild( el( 'p', 'ffb-base-muted ffb-base-small', 'Update My base: what you gave comes off your list, what you got goes on (into the base slots the others leave free). Rods and potions aren’t tracked.' ) );
-			var go = el( 'button', 'ffb-trade-add ffb-t2-done-go', 'Trade accepted: update My base' );
+			box.appendChild( el( 'p', 'ffb-base-muted ffb-base-small', 'Update My Collection: what you gave comes off your list, what you got goes on (into the base slots the others leave free). Rods and potions aren’t tracked.' ) );
+			var go = el( 'button', 'ffb-trade-add ffb-t2-done-go', 'Trade accepted: update My Collection' );
 			go.type = 'button';
 			var said = el( 'p', 'ffb-base-small' );
 			said.setAttribute( 'aria-live', 'polite' );
@@ -5920,7 +6373,7 @@
 				var out = applyTrade( cat, parseCollection( before, cat ).rows, state.give, state.get );
 				var tradeBefore = { give: state.give, get: state.get, items: state.items };
 				if ( out.full ) {
-					said.textContent = 'Your list would go over ' + COLLECTION_MAX + ' brainrots. Remove some in My base first.';
+					said.textContent = 'Your list would go over ' + COLLECTION_MAX + ' brainrots. Remove some in My Collection first.';
 					return;
 				}
 				go.disabled = true;
@@ -6044,18 +6497,21 @@
 
 	/** Reads a hidden JSON payload, or null if it is missing or broken. */
 	function readPayload( holder ) {
+		var data;
 		if ( !holder ) {
 			return null;
 		}
 		try {
-			return JSON.parse( holder.textContent );
+			data = JSON.parse( holder.textContent );
 		} catch ( err ) {
 			return null;
 		}
+		rememberEvoPrices( data );
+		return data;
 	}
 
 	/* ================================================================
-	 * My base: enter your brainrots once, then tabs that each answer one
+	 * My Collection: enter your brainrots once, then tabs that each answer one
 	 * question (what to upgrade next, which to keep, how they compare at
 	 * one level). Only the tabs that have something to say are shown.
 	 * Uses the same saved list as My collection.
@@ -6068,6 +6524,7 @@
 		{ value: 'ceiling', label: 'Fully upgraded' },
 		{ value: 'level', label: 'Level' },
 		{ value: 'rarity', label: 'Rarity' },
+		{ value: 'index', label: 'Index order' },
 		{ value: 'name', label: 'Name' }
 	];
 	var SAME_LEVELS = [ 1, 100, 175, 200 ];
@@ -6154,11 +6611,11 @@
 		return box;
 	}
 
-	/** My base for a signed-out reader on the wiki: what it does, and sign in. */
+	/** My Collection for a signed-out reader on the wiki: what it does, and sign in. */
 	function baseSignedOut( env ) {
 		var box = el( 'div', 'ffb-base-out' );
 		var main = el( 'div', 'ffb-base-out-main' );
-		main.appendChild( el( 'h3', 'ffb-base-h', 'My base keeps your brainrots in one list' ) );
+		main.appendChild( el( 'h3', 'ffb-base-h', 'My Collection keeps your brainrots in one list' ) );
 		main.appendChild( el( 'p', 'ffb-base-muted', 'Enter them once and the trade calculator, every brainrot page and the upgrade plan all use them: what to upgrade next, which to keep, and fair offers for a trade.' ) );
 		var chips = el( 'div', 'ffb-base-chips' );
 		[ 'Upgrade plan', 'Keep or swap', 'Same level', 'Suggest an offer', 'Your brainrots first in every search' ].forEach( function ( t ) {
@@ -6194,14 +6651,18 @@
 		var nextId = 1;
 		var savedProfile = profileStore.load();
 		var profile = readProfile( cat, savedProfile );
-		var oldSlots = parseInt( readStorage( storage, BASE_SLOTS_KEY ) || '', 10 );
+		// What can I catch? can save your Fishing Skill, and Crafting your rebirth
+		// (2026-10-25); pick them up here so the next save doesn't undo them
+		if ( typeof window !== 'undefined' && window.addEventListener ) window.addEventListener( 'ffb-profile-changed', function () {
+			var p = readProfile( cat, profileStore.load() );
+			profile.skill = p.skill;
+			profile.rebirth = p.rebirth;
+			profile.slots = p.slots;
+			render();
+		} );
 		var view = { tab: 'list', filter: 'all', sort: 'strength', editing: null, level: 175, check: 1, goal: 175, adding: false, cashOn: 'base' };
 		var lastInBase = false;
 
-		// the slots set on the old My collection page carry over
-		if ( !savedProfile && oldSlots >= 1 && oldSlots <= BASE_SLOTS_MAX ) {
-			profile.slots = oldSlots;
-		}
 		function withId( row ) {
 			row.id = nextId++;
 			return row;
@@ -6213,7 +6674,7 @@
 		status.setAttribute( 'aria-live', 'polite' );
 		var nav = el( 'div', 'ffb-base-nav' );
 		nav.setAttribute( 'role', 'tablist' );
-		nav.setAttribute( 'aria-label', 'My base' );
+		nav.setAttribute( 'aria-label', 'My Collection' );
 		var panel = el( 'div', 'ffb-base-panel' );
 		root.appendChild( nav );
 		root.appendChild( status );
@@ -6278,7 +6739,15 @@
 			} );
 		}
 		function saveProfile() {
-			profileStore.save( JSON.stringify( profile ), function ( err ) {
+			var keep = {};
+			Object.keys( profile ).forEach( function ( k ) {
+				keep[ k ] = profile[ k ];
+			} );
+			if ( keep.vipKind !== 'permanent' ) {
+				keep.vip = false;
+			}
+			delete keep.vipKind;
+			profileStore.save( JSON.stringify( keep ), function ( err ) {
 				if ( err ) {
 					status.textContent = 'Couldn’t save your profile: ' + err + '.';
 				}
@@ -6301,7 +6770,7 @@
 			if ( m >= 2 ) {
 				list.push( { key: 'level', label: 'Same level' } );
 			}
-			list.push( { key: 'profile', label: 'Profile' } );
+			list.push( { key: 'profile', label: 'My stats' } );
 			return list;
 		}
 		function tabButtons( list ) {
@@ -6413,7 +6882,7 @@
 			sess.appendChild( fullTip( el( 'strong', 'ffb-base-sum-earned', money( earned ) ), earned, false, true ) );
 			summary.appendChild( sess );
 			var picks = el( 'div', 'ffb-base-sum-picks' );
-			[ 0.5, 1, 3, 8 ].forEach( function ( h ) {
+			[ 0.5, 1, 3, 8, 24 ].forEach( function ( h ) {
 				var b = el( 'button', 'ffb-base-sum-pick' + ( h === hours ? ' ffb-base-sum-pick-on' : '' ), hoursLabel( h ) );
 				b.type = 'button';
 				b.setAttribute( 'aria-pressed', h === hours ? 'true' : 'false' );
@@ -6423,6 +6892,50 @@
 				picks.appendChild( b );
 			} );
 			summary.appendChild( picks );
+
+			// the other way round: type an amount, see how long it takes
+			var goal = el( 'div', 'ffb-base-sum-goal' );
+			var goalId = uid + 'cashgoal';
+			var goalLab = el( 'label', 'ffb-base-sum-goal-label', 'How long to earn' );
+			goalLab.setAttribute( 'for', goalId );
+			var goalIn = el( 'input', 'ffb-trade-input ffb-base-sum-goal-in' );
+			goalIn.type = 'text';
+			goalIn.id = goalId;
+			goalIn.setAttribute( 'placeholder', 'e.g. 2.5' );
+			goalIn.setAttribute( 'autocomplete', 'off' );
+			goalIn.value = view.cashGoal || '';
+			var goalWrap = withUnits( goalIn );
+			var goalOut = el( 'div', 'ffb-base-small ffb-base-sum-goal-out' );
+			goalOut.setAttribute( 'aria-live', 'polite' );
+			var showGoal = function () {
+				var text = moneyText( goalIn );
+				var amount = parseMoney( text );
+				view.cashGoal = text;
+				goalOut.className = 'ffb-base-small ffb-base-sum-goal-out';
+				if ( !text ) {
+					goalOut.textContent = 'Type an amount and pick its units, like 2.5 Qa.';
+					goalOut.className += ' ffb-base-muted';
+				} else if ( amount === null ) {
+					goalOut.textContent = 'That doesn’t look like an amount. Type a number and pick its units, like 2.5 Qa.';
+					goalOut.className += ' ffb-base-bad';
+				} else if ( !( up.perSecond > 0 ) ) {
+					goalOut.textContent = 'Add brainrots with a measured income first.';
+					goalOut.className += ' ffb-base-muted';
+				} else {
+					var sec = amount / up.perSecond;
+					clear( goalOut );
+					goalOut.appendChild( el( 'span', null, 'About ' ) );
+					goalOut.appendChild( el( 'strong', null, playTime( sec ) ) );
+					goalOut.appendChild( el( 'span', null, ( sec >= 2 * 86400 ? ' (' + ( sec / 86400 ).toFixed( 1 ) + ' days)' : '' ) +
+						' of play to earn ' + money( amount ) + ' at ' + money( up.perSecond ) + '/s.' ) );
+				}
+			};
+			goalIn.addEventListener( 'input', showGoal );
+			goal.appendChild( goalLab );
+			goal.appendChild( goalWrap );
+			goal.appendChild( goalOut );
+			showGoal();
+			summary.appendChild( goal );
 
 			// what it counts, and the checks
 			var facts = el( 'ul', 'ffb-base-sum-facts' );
@@ -6505,7 +7018,24 @@
 			meta.appendChild( el( 'span', 'ffb-base-lv', ( row.evolution ? 'Evo ' + row.evolution + ' · ' : '' ) + 'Lv ' + row.level ) );
 			// one tag, or several side by side
 			( Array.isArray( tag ) ? tag : tag ? [ tag ] : [] ).forEach( function ( t ) {
-				meta.appendChild( el( 'span', 'ffb-base-tag ffb-base-tag-' + t.kind, t.text ) );
+				if ( !t.toggle ) {
+					meta.appendChild( el( 'span', 'ffb-base-tag ffb-base-tag-' + t.kind, t.text ) );
+					return;
+				}
+				// tap the tag to move it in or out of the base (user, 2026-10-22);
+				// the row around it opens the editor, so the tap stops here
+				var b = el( 'button', 'ffb-base-tag ffb-base-tag-btn ffb-base-tag-' + t.kind, t.text );
+				b.type = 'button';
+				b.setAttribute( 'aria-label', t.label );
+				b.title = t.label;
+				b.addEventListener( 'click', function ( e ) {
+					e.stopPropagation();
+					t.toggle();
+				} );
+				b.addEventListener( 'keydown', function ( e ) {
+					e.stopPropagation();
+				} );
+				meta.appendChild( b );
 			} );
 			mid.appendChild( meta );
 			if ( note ) {
@@ -6539,12 +7069,12 @@
 				noun: 'brainrot',
 				search: function ( q ) {
 					return searchBrainrots( cat, q ).map( function ( m ) {
-						return { value: m.value, meta: m.look ? m.rarity + ' · looks like: ' + m.look : m.rarity,
+						return { value: m.value, meta: m.look ? 'looks like: ' + m.look : null, ring: true,
 							color: m.color, icon: cat.brainrotIcon[ m.value ] || null, right: m.base || 'no base yet' };
 					} );
 				},
 				lead: function ( v ) {
-					return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ] } : null;
+					return v && cat.brainrotIcon[ v ] ? { icon: cat.brainrotIcon[ v ], color: cat.brainrots[ v ] && cat.rarityColor[ cat.brainrots[ v ].rarity ] || null, ring: true } : null;
 				},
 				exact: function ( text ) {
 					return exactBrainrot( cat, text );
@@ -6732,6 +7262,29 @@
 
 		// ---- Brainrots ----------------------------------------------------
 		var listBody = null;
+		var chips = null;
+		var baseToast = el( 'div', 'ffb-base-toastbox' );
+		baseToast.setAttribute( 'aria-live', 'polite' );
+
+		/** In or out of the base from the list's tag, with Undo. */
+		function setInBase( row, on ) {
+			var used = rows.filter( function ( r ) {
+				return r.inBase;
+			} ).length;
+			if ( on && profile.slots && used >= profile.slots ) {
+				savedToast( baseToast, 'Your base is full (' + profile.slots + ' slots). Take one out first.', null );
+				return;
+			}
+			row.inBase = on;
+			save();
+			renderListBody();
+			savedToast( baseToast, row.name + ( on ? ' is in your base.' : ' went to Storage.' ), function () {
+				row.inBase = !on;
+				save();
+				renderListBody();
+			} );
+		}
+
 		function renderList() {
 			if ( !quick ) {
 				quick = buildQuick();
@@ -6773,11 +7326,16 @@
 				renderListBody();
 			} );
 			sortPick.input.setAttribute( 'aria-label', 'Sort by' );
-			bar.appendChild( sortPick.node );
 			panel.appendChild( bar );
 			if ( view.adding ) {
 				panel.appendChild( quick );
 			}
+			// the sort sits on the same line as All / In base / Storage (user, 2026-10-25)
+			var filters = el( 'div', 'ffb-base-filters' );
+			chips = el( 'div', 'ffb-base-chips' );
+			filters.appendChild( chips );
+			filters.appendChild( sortPick.node );
+			panel.appendChild( filters );
 			listBody = el( 'div', 'ffb-base-list' );
 			panel.appendChild( listBody );
 			renderListBody();
@@ -6789,10 +7347,10 @@
 				return;
 			}
 			clear( listBody );
+			clear( chips );
 			var inBaseCount = rows.filter( function ( r ) {
 				return r.inBase;
 			} ).length;
-			var chips = el( 'div', 'ffb-base-chips' );
 			[ [ 'all', 'All ' + rows.length ], [ 'base', 'In base ' + inBaseCount ], [ 'storage', 'Storage ' + ( rows.length - inBaseCount ) ] ].forEach( function ( c ) {
 				var b = el( 'button', 'ffb-base-chip' + ( view.filter === c[ 0 ] ? ' ffb-base-chip-on' : '' ), c[ 1 ] );
 				b.type = 'button';
@@ -6803,7 +7361,6 @@
 				} );
 				chips.appendChild( b );
 			} );
-			listBody.appendChild( chips );
 			var plan = planBase( cat, rows, profile.slots );
 			var order = view.sort === 'level' ? rows.slice().sort( function ( a, b ) {
 				return b.level - a.level;
@@ -6820,6 +7377,10 @@
 				} else if ( plan.swapOut.indexOf( row ) !== -1 ) {
 					tag = { kind: 'out', text: 'Swap out' };
 				}
+				tag.label = row.inBase ? 'Take ' + row.name + ' out of your base' : 'Put ' + row.name + ' in your base';
+				tag.toggle = function () {
+					setInBase( row, !row.inBase );
+				};
 				// level 200 at the last evolution: nothing left to buy (user, 2026-10-20)
 				if ( row.level >= data.maxLevel && row.evolution >= data.maxEvolution ) {
 					tag = [ tag, { kind: 'max', text: 'Fully upgraded' } ];
@@ -6834,18 +7395,27 @@
 					right = money( s.ceil ) + '/s';
 					sub = 'fully upgraded';
 				} else {
-					right = money( strength ) + '/s';
+					right = money( levelOneValue( cat, row ) ) + '/s';
 					sub = 'at level 1';
 				}
 				var item = el( 'div', 'ffb-base-item' );
-				var open = el( 'button', 'ffb-base-item-open' );
-				open.type = 'button';
+				// a div, not a button: the In base tag inside it is a button too
+				var open = el( 'div', 'ffb-base-item-open' );
+				open.setAttribute( 'role', 'button' );
+				open.tabIndex = 0;
 				open.setAttribute( 'aria-expanded', view.editing === row ? 'true' : 'false' );
 				open.setAttribute( 'aria-label', 'Edit ' + describeSaved( cat, row ) );
+				open.setAttribute( 'data-keep', uid + 'row' + row.id );
 				open.appendChild( line( row, right, sub, tag ) );
 				open.addEventListener( 'click', function () {
 					view.editing = view.editing === row ? null : row;
-					renderListBody();
+					keepInPlace( open, uid + 'row' + row.id, renderListBody );
+				} );
+				open.addEventListener( 'keydown', function ( e ) {
+					if ( e.key === 'Enter' || e.key === ' ' ) {
+						e.preventDefault();
+						open.click();
+					}
 				} );
 				item.appendChild( open );
 				if ( view.editing === row ) {
@@ -6853,6 +7423,7 @@
 				}
 				listBody.appendChild( item );
 			} );
+			listBody.appendChild( baseToast );
 		}
 
 		function editor( row ) {
@@ -6890,7 +7461,7 @@
 			done.type = 'button';
 			done.addEventListener( 'click', function () {
 				view.editing = null;
-				render();
+				keepInPlace( wrap.previousSibling, uid + 'row' + row.id, render );
 			} );
 			foot.appendChild( lab );
 			foot.appendChild( done );
@@ -6906,7 +7477,17 @@
 		function payRange( a, b ) {
 			var x = playTime( a );
 			var y = playTime( b );
-			return x === y || b < a * 1.25 ? '~' + y : x + ' to ' + y;
+			return x === y || b < a * 1.25 ? about( b ) : x + ' to ' + y;
+		}
+
+		/** "~54 min", but "under a minute" without the ~ */
+		function about( sec ) {
+			return sec < 60 ? playTime( sec ) : '~' + playTime( sec );
+		}
+
+		/** "your base earns it in ~54 min": the cost at what the whole base earns now (user, 2026-10-21) */
+		function baseTime( cost, now ) {
+			return now > 0 ? 'your base earns it in ' + about( cost / now ) : '';
 		}
 
 		function partWhat( p, evolve ) {
@@ -6916,7 +7497,7 @@
 		/** Why a part sits where it does, as a tag, or null. */
 		function partTag( p, evolve ) {
 			if ( evolve ) {
-				return { kind: 'movein', text: 'pays back in ~' + playTime( p.lastPay ) };
+				return { kind: 'movein', text: 'pays back in ' + about( p.lastPay ) };
 			}
 			if ( p.lastPay > PLAN_SLOW_HOURS * 3600 ) {
 				return { kind: 'out', text: 'slow: a better catch may beat this' };
@@ -6950,7 +7531,7 @@
 			var m = planMaths( cat, profile, mult );
 			var keepers = planKeepers();
 			var goal = view.goal;
-			var head = el( 'div', 'ffb-base-bar' );
+			var head = el( 'div', 'ffb-base-bar ffb-base-goalbar' );
 			var goalPick = buildListPicker( uid + 'goal', [ { value: '175', label: 'Goal: level 175' }, { value: '200', label: 'Goal: level 200' } ],
 				String( goal ), 'ffb-trade-input ffb-base-sort', function ( v ) {
 					view.goal = parseInt( v, 10 );
@@ -6999,7 +7580,8 @@
 						first.jumps && first.evo > 0 ? 'Evolved brainrots’ upgrades pay back faster, so these beat your lower-level brainrots’ next levels. ' :
 							'These pay for themselves faster than any other upgrade in your base. ';
 				card.appendChild( el( 'p', 'ffb-base-muted ffb-base-small', why + '+' + money( first.gain ) + '/s · ' +
-					( st0.evolve ? 'pays back in ~' + playTime( first.lastPay ) : 'each pays back in ' + payRange( st0.firstPay, first.lastPay ) ) + ' of play.' ) );
+					( st0.evolve ? 'pays back in ' + about( first.lastPay ) : 'each pays back in ' + payRange( st0.firstPay, first.lastPay ) ) + ' of play' +
+					( now > 0 ? '; ' + baseTime( first.cost, now ) + ' of play.' : '.' ) ) );
 				panel.appendChild( card );
 
 				var rest = st0.parts.length > 1 ? [ { parts: st0.parts.slice( 1 ), evolve: false, firstPay: st0.firstPay,
@@ -7007,11 +7589,12 @@
 				rest.concat( steps.slice( 1, PLAN_SHOW ) ).forEach( function ( st ) {
 					panel.appendChild( el( 'div', 'ffb-base-muted ffb-base-small ffb-base-gap ffb-base-plan-head',
 						( st.alongside ? 'Alongside it' : st.evolve ? 'Then evolve' : 'Then' ) + ' · ' + money( st.cost ) +
+						( now > 0 ? ' · ' + baseTime( st.cost, now ) : '' ) +
 						( st.evolve ? '' : ' · each pays back in ' + payRange( st.firstPay, st.lastPay ) ) ) );
 					var list = el( 'ol', 'ffb-base-plan' );
 					st.parts.forEach( function ( p ) {
 						var li = el( 'li', 'ffb-base-plan-step' );
-						var note = '+' + money( p.gain ) + '/s';
+						var note = '+' + money( p.gain ) + '/s' + ( now > 0 ? ' · ' + baseTime( p.cost, now ) : '' );
 						if ( st.evolve ) {
 							note = 'Save ' + money( p.cost ) + ' first, then evolve and buy it straight back to level ' + data.maxLevel + '. ' + note;
 						}
@@ -7041,14 +7624,16 @@
 				if ( ready && !shownEvo && climb !== null ) {
 					panel.appendChild( el( 'p', 'ffb-base-note', ready.name + ' is at level ' + data.maxLevel + '. For income, evolving it to Evo ' +
 						( ready.evolution + 1 ) + ' comes after the upgrades above, since they pay back faster. When you get there, save ' +
-						money( climb ) + ' first so you can buy it straight back to level ' + data.maxLevel + '.' ) );
+						money( climb ) + ' first so you can buy it straight back to level ' + data.maxLevel +
+						( now > 0 ? ' (' + baseTime( climb, now ) + ' of play)' : '' ) + '.' ) );
 				}
 			}
 			var notes = [ goal > 175 ? 'Goal 200: levels above 175 add only 3% each, so they come late.' :
 				'Stops at level 175: after that each level adds only 3%.' ];
 			notes.push( 'Evolving starts again at level 1; for income it comes last, your best brainrot first, all the way to Evo ' +
 				data.maxEvolution + '. Evolved brainrots are also worth more in trades.' );
-			notes.push( 'Payback times are hours of play at your base’s income, ' + money( now ) + '/s with your ×' + mult + ' multiplier.' );
+			notes.push( '“Pays back” is how long an upgrade’s own extra income takes to repay it; “your base earns it” is how long your whole base takes to earn its cost, at ' +
+				money( now ) + '/s with your ×' + mult + ' multiplier. Both count hours of play.' );
 			if ( !profile.rebirth && !profile.indexes.length ) {
 				notes.push( 'Add your rebirth and finished indexes in Profile for real times.' );
 			}
@@ -7066,15 +7651,21 @@
 			var row = el( 'div', 'ffb-base-cash-row' );
 			var inp = el( 'input', 'ffb-trade-input' );
 			inp.type = 'text';
-			inp.placeholder = 'e.g. 2.5Qa';
-			inp.setAttribute( 'inputmode', 'decimal' );
+			inp.placeholder = 'e.g. 2.5';
 			inp.value = readStorage( storage, PLAN_CASH_KEY ) || '';
-			row.appendChild( field( uid + 'pc', 'Cash to spend', inp, 'ffb-base-cash-field' ).node );
-			var opts = [ { value: 'base', label: 'My base, following the plan' } ].concat( keepers.map( function ( r, i ) {
+			var inpWrap = withUnits( inp );
+			row.appendChild( field( uid + 'pc', 'Cash to spend', inpWrap, 'ffb-base-cash-field' ).node );
+			inpWrap.id = '';
+			inp.id = uid + 'pc';
+			// nothing to buy on a brainrot that's fully upgraded (user, 2026-10-21)
+			var open = keepers.filter( function ( r ) {
+				return r.level < data.maxLevel || r.evolution < data.maxEvolution;
+			} );
+			var opts = [ { value: 'base', label: 'My Collection, following the plan' } ].concat( open.map( function ( r, i ) {
 				return { value: String( i ), label: r.name + ' (' + ( isDefault( r.mutation ) ? '' : r.mutation + ', ' ) +
 					( r.evolution ? 'Evo ' + r.evolution + ', ' : '' ) + 'level ' + r.level + ')' };
 			} ) );
-			if ( view.cashOn !== 'base' && !keepers[ Number( view.cashOn ) ] ) {
+			if ( view.cashOn !== 'base' && !open[ Number( view.cashOn ) ] ) {
 				view.cashOn = 'base';
 			}
 			var on = buildListPicker( uid + 'po', opts, view.cashOn, 'ffb-trade-input', function ( v ) {
@@ -7087,13 +7678,13 @@
 			box.appendChild( out );
 			function show() {
 				clear( out );
-				var cash = parseMoney( inp.value );
+				var cash = parseMoney( moneyText( inp ) );
 				if ( cash === null || !( cash > 0 ) ) {
 					out.appendChild( el( 'p', 'ffb-base-muted ffb-base-small', 'Type how much you have to see how far the plan gets, or pick one brainrot.' ) );
 					return;
 				}
 				var whole = view.cashOn === 'base';
-				var list = whole ? keepers : [ keepers[ Number( view.cashOn ) ] ];
+				var list = whole ? keepers : [ open[ Number( view.cashOn ) ] ];
 				var r = spendPlan( cat, m, list, whole ? goal : data.maxLevel, cash );
 				var changed = r.items.filter( function ( it ) {
 					return it.level !== it.row.level || it.evo !== it.row.evolution;
@@ -7134,14 +7725,19 @@
 				tot.appendChild( el( 'li', null, ( whole ? 'Your base earns ' : 'It earns ' ) + money( before ) + '/s now → ' +
 					money( after ) + '/s (+' + money( after - before ) + '/s)' ) );
 				if ( r.stop ) {
-					tot.appendChild( el( 'li', 'ffb-base-muted', r.stop.kind === 'evo' ? 'Next: evolving ' + r.stop.it.row.name + '. Save ' +
-						money( r.stop.cost ) + ' for the climb back first.' :
-						'Next: ' + r.stop.it.row.name + ' level ' + r.stop.from + ' → ' + ( r.stop.from + 1 ) + ' for ' + money( r.stop.cost ) + '.' ) );
+					var baseNow = planEarning( keepers ).reduce( function ( t, row ) {
+						return t + ( m.income( row, row.evolution, row.level ) || 0 );
+					}, 0 );
+					var short = r.stop.cost - r.left;
+					tot.appendChild( el( 'li', 'ffb-base-muted', ( r.stop.kind === 'evo' ? 'Next: evolving ' + r.stop.it.row.name + '. Save ' +
+						money( r.stop.cost ) + ' for the climb back first' :
+						'Next: ' + r.stop.it.row.name + ' level ' + r.stop.from + ' → ' + ( r.stop.from + 1 ) + ' for ' + money( r.stop.cost ) ) +
+						( baseNow > 0 ? '; with what’s left over, your base earns the rest in ' + about( short / baseNow ) + ' of play.' : '.' ) ) );
 				}
 				out.appendChild( tot );
 			}
 			inp.addEventListener( 'input', function () {
-				writeStorage( storage, PLAN_CASH_KEY, inp.value );
+				writeStorage( storage, PLAN_CASH_KEY, moneyText( inp ) );
 				show();
 			} );
 			show();
@@ -7313,14 +7909,18 @@
 				r.appendChild( inp );
 				panel.appendChild( r );
 			}
-			numberRow( 'Slots in your base', 'How many brainrots your base holds', profile.slots, 1, BASE_SLOTS_MAX, function ( n ) {
-				profile.slots = n;
-			} );
-			numberRow( 'Rebirth', 'Your rebirth multiplier: ×' + rebirthMultiplier( profile.rebirth ), profile.rebirth, 0, REBIRTH_MAX, function ( n ) {
-				profile.rebirth = n;
-			} );
+			// friends first: it changes every session, the rest only now and then
+			// (user, 2026-10-22)
 			numberRow( 'Friends in your server', 'In-game friends you’re playing with: +0.5x each', profile.friends, 0, FRIENDS_MAX, function ( n ) {
 				profile.friends = n;
+			} );
+			numberRow( 'Rebirth', 'Your rebirth multiplier: ×' + rebirthMultiplier( profile.rebirth ) + ' · ' + profile.slots + ' base slots',
+				profile.rebirth, 0, REBIRTH_MAX, function ( n ) {
+					profile.rebirth = n;
+					profile.slots = baseSlots( n );
+				} );
+			numberRow( 'Fishing Skill', 'Fills in What can I catch? for you', profile.skill || 0, 0, SKILL_MAX, function ( n ) {
+				profile.skill = n;
 			} );
 			var idx = el( 'div', 'ffb-base-row ffb-base-row-block' );
 			var idxHead = el( 'div', 'ffb-base-row-head' );
@@ -7358,19 +7958,29 @@
 			var vipText = el( 'div' );
 			vipText.appendChild( el( 'div', 'ffb-base-row-label', 'VIP' ) );
 			vipText.appendChild( el( 'div', 'ffb-base-muted ffb-base-small', 'VIP doubles your base multiplier' ) );
-			var vipLab = el( 'label', 'ffb-base-check' );
-			var vipBox = el( 'input' );
-			vipBox.type = 'checkbox';
-			vipBox.checked = !!profile.vip;
-			vipBox.addEventListener( 'change', function () {
-				profile.vip = !!vipBox.checked;
-				saveProfile();
-				render();
+			// None / Timed / Permanent (user, 2026-10-22): permanent VIP stays
+			// on from visit to visit; timed VIP is for this visit only
+			var vipKind = profile.vipKind || ( profile.vip ? 'permanent' : 'none' );
+			var vipChips = el( 'div', 'ffb-base-chips ffb-base-vip' );
+			vipChips.setAttribute( 'role', 'group' );
+			vipChips.setAttribute( 'aria-label', 'VIP' );
+			[ [ 'none', 'None' ], [ 'timed', 'Timed' ], [ 'permanent', 'Permanent' ] ].forEach( function ( c ) {
+				var b = el( 'button', 'ffb-base-chip' + ( vipKind === c[ 0 ] ? ' ffb-base-chip-on' : '' ), c[ 1 ] );
+				b.type = 'button';
+				b.setAttribute( 'aria-pressed', vipKind === c[ 0 ] ? 'true' : 'false' );
+				b.addEventListener( 'click', function () {
+					profile.vipKind = c[ 0 ];
+					profile.vip = c[ 0 ] !== 'none';
+					saveProfile();
+					render();
+				} );
+				vipChips.appendChild( b );
 			} );
-			vipLab.appendChild( vipBox );
-			vipLab.appendChild( el( 'span', null, ' I have VIP' ) );
+			if ( vipKind === 'timed' ) {
+				vipText.appendChild( el( 'div', 'ffb-base-muted ffb-base-small', 'Timed VIP counts for this visit only, since it runs out. Pick it again next time if it’s still on.' ) );
+			}
 			vipRow.appendChild( vipText );
-			vipRow.appendChild( vipLab );
+			vipRow.appendChild( vipChips );
 			panel.appendChild( vipRow );
 			var sum = el( 'div', 'ffb-base-mult' );
 			var sumText = el( 'span' );
@@ -7402,19 +8012,19 @@
 				priceBox.appendChild( picker.node );
 				var priceIn = el( 'input', 'ffb-trade-input' );
 				priceIn.type = 'text';
-				priceIn.placeholder = 'The +1 price, e.g. 4.4Ud';
+				priceIn.placeholder = 'The +1 price, e.g. 4.4';
 				priceIn.setAttribute( 'aria-label', 'The +1 price' );
-				priceBox.appendChild( priceIn );
+				priceBox.appendChild( withUnits( priceIn ) );
 				var useBtn = el( 'button', 'ffb-trade-add', 'Use this price' );
 				useBtn.type = 'button';
 				var msg = el( 'p', 'ffb-base-small' );
 				useBtn.addEventListener( 'click', function () {
-					var cost = parseMoney( priceIn.value );
+					var cost = parseMoney( moneyText( priceIn ) );
 					var row = rows.filter( function ( r ) {
 						return String( r.id ) === choice;
 					} )[ 0 ];
 					if ( !row || !( cost > 0 ) ) {
-						msg.textContent = 'Type the price like the game shows it, e.g. 4.4Ud.';
+						msg.textContent = 'Type the price and pick its units, like the game shows it: 4.4 Ud.';
 						return;
 					}
 					profile.price = { cost: cost, strength: priceStrength( cat, row ), level: row.level, name: row.name };
@@ -7908,11 +8518,15 @@
 		return String( Number( n.toFixed( 2 ) ) );
 	}
 
-	function buildCatch( container, data ) {
+	function buildCatch( container, data, env ) {
 		var id = 'ffb-catch-' + ( ++catchCount );
 		var rods = Array.isArray( data.rods ) && data.rods.length ? data.rods : [ { n: 'Basic Rod (no luck)', luck: 1 } ];
 		var potions = Array.isArray( data.potions ) && data.potions.length ? data.potions : [ { n: 'No potion', luck: 1 } ];
 		var max = data.maxSkill || 500;
+		// the game's top level can be above the highest one with known
+		// chances (650 vs 500 since 2026-11-28): past that, the odds stay at
+		// the last known level and the note says so
+		var cap = Math.max( max, data.skillCap || max );
 		var state = { skill: 0, pond: 'base', rod: 0, potion: 0, server: 0, event: 0, boost: 0, golden: 0 };
 
 		var root = el( 'div', 'ffb-catch-calc' );
@@ -7922,16 +8536,92 @@
 		var skillInput = el( 'input', 'ffb-trade-input ffb-catch-skill' );
 		skillInput.type = 'number';
 		skillInput.min = '0';
-		skillInput.max = String( max );
+		skillInput.max = String( cap );
 		skillInput.step = '1';
 		skillInput.setAttribute( 'inputmode', 'numeric' );
 		skillInput.value = '0';
 		skillInput.addEventListener( 'input', function () {
 			var n = parseInt( skillInput.value, 10 );
-			state.skill = isFinite( n ) ? Math.max( 0, Math.min( max, n ) ) : 0;
+			state.skill = isFinite( n ) ? Math.max( 0, Math.min( cap, n ) ) : 0;
 			refresh();
 		} );
-		controls.appendChild( field( id + '-skill', 'Fishing Skill (0-' + max + ')', skillInput, 'ffb-catch-field' ).node );
+		controls.appendChild( field( id + '-skill', 'Fishing Skill (0-' + cap + ')', skillInput, 'ffb-catch-field' ).node );
+		// your saved Fishing Skill fills this in; changing it here only changes
+		// this page until you save it (user, 2026-10-23)
+		// the same store as My Collection's stats: the browser here, the
+		// account for a signed-in reader on the wiki
+		var profileStore = env ? chooseStore( env, 'profile' ) : null;
+		function savedProfile() {
+			try {
+				return JSON.parse( ( profileStore && profileStore.load() ) || '{}' ) || {};
+			} catch ( e ) {
+				return {};
+			}
+		}
+		function savedSkill() {
+			var p = savedProfile();
+			return typeof p.skill === 'number' && p.skill >= 0 && p.skill <= cap ? p.skill : null;
+		}
+		var statsBar = el( 'div', 'ffb-catch-stats' );
+		statsBar.hidden = !profileStore || profileStore.kind === 'none' || profileStore.kind === 'signin';
+		var statsText = el( 'span', 'ffb-catch-stats-text' );
+		var statsSave = el( 'button', 'ffb-calc-chip ffb-catch-stats-btn', 'Save to My stats' );
+		var statsReset = el( 'button', 'ffb-calc-chip ffb-catch-stats-btn', 'Use my stats' );
+		statsSave.type = 'button';
+		statsReset.type = 'button';
+		statsBar.appendChild( statsText );
+		statsBar.appendChild( statsSave );
+		statsBar.appendChild( statsReset );
+		function drawStats() {
+			var s = savedSkill();
+			var same = s !== null && s === state.skill;
+			statsText.textContent = s === null ? 'Save your Fishing Skill to My stats and it’s filled in here next time.' :
+				same ? 'Using your Fishing Skill from My stats (' + s + ').' :
+				'Changed here only. My stats says ' + s + '.';
+			statsSave.hidden = same;
+			statsReset.hidden = s === null || same;
+		}
+		statsSave.addEventListener( 'click', function () {
+			if ( !profileStore ) {
+				return;
+			}
+			var p = savedProfile();
+			p.skill = state.skill;
+			profileStore.save( JSON.stringify( p ), function ( err ) {
+				if ( err ) {
+					statsText.textContent = 'Couldn’t save to My stats: ' + err + '.';
+					return;
+				}
+				if ( typeof window !== 'undefined' && window.dispatchEvent ) {
+					window.dispatchEvent( new Event( 'ffb-profile-changed' ) );
+				}
+				drawStats();
+			} );
+		} );
+		statsReset.addEventListener( 'click', function () {
+			var s = savedSkill();
+			if ( s !== null ) {
+				skillInput.value = String( s );
+				state.skill = s;
+				refresh();
+			}
+			drawStats();
+		} );
+		skillInput.addEventListener( 'input', drawStats );
+		if ( typeof window !== 'undefined' && window.addEventListener ) {
+			window.addEventListener( 'ffb-profile-changed', drawStats );
+			// a change in My stats carries over while you haven't edited it here
+			window.addEventListener( 'storage', drawStats );
+		}
+		( function () {
+			var s = savedSkill();
+			if ( s !== null ) {
+				state.skill = s;
+				skillInput.value = String( s );
+			}
+		}() );
+		controls.appendChild( statsBar );
+		drawStats();
 
 		// ---- where you fish ---------------------------------------------
 		var pondRow = el( 'div', 'ffb-catch-field ffb-catch-ponds' );
@@ -8091,7 +8781,9 @@
 			// much higher: King's Rod at 500 = skill 502 (user, 2026-10-20)
 			var lv = Number( rods[ state.rod ].lv ) || 0;
 			var skill = state.skill + lv;
-			base = baseCatchOdds( data, skill );
+			// past the known levels: no estimate, the last known chances
+			var unknown = state.skill > max;
+			base = baseCatchOdds( data, unknown ? max : skill );
 			odds = applyLuck( base.odds, t );
 
 			clear( luckLine );
@@ -8125,7 +8817,7 @@
 				head.appendChild( el( 'span', 'ffb-catch-name', r[ 0 ] ) );
 				if ( base.skill < unlock ) {
 					line.className += ' ffb-catch-row-locked';
-					head.appendChild( el( 'span', 'ffb-catch-pct ffb-catch-lock', 'unlocks at skill ' + unlock ) );
+					head.appendChild( el( 'span', 'ffb-catch-pct ffb-catch-lock', unknown && state.skill >= unlock ? 'chance not known yet' : 'unlocks at skill ' + unlock ) );
 					line.appendChild( head );
 					bars.appendChild( line );
 					return;
@@ -8148,7 +8840,16 @@
 				bars.appendChild( line );
 			} );
 
-			if ( base.exact ) {
+			if ( unknown ) {
+				var later = ( data.rarities || [] ).filter( function ( r ) {
+					return r[ 2 ] > max && r[ 2 ] <= cap;
+				} ).map( function ( r ) {
+					return r[ 0 ] + 's from skill ' + r[ 2 ];
+				} );
+				note.textContent = 'Past skill ' + max + ' the chances aren’t known yet, so these are the chances at skill ' + max + '.' +
+					( later.length ? ' New past ' + max + ': ' + later.join( ', ' ) + '.' : '' );
+				note.className = 'ffb-catch-note ffb-catch-approx';
+			} else if ( base.exact ) {
 				note.textContent = 'Base chances measured in game at skill ' + base.skill + '.';
 				note.className = 'ffb-catch-note';
 			} else if ( base.beyond ) {
@@ -8174,8 +8875,9 @@
 	 * "Coming up": event times in the reader's own time zone
 	 *
 	 * The same rules as the phone site's bell (mobile-site/app.js): Admin
-	 * Abuse runs Saturday 9 PM and reruns Sunday 11 AM Eastern, 45 minutes
-	 * each; the Admin Pond runs twice a week for 48 hours (since
+	 * Abuse runs at 01:00 UTC Sunday (Saturday 8 PM EST / 9 PM EDT) and
+	 * reruns at 15:00 UTC Sunday (10 AM EST / 11 AM EDT), 45 minutes each;
+	 * the game keeps them fixed in UTC (user, 2026-11-07); the Admin Pond runs twice a week for 48 hours (since
 	 * 2026-10-06), from Tuesday 4 AM and Friday 4 PM Eastern. An exact start
 	 * time in the events data beats the schedule. Eastern time is converted
 	 * with the browser's own time-zone data, so daylight saving is handled.
@@ -8223,8 +8925,9 @@
 				return;
 			}
 			if ( e.type === 'abuse' && new Date( Date.UTC( d[ 0 ], d[ 1 ] - 1, d[ 2 ] ) ).getUTCDay() === 6 ) {
-				main = zoned( d[ 0 ], d[ 1 ], d[ 2 ], 21, 0, ET );
-				rerun = zoned( d[ 0 ], d[ 1 ], d[ 2 ] + 1, 11, 0, ET );
+				// fixed in UTC: 01:00 and 15:00 on the Sunday after the Saturday date
+				main = new Date( Date.UTC( d[ 0 ], d[ 1 ] - 1, d[ 2 ] + 1, 1, 0 ) );
+				rerun = new Date( Date.UTC( d[ 0 ], d[ 1 ] - 1, d[ 2 ] + 1, 15, 0 ) );
 				out.push( { name: e.name, when: main, ends: new Date( main.getTime() + 45 * 60000 ), note: 'main run' } );
 				out.push( { name: e.name, when: rerun, ends: new Date( rerun.getTime() + 45 * 60000 ), note: 'rerun' } );
 			} else {
@@ -8401,20 +9104,20 @@
 
 	/* ================================================================
 	 * The calculators' card on the wiki: the phone site's header and
-	 * palette (Trade · Value · My base), following the wiki's theme
+	 * palette (Trade · Value · My Collection), following the wiki's theme
 	 * ================================================================ */
 
 	var CARD_TABS = [
 		[ 'Trade', 'Fish for Brainrots - Trading' ],
 		[ 'Value', null ],
-		[ 'My base', 'Fish for Brainrots - My base' ]
+		[ 'My Collection', 'Fish for Brainrots - My base' ]
 	];
 
 	/**
 	 * Wraps a calculator in the card. active names the tab ('Trade', 'Value',
-	 * 'My base', or a title of its own such as 'What can I catch?'). Returns
+	 * 'My Collection', or a title of its own such as 'What can I catch?'). Returns
 	 * { body, status }: build the calculator into body; status is the line
-	 * that says where My base is kept.
+	 * that says where My Collection is kept.
 	 */
 	function appCard( container, active, env, events ) {
 		var card = el( 'section', 'ffb-card' );
@@ -8466,7 +9169,7 @@
 				n = 0;
 			}
 			status.appendChild( el( 'span', 'ffb-card-dot' ) );
-			status.appendChild( el( 'span', null, 'My base: ' ) );
+			status.appendChild( el( 'span', null, 'My Collection: ' ) );
 			status.appendChild( el( 'strong', null, n + ( n === 1 ? ' brainrot' : ' brainrots' ) ) );
 			status.appendChild( el( 'span', null, ' · saved to your Fandom account' ) );
 		}
@@ -8513,7 +9216,7 @@
 				return;
 			}
 			dropNote( container, '.ffb-catch-nojs' );
-			buildCatch( shell( container, 'What can I catch?' ), data );
+			buildCatch( shell( container, 'What can I catch?' ), data, env );
 		} );
 
 		Array.prototype.forEach.call( document.querySelectorAll( '.ffb-collection' ), function ( container ) {
@@ -8522,7 +9225,7 @@
 				return;
 			}
 			dropNote( container, '.ffb-collection-nojs' );
-			buildBase( shell( container, 'My base' ), data, env );
+			buildBase( shell( container, 'My Collection' ), data, env );
 		} );
 
 		// the hub's full-size "Coming up" banner (Module:Brainrot bannerMount)
@@ -8557,6 +9260,7 @@
 			planSteps: planSteps,
 			spendPlan: spendPlan,
 			cashClimb: cashClimb,
+			evoWaitAt: evoWaitAt,
 			playTime: playTime,
 			roundHalfEven: roundHalfEven,
 			money: money,
@@ -8600,6 +9304,9 @@
 			rarityLesson: rarityLesson,
 			roughTime: roughTime,
 			rowStrength: rowStrength,
+			withUnits: withUnits,
+			moneyText: moneyText,
+			levelOneValue: levelOneValue,
 			priceStrength: priceStrength,
 			fullNumber: fullNumber,
 			numberName: numberName,
@@ -8607,6 +9314,7 @@
 			rarityFrame: rarityFrame,
 			priceCurve: priceCurve,
 			BASE_SLOTS_DEFAULT: BASE_SLOTS_DEFAULT,
+			baseSlots: baseSlots,
 			traitOptions: traitOptions,
 			matchItem: matchItem,
 			brainrotOptions: brainrotOptions,
@@ -8669,6 +9377,156 @@
 	if ( typeof window !== 'undefined' && window.ffbStandalone && typeof window.ffbStandalone === 'object' ) {
 		window.ffbStandalone.namePicker = function ( data, id, current, onPick ) {
 			return buildNamePicker( buildCatalog( data ), id, current, onPick );
+		};
+		// the value page's mutation and trait pickers, for the Fuze page's
+		// slots (user, 2026-11-14: the same dropdowns as #value). The catalog
+		// is built once per payload, since a redraw makes 16 of these.
+		var stdCat = { data: null, cat: null };
+		var stdCatalog = function ( data ) {
+			if ( stdCat.data !== data ) {
+				stdCat = { data: data, cat: buildCatalog( data ) };
+			}
+			return stdCat.cat;
+		};
+		window.ffbStandalone.mutationPicker = function ( data, id, current, onPick ) {
+			var cat = stdCatalog( data );
+			return buildSearchPicker( {
+				id: id,
+				current: current,
+				inputClass: 'ffb-trade-input ffb-trade-select-mut',
+				placeholder: 'Type a mutation',
+				noun: 'mutation',
+				search: function ( q ) {
+					return searchMutations( cat, q );
+				},
+				lead: function ( v ) {
+					return cat.mutationIcon[ v ] || cat.mutationColor[ v ] ?
+						{ icon: cat.mutationIcon[ v ] || null, color: cat.mutationColor[ v ] || null } : null;
+				},
+				exact: function ( text ) {
+					return exactName( cat.mutations, text );
+				},
+				onPick: onPick
+			} );
+		};
+		// a mutation or trait picker over a given list in groups (the
+		// Workshop's tiers), with the #value look: icon or colour square,
+		// multiplier, search, a heading per group. cfg: { id, kind: 'mut' or
+		// 'trait', groups: [ [ heading, [ names ] ] ], current, none (label of
+		// a '' choice, or none), onPick }
+		window.ffbStandalone.groupPicker = function ( data, cfg ) {
+			var cat = stdCatalog( data );
+			var mut = cfg.kind === 'mut';
+			var all = [];
+			cfg.groups.forEach( function ( g ) {
+				g[ 1 ].forEach( function ( n ) {
+					all.push( { name: n, group: g[ 0 ] } );
+				} );
+			} );
+			var labelOf = function ( v ) {
+				return v === '' || v === null || v === undefined ? ( cfg.none || '' ) : mut ? v : traitPickLabel( cat, v );
+			};
+			var iconOf = function ( v ) {
+				return mut ? cat.mutationIcon[ v ] || null : cat.traitIcon[ v ] || null;
+			};
+			return buildSearchPicker( {
+				id: cfg.id,
+				current: cfg.current || '',
+				inputClass: 'ffb-trade-input ' + ( mut ? 'ffb-trade-select-mut' : 'ffb-trade-select-trait' ),
+				placeholder: cfg.none || ( mut ? 'Type a mutation' : 'Type a trait' ),
+				noun: mut ? 'mutation' : 'trait',
+				label: labelOf,
+				lead: function ( v ) {
+					if ( !v ) {
+						return null;
+					}
+					var c = mut ? cat.mutationColor[ v ] || null : null;
+					return iconOf( v ) || c ? { icon: iconOf( v ), color: c } : null;
+				},
+				search: function ( q ) {
+					var t = squash( q || '' );
+					var out = [];
+					if ( cfg.none && ( t === '' || squash( cfg.none ).indexOf( t ) !== -1 ) ) {
+						out.push( { value: '', name: cfg.none } );
+					}
+					all.forEach( function ( o ) {
+						if ( t !== '' && squash( o.name ).indexOf( t ) === -1 ) {
+							return;
+						}
+						var mult = mut ? cat.mutations[ o.name ] : cat.traits[ o.name ];
+						out.push( {
+							value: o.name,
+							name: labelOf( o.name ),
+							icon: iconOf( o.name ),
+							color: mut ? cat.mutationColor[ o.name ] || null : null,
+							right: mult ? plus( mult ) : '',
+							group: o.group
+						} );
+					} );
+					return out;
+				},
+				exact: function ( text ) {
+					var t = String( text || '' ).replace( /\s+/g, ' ' ).trim().toLowerCase();
+					if ( cfg.none && ( t === '' || t === cfg.none.toLowerCase() ) ) {
+						return '';
+					}
+					var i;
+					for ( i = 0; i < all.length; i++ ) {
+						if ( all[ i ].name.toLowerCase() === t ) {
+							return all[ i ].name;
+						}
+					}
+					return null;
+				},
+				onPick: cfg.onPick
+			} );
+		};
+		// traits: the brainrot's traits as shown (slot = which one); a trait
+		// already in another slot isn't offered, like on #value
+		window.ffbStandalone.traitPicker = function ( data, id, traits, slot, onPick ) {
+			var cat = stdCatalog( data );
+			var slots = { traits: traits.slice() };
+			return buildSearchPicker( {
+				id: id,
+				current: traits[ slot ] || '',
+				inputClass: 'ffb-trade-input ffb-trade-select-trait',
+				placeholder: 'No trait',
+				noun: 'trait',
+				label: function ( v ) {
+					return traitPickLabel( cat, v );
+				},
+				lead: function ( v ) {
+					return v && cat.traitIcon[ v ] ? { icon: cat.traitIcon[ v ] } : null;
+				},
+				search: function ( q ) {
+					return searchTraits( cat, slots, slot, q );
+				},
+				exact: function ( text ) {
+					var t = String( text || '' ).trim();
+					if ( t === '' || squash( t ) === 'notrait' ) {
+						return '';
+					}
+					var name = exactName( cat.traits, t );
+					return name && searchTraits( cat, slots, slot, name ).some( function ( m ) {
+						return m.value === name;
+					} ) ? name : null;
+				},
+				onPick: function ( t ) {
+					if ( setTrait( cat, slots, slot, t ) ) {
+						onPick( t );
+					}
+				}
+			} );
+		};
+		// a new brainrot's value calculator in place of the last one, keeping
+		// its picks (carry: the last one's container.ffbValueRow())
+		window.ffbStandalone.mountValue = function ( container, carry ) {
+			var data = readPayload( container.querySelector( '.brainrot-calculator-data' ) );
+			if ( !data ) {
+				return false;
+			}
+			buildValueCalculator( container, data, pageEnv(), carry || null );
+			return true;
 		};
 	}
 	if ( document.readyState === 'loading' ) {

@@ -5,7 +5,8 @@ mw.hook('wikipage.content').add(() => {
         masterEnabled = Object.getOwnPropertyDescriptor(tCSS, 'masterEnabled');
 
     Object.defineProperty(tCSS, 'masterEnabled', {
-        configurable: true,
+        configurable: masterEnabled.configurable,
+        enumerable: masterEnabled.enumerable,
         get: masterEnabled.get,
         set: value => {
             masterEnabled.set(value);

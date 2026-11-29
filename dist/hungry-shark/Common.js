@@ -59,3 +59,7 @@ importArticles({
         'w:c:dev:LockOldBlogs/code.js',
     ]
 });
+window.lockOldComments = (window.lockOldComments || {});
+window.lockOldComments.limit = 365;
+window.lockOldComments.addNoteAbove = true;
+window.lockOldComments.namespaceNumbers = [0];

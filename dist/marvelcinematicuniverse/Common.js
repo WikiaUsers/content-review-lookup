@@ -194,7 +194,7 @@ PFD_templates = '{{Image\n| media = \n| source = \n| artist = \n| note = \n| typ
 		var d = Math.floor(seconds / 24);
 
 		var parts;
-		
+
 		if (frozen && showDoomsday) {
 			parts = [
 				{ v: 'D', l: unitLabel(0, 'month') },
@@ -255,7 +255,7 @@ PFD_templates = '{{Image\n| media = \n| source = \n| artist = \n| note = \n| typ
 
 			@supports (container-type: inline-size) {
 				.doomsdayCountdown { container-type: inline-size; container-name: ddc-container; }
-				@container ddc-container (max-width: 600px) {
+				@container ddc-container (max-width: 479px) {
 					.ddc-numbers { font-size: clamp(20px, 7vw, 42px); }
 					.ddc-number,
 					.ddc-label { width: clamp(32px, 10vw, 64px); }
@@ -263,7 +263,7 @@ PFD_templates = '{{Image\n| media = \n| source = \n| artist = \n| note = \n| typ
 					.ddc-label-sep { width: clamp(8px, 2.5vw, 16px); }
 					.ddc-labels { font-size: clamp(8px, 2vw, 13px); }
 				}
-				@container ddc-container (max-width: 400px) {
+				@container ddc-container (max-width: 340px) {
 					.ddc-numbers { font-size: clamp(16px, 8vw, 32px); }
 					.ddc-number,
 					.ddc-label { width: clamp(24px, 12vw, 48px); }
@@ -286,7 +286,7 @@ PFD_templates = '{{Image\n| media = \n| source = \n| artist = \n| note = \n| typ
 		nodes.forEach(function (node) {
 			var date = new Date(node.textContent.trim()).valueOf();
 			var nocountdown = node.closest('.doomsdayCountdown').querySelector('.noDoomsdayCountdown');
-			
+
 			if (isNaN(date)) {
 				if (nocountdown) nocountdown.style.display = '';
 				node.style.display = 'none';
