@@ -1,6 +1,25 @@
 /* Any JavaScript here will be loaded for all users on every page load. */
+/* Contributors page */
+if (mw.config.get('wgPageName') === 'Contributors') {
+    importArticles(
+        { type: 'script', articles: ['MediaWiki:Contributors.js'] },
+        { type: 'style', articles: ['MediaWiki:Contributors.css'] }
+    );
+}
 /*Loads in JS from other pages*/
 mw.loader.load('/wiki/MediaWiki:CargoCalc.js?action=raw&ctype=text/javascript');
+
+mw.loader.load('/wiki/Mediawiki:EditNotice.js?action=raw&ctype=text/javascript');
+
+mw.loader.load('/wiki/MediaWiki:BountyBoard.js?action=raw&ctype=text/javascript');
+
+/*Loads Badge JS*/
+mw.loader.load('/wiki/MediaWiki:EarlyAccessBadge.js?action=raw&ctype=text/javascript');
+
+mw.loader.load('/wiki/MediaWiki:EditRankBadge.js?action=raw&ctype=text/javascript');
+
+mw.loader.load('/wiki/MediaWiki:CustomBadges.js?action=raw&ctype=text/javascript');
+
 /*-------------------------------------*/
 
 window.SpoilerAlertJS = {

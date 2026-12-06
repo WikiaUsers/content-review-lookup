@@ -7,7 +7,7 @@ Extraído de http://es.starwars.wikia.com/wiki/MediaWiki:Common.js
 
 --------------------------------------------------------------------------------*/
 /* Añadir botones extra de edición--*/
-if (mwCustomEditButtons) {
+if (typeof mwCustomEditButtons !== 'undefined' && mwCustomEditButtons) {
 /* 
    mwCustomEditButtons[mwCustomEditButtons.length] = {
      "imageFile": "https://images.wikia.nocookie.net/neoxadventures/es/images/3/36/Icono_Tramas.png",
@@ -180,14 +180,13 @@ if (mwCustomEditButtons) {
      "tagOpen": "—",
      "tagClose": ""};    
 } 
- 
-document.write('<script type="text/javascript" src="' + '/index.php?title=MediaWiki:Functions.js&action=raw&ctype=text/javascript"></script>');
 
-/*************************************************************/
-/****                   Comentarios de fb                 ****/
-/****https://developers.facebook.com/docs/plugins/comments/***/
-/*************************************************************/
+/***************************************************
+ * Comentarios de Facebook
+ * Desactivado
+ ***************************************************/
 
+/*
 (function(d, s, id) {
   var js, fjs = d.getElementsByTagName(s)[0];
   if (d.getElementById(id)) return;
@@ -195,6 +194,7 @@ document.write('<script type="text/javascript" src="' + '/index.php?title=MediaW
   js.src = "//connect.facebook.net/es_ES/all.js#xfbml=1&appId=607147322650183";
   fjs.parentNode.insertBefore(js, fjs);
 }(document, 'script', 'facebook-jssdk'));
+*/
 
 /***************************************************/
 /**** Impedir el renombrado de página de usuario****/
@@ -263,3 +263,558 @@ window.pPreview.noimage = "https://vignette.wikia.nocookie.net/neoxadventures/im
 window.pPreview.tlen = 1000;
 window.pPreview.wholepage = true;
 ***/
+
+/**************************************************
+ * NeoXAdventures
+ * Tablas cronológicas dinámicas
+ **************************************************/
+
+(function () {
+
+    'use strict';
+
+    
+// Comprobación de carga del JavaScript
+
+console.info('[NeoX] JavaScript de cronologías cargado');
+
+// Detectar las tablas cronológicas
+
+function detectarCronologias() {
+
+    var tablas = document.querySelectorAll(
+        'table.neox-cronologia'
+    );
+
+    console.info(
+        '[NeoX] Tablas cronológicas encontradas:',
+        tablas.length
+    );
+
+    tablas.forEach(function (tabla) {
+
+        inicializarCronologia(tabla);
+
+    });
+
+}
+
+// Inicialización de MediaWiki
+
+mw.hook('wikipage.content').add(function () {
+
+    detectarCronologias();
+
+});
+
+// Inicialización alternativa
+
+if (document.readyState === 'loading') {
+
+    document.addEventListener(
+        'DOMContentLoaded',
+        detectarCronologias
+    );
+
+} else {
+
+    detectarCronologias();
+
+}
+
+
+    /**********************************************
+     * FUNCIONES AUXILIARES
+     **********************************************/
+
+    function normalizar(texto) {
+
+        return String(texto || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+    }
+
+    function crearElemento(tipo, clase, texto) {
+
+        var elemento = document.createElement(tipo);
+
+        if (clase) {
+            elemento.className = clase;
+        }
+
+        if (texto !== undefined) {
+            elemento.textContent = texto;
+        }
+
+        return elemento;
+
+    }
+
+    function obtenerTexto(celda) {
+
+        if (!celda) {
+            return '';
+        }
+
+        var textos = [celda.textContent];
+
+        celda.querySelectorAll('[title], img[alt]').forEach(
+            function (elemento) {
+
+                textos.push(
+                    elemento.getAttribute('title') || ''
+                );
+
+                textos.push(
+                    elemento.getAttribute('alt') || ''
+                );
+
+            }
+        );
+
+        return normalizar(textos.join(' '));
+
+    }
+
+    /**********************************************
+     * INICIALIZACIÓN DE LA TABLA
+     **********************************************/
+
+    function inicializarCronologia(tabla) {
+
+        if (tabla.dataset.neoxInicializada === 'si') {
+            return;
+        }
+
+        if (!tabla.rows.length) {
+            return;
+        }
+
+        var cabecera = tabla.rows[0];
+
+        var columnas = Array.from(cabecera.cells);
+
+        if (!columnas.length) {
+            return;
+        }
+
+        tabla.dataset.neoxInicializada = 'si';
+
+        var indices = {};
+
+        columnas.forEach(function (celda, indice) {
+
+            indices[normalizar(celda.textContent)] = indice;
+
+        });
+
+        var indiceTrama = indices['trama'];
+        var indiceForo = indices['foro'];
+        var indiceEstado = indices['estado'];
+
+        function obtenerFilas() {
+
+            return Array.from(tabla.rows).filter(
+                function (fila) {
+
+                    return fila !== cabecera
+                        && fila.cells.length === columnas.length
+                        && fila.cells[0].tagName === 'TD';
+
+                }
+            );
+
+        }
+
+        /******************************************
+         * PANEL DE CONTROLES
+         ******************************************/
+
+        var panel = crearElemento(
+            'div',
+            'neox-cronologia-controles'
+        );
+
+        var titulo = crearElemento(
+            'div',
+            'neox-controles-titulo',
+            'Opciones de consulta'
+        );
+
+        panel.appendChild(titulo);
+
+        var filtros = crearElemento(
+            'div',
+            'neox-cronologia-filtros'
+        );
+
+        panel.appendChild(filtros);
+
+        /******************************************
+         * BUSCADOR
+         ******************************************/
+
+        var grupoBusqueda = crearElemento(
+            'label',
+            'neox-control-grupo'
+        );
+
+        grupoBusqueda.appendChild(
+            crearElemento('span', '', 'Buscar')
+        );
+
+        var buscador = crearElemento(
+            'input',
+            'neox-cronologia-buscador'
+        );
+
+        buscador.type = 'search';
+
+        buscador.placeholder =
+            'Trama, personaje, foro...';
+
+        grupoBusqueda.appendChild(buscador);
+
+        filtros.appendChild(grupoBusqueda);
+
+        /******************************************
+         * FILTROS DESPLEGABLES
+         ******************************************/
+
+        function crearFiltro(indice, titulo, textoInicial) {
+
+            if (indice === undefined) {
+                return null;
+            }
+
+            var grupo = crearElemento(
+                'label',
+                'neox-control-grupo'
+            );
+
+            grupo.appendChild(
+                crearElemento('span', '', titulo)
+            );
+
+            var selector = crearElemento('select');
+
+            var opcionInicial = crearElemento(
+                'option',
+                '',
+                textoInicial
+            );
+
+            opcionInicial.value = '';
+
+            selector.appendChild(opcionInicial);
+
+            var valores = new Map();
+
+            obtenerFilas().forEach(function (fila) {
+
+                var texto = fila.cells[indice]
+                    .textContent.trim();
+
+                if (texto && texto !== '—') {
+
+                    valores.set(
+                        normalizar(texto),
+                        texto
+                    );
+
+                }
+
+            });
+
+            Array.from(valores.entries())
+                .sort(function (a, b) {
+
+                    return a[1].localeCompare(b[1], 'es');
+
+                })
+                .forEach(function (valor) {
+
+                    var opcion = crearElemento(
+                        'option',
+                        '',
+                        valor[1]
+                    );
+
+                    opcion.value = valor[0];
+
+                    selector.appendChild(opcion);
+
+                });
+
+            grupo.appendChild(selector);
+
+            filtros.appendChild(grupo);
+
+            selector.addEventListener(
+                'change',
+                aplicarFiltros
+            );
+
+            return selector;
+
+        }
+
+        var filtroForo = crearFiltro(
+            indiceForo,
+            'Foro',
+            'Todos los foros'
+        );
+
+        var filtroEstado = crearFiltro(
+            indiceEstado,
+            'Estado de conservación',
+            'Todos los estados'
+        );
+
+        /******************************************
+         * COLUMNAS VISIBLES
+         ******************************************/
+
+        var opciones = crearElemento(
+            'details',
+            'neox-columnas-opciones'
+        );
+
+        opciones.appendChild(
+            crearElemento(
+                'summary',
+                '',
+                'Mostrar / ocultar columnas'
+            )
+        );
+
+        var listaColumnas = crearElemento(
+            'div',
+            'neox-columnas-lista'
+        );
+
+        opciones.appendChild(listaColumnas);
+
+        var casillas = [];
+
+        columnas.forEach(function (celda, indice) {
+
+            var nombre = celda.textContent.trim();
+
+            var etiqueta = crearElemento(
+                'label',
+                'neox-columna-opcion'
+            );
+
+            var casilla = crearElemento('input');
+
+            casilla.type = 'checkbox';
+            casilla.checked = true;
+
+            // La columna Trama siempre permanece visible.
+
+            if (indice === indiceTrama) {
+                casilla.disabled = true;
+            }
+
+            etiqueta.appendChild(casilla);
+
+            etiqueta.appendChild(
+                document.createTextNode(' ' + nombre)
+            );
+
+            listaColumnas.appendChild(etiqueta);
+
+            casillas.push(casilla);
+
+            casilla.addEventListener(
+                'change',
+                aplicarColumnas
+            );
+
+        });
+
+        panel.appendChild(opciones);
+
+        /******************************************
+         * CONTADOR Y RESTABLECIMIENTO
+         ******************************************/
+
+        var acciones = crearElemento(
+            'div',
+            'neox-cronologia-acciones'
+        );
+
+        var contador = crearElemento(
+            'span',
+            'neox-cronologia-contador'
+        );
+
+        contador.setAttribute('aria-live', 'polite');
+
+        acciones.appendChild(contador);
+
+        var boton = crearElemento(
+            'button',
+            'neox-cronologia-restablecer',
+            'Restablecer'
+        );
+
+        boton.type = 'button';
+
+        acciones.appendChild(boton);
+
+        panel.appendChild(acciones);
+
+        /******************************************
+         * MOSTRAR Y OCULTAR COLUMNAS
+         ******************************************/
+
+        function aplicarColumnas() {
+
+            Array.from(tabla.rows).forEach(function (fila) {
+
+                if (fila.cells.length !== columnas.length) {
+                    return;
+                }
+
+                Array.from(fila.cells).forEach(
+                    function (celda, indice) {
+
+                        celda.classList.toggle(
+                            'neox-columna-oculta',
+                            !casillas[indice].checked
+                        );
+
+                    }
+                );
+
+            });
+
+        }
+
+        /******************************************
+         * APLICAR FILTROS
+         ******************************************/
+
+        function aplicarFiltros() {
+
+            var consulta = normalizar(buscador.value);
+
+            var palabras = consulta
+                ? consulta.split(' ')
+                : [];
+
+            var foro = filtroForo
+                ? filtroForo.value
+                : '';
+
+            var estado = filtroEstado
+                ? filtroEstado.value
+                : '';
+
+            var filas = obtenerFilas();
+
+            var visibles = 0;
+
+            filas.forEach(function (fila) {
+
+                var contenido = Array.from(fila.cells)
+                    .map(obtenerTexto)
+                    .join(' ');
+
+                var coincideBusqueda = palabras.every(
+                    function (palabra) {
+
+                        return contenido.includes(palabra);
+
+                    }
+                );
+
+                var coincideForo = !foro
+                    || normalizar(
+                        fila.cells[indiceForo].textContent
+                    ) === foro;
+
+                var coincideEstado = !estado
+                    || normalizar(
+                        fila.cells[indiceEstado].textContent
+                    ) === estado;
+
+                var visible = coincideBusqueda
+                    && coincideForo
+                    && coincideEstado;
+
+                fila.classList.toggle(
+                    'neox-fila-oculta',
+                    !visible
+                );
+
+                if (visible) {
+                    visibles++;
+                }
+
+            });
+
+            contador.textContent =
+                'Mostrando ' + visibles
+                + ' de ' + filas.length
+                + ' tramas';
+
+        }
+
+        /******************************************
+         * EVENTOS
+         ******************************************/
+
+        buscador.addEventListener(
+            'input',
+            aplicarFiltros
+        );
+
+        boton.addEventListener('click', function () {
+
+            buscador.value = '';
+
+            if (filtroForo) {
+                filtroForo.value = '';
+            }
+
+            if (filtroEstado) {
+                filtroEstado.value = '';
+            }
+
+            casillas.forEach(function (casilla) {
+
+                casilla.checked = true;
+
+            });
+
+            aplicarColumnas();
+            aplicarFiltros();
+
+        });
+
+        /******************************************
+         * INSERTAR EL PANEL
+         ******************************************/
+
+        var contenedor = tabla.closest(
+            '.neox-cronologia-contenedor'
+        ) || tabla;
+
+        contenedor.parentNode.insertBefore(
+            panel,
+            contenedor
+        );
+
+        aplicarColumnas();
+        aplicarFiltros();
+
+    }
+
+})();

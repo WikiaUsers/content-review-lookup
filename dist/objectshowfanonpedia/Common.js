@@ -21,3 +21,7 @@ window.MessageBlock = {
 window.TBL_GROUP = "objectshows-en";
 window.TBL_CONTRIBS = true;   // Special:Contributions
 window.TBL_ACTIVITY = true;   // Special:UserProfileActivity
+
+// [[w:dev:LinkPreview]] customization
+window.pPreview = $.extend(true, window.pPreview, {RegExp: (window.pPreview || {}).RegExp || {} });
+window.pPreview.noimage = 'https://static.wikia.nocookie.net/battlefordreamislandfanfiction/images/6/6d/No_image.png/revision/latest?cb=20261130030710';

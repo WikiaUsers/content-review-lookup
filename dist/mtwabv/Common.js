@@ -1,6 +1,6 @@
 /* ============================================================================
  * MY THREE WIVES ARE BEAUTIFUL VAMPIRES WIKI — COMMON.JS
- * AUDITED CONSOLIDATED VERSION — 2026-11-22
+ * AUDITED CONSOLIDATED VERSION — 2026-12-02
  *
  * Includes (search for the module title below):
  *   01. Reading progress / Back-to-top / section-link controls
@@ -10,7 +10,7 @@
  *   05. Lineage viewer with Fit / manual zoom
  *   06. Homepage character portrait floating pop-out
  *   07. Victor Elderblood Gallery V3
- *   08. Fandom utility imports: ReferencePopups / CategorySorter / SearchSuggest
+ *   08. Fandom utility imports: ReferencePopups / CategorySorter / optional SearchSuggest
  *   09. Keyboard search shortcuts (/ and Ctrl/Cmd+K)
  *   10. Red-link target tooltips
  *   11. Section-aware article URLs
@@ -27,6 +27,7 @@
  *   22. Gallery original-file lookup (same-wiki imageinfo API; on demand)
  *   23. Deep links into tabs, collapsible sections, references and filtered rows
  *   24. Chapter-to-sub-arc finder for the MTW chronology
+ *   25. LinkPreview integration for Victor’s navigation and MTW preview controls
  *
  * Reader navigation works with closed chronology sections and supported tab panels.
  * Existing category imports, gallery layouts, bookmarks and configuration are retained.
@@ -37,8 +38,8 @@
  *   originalImages: false, anchorRecovery: false, chapterFinder: false } before
  * this file to opt out of those features.
  * External imports can be disabled individually via MTWExtraReaderConfig:
- * referencePopups, categorySorter, searchSuggest (each defaults to enabled).
- * Disable the matching option if already loaded through MediaWiki:ImportJS.
+ * referencePopups and categorySorter default on. SearchSuggest is loaded by
+ * MediaWiki:ImportJS. Set searchSuggest: true for a standalone Common.js import.
  * Set MTWExtraReaderConfig.sectionAwareUrls = true to enable URL auto-updates;
  * they now default off so copied reference/deep links remain stable.
  *
@@ -82,6 +83,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     };
 
     var article, bar, fill, topButton, statusNode, frame, articleObserver;
+    var importedTopButton = null;
     var card, media, image, titleNode, extractNode, eyebrow, openLink;
     var current = null, pending = null, hoverTimer = null, hideTimer = null, serial = 0;
     var keyboardInput = false, restoringFocus = false, apiReady = null;
@@ -136,8 +138,12 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
                 positionCard();
             }
 
-            var active = normalPage() && article && article.isConnected;
-            var showTop = !!active && window.scrollY > CFG.topOffset;
+            var active = Boolean(normalPage() && article && article.isConnected);
+            var showTop = active && window.scrollY > CFG.topOffset;
+            // Keep one top control on articles. The imported widget still serves other pages.
+            if (importedTopButton && importedTopButton.hidden !== active) {
+                importedTopButton.hidden = active;
+            }
 
             topButton.hidden = !showTop;
             topButton.classList.toggle('mtw-back-to-top--visible', showTop);
@@ -202,6 +208,12 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         document.body.appendChild(bar);
         document.body.appendChild(topButton);
         document.body.appendChild(statusNode);
+        if (mw.hook) {
+            mw.hook('dev.BackToTopButton').add(function ($wrapper) {
+                importedTopButton = $wrapper && $wrapper[0];
+                scheduleUpdate();
+            });
+        }
 
         topButton.addEventListener('click', function () {
             var h1 = document.querySelector('.page-header__title, #firstHeading, main h1, h1');
@@ -446,7 +458,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         if (
             !target ||
             !target.closest ||
-            target.closest('.mtw-no-preview') ||
+            target.closest('.mtw-no-preview, body.rootpage-Victor_Elderblood .mtw-character-nav') ||
             target.closest('.mtw-home-characters')
         ) {
             return null;
@@ -556,87 +568,68 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         return apiReady;
     }
 
+    function previewIntro(markup) {
+        // Template contents stay inert. Only plain text is copied to the hover card.
+        var template = document.createElement('template');
+        template.innerHTML = markup || '';
+        var content = template.content;
+        content.querySelectorAll(
+            'script,style,table,aside,figure,blockquote,nav,header,footer,form,.infobox,.portable-infobox,' +
+            '.ambox,.hatnote,.toc,.thumb,.navbox,.reference,.mw-editsection,.mw-collapsible-toggle,' +
+            '.mtw-spoiler-notice,.mtw-character-nav,.mtw-page-quote,.mtw-abilities-nav,[role="navigation"]'
+        ).forEach(function (element) { element.remove(); });
+
+        // Some custom article headers use a div for their introductory sentence.
+        var passages = content.querySelectorAll('p,[class$="-lead"],[class$="__lead"]');
+        for (var i = 0; i < passages.length; i++) {
+            var passage = passages[i].querySelector('p') || passages[i];
+            var text = passage.textContent.replace(/\s+/g, ' ').trim();
+            if (text.length >= 30) { return text.slice(0, CFG.apiChars); }
+        }
+        return '';
+    }
+
     function previewData(name) {
         if (cache.has(name)) {
             return cache.get(name);
         }
 
-        var p =
-            getApi().then(
-                function (api) {
-                    return api.get({
-                        action: 'query',
-                        format: 'json',
-                        titles: name,
-                        redirects: 1,
-                        prop: 'extracts|pageimages',
-                        exintro: 1,
-                        explaintext: 1,
-                        exchars:
-                            CFG.apiChars,
-                        piprop:
-                            'thumbnail',
-                        pithumbsize:
-                            CFG.thumbSize
-                    });
+        var p = getApi().then(function (api) {
+            return Promise.resolve(api.get({
+                action: 'query', formatversion: 2, titles: name, redirects: 1,
+                prop: 'pageimages|pageprops', ppprop: 'fandomdescription',
+                piprop: 'thumbnail', pithumbsize: CFG.thumbSize
+            })).then(function (data) {
+                var page = data && data.query && data.query.pages && data.query.pages[0];
+                if (!page || page.missing || page.invalid) {
+                    throw new Error('Article unavailable');
                 }
-            ).then(function (data) {
-                var pages =
-                    data &&
-                    data.query &&
-                    data.query.pages;
-
-                var page =
-                    pages &&
-                    pages[
-                        Object.keys(
-                            pages
-                        )[0]
-                    ];
-
-                if (
-                    !page ||
-                    page.missing !== undefined ||
-                    page.invalid !== undefined
-                ) {
-                    throw new Error(
-                        'Article unavailable'
-                    );
-                }
-
-                return {
-                    title:
-                        page.title ||
-                        name,
-
-                    extract:
-                        page.extract ||
-                        '',
-
-                    thumbnail:
-                        page.thumbnail &&
-                        page.thumbnail.source ||
-                        ''
+                var preview = {
+                    title: page.title || name,
+                    extract: page.pageprops && page.pageprops.fandomdescription || '',
+                    thumbnail: page.thumbnail && page.thumbnail.source || ''
                 };
-            }).catch(function (e) {
-                if (cache.get(name) === p) { cache.delete(name); }
-                throw e;
+                if (preview.extract.trim()) { return preview; }
+
+                // Fandom has no TextExtracts module. Request only the article's lead section.
+                return Promise.resolve(api.get({
+                    action: 'parse', formatversion: 2, page: preview.title,
+                    section: 0, prop: 'text', redirects: 1, disableeditsection: 1, disabletoc: 1
+                })).then(function (data) {
+                    preview.extract = previewIntro(data && data.parse && data.parse.text);
+                    return preview;
+                }).catch(function () {
+                    if (cache.get(name) === p) { cache.delete(name); }
+                    return preview;
+                });
             });
+        }).catch(function (error) {
+            if (cache.get(name) === p) { cache.delete(name); }
+            throw error;
+        });
 
-        cache.set(
-            name,
-            p
-        );
-
-        if (
-            cache.size >
-            100
-        ) {
-            cache.delete(
-                cache.keys().next().value
-            );
-        }
-
+        cache.set(name, p);
+        if (cache.size > 100) { cache.delete(cache.keys().next().value); }
         return p;
     }
 
@@ -1238,6 +1231,11 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
                     return;
                 }
 
+                // LinkPreview binds mouseenter directly on anchors. Claim only this local card.
+                var link = e.target.closest('a[href]');
+                if (link && window.pPreview && window.jQuery && normalPage()) {
+                    window.jQuery(link).off('mouseenter.pp mouseleave.pp');
+                }
                 cancelHide();
 
                 clearTimeout(
@@ -1261,7 +1259,8 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
                         },
                         CFG.previewShowDelay
                     );
-            }
+            },
+            true
         );
 
         root.addEventListener(
@@ -2841,17 +2840,16 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
                 }
                 document.documentElement.classList.add('mtw-character-float-ready');
 
-                if (
-                    event.relatedTarget &&
-                    card.contains(
-                        event.relatedTarget
-                    )
-                ) {
-                    return;
+                if (!event.relatedTarget || !card.contains(event.relatedTarget)) {
+                    showFloat(card);
                 }
-
-                showFloat(card);
-            }
+                // A gallery may have separate thumbnail and caption links in one card.
+                var link = event.target.closest('a[href]');
+                if (link && activeCard === card && window.pPreview && window.jQuery && canPreviewDirectory()) {
+                    window.jQuery(link).off('mouseenter.pp mouseleave.pp');
+                }
+            },
+            true
         );
 
         directory.addEventListener(
@@ -3307,7 +3305,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
  *   08. Stable Fandom Developers Wiki utilities
  *       - ReferencePopups on normal article views
  *       - CategorySorter on normal article views
- *       - SearchSuggest on Special:Search only
+ *       - Optional SearchSuggest on Special:Search when not supplied by ImportJS
  *   09. Keyboard search shortcut (/ or Ctrl/Cmd+K)
  *   10. Helpful red-link target tooltips
  *   11. Section-aware article URLs while reading
@@ -3374,7 +3372,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
             }
         }
 
-        if (special === 'Search' && (window.MTWExtraReaderConfig || {}).searchSuggest !== false) {
+        if (special === 'Search' && (window.MTWExtraReaderConfig || {}).searchSuggest === true) {
             articles.push('u:dev:MediaWiki:SearchSuggest/code.js');
         }
 
@@ -4177,7 +4175,6 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     else { start(); }
 }(window, document, window.mw));
 
-;
 /* ============================================================================
  * [MTW-JS-018] READING TIME / [MTW-JS-019] READER DISPLAY PREFERENCES
  * Custom local modules for MediaWiki:Common.js, not Dev Wiki imports.
@@ -4687,12 +4684,22 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         });
         return controlClick(toggle);
     }
+    // Some of the published archive's fragment IDs are empty markers immediately
+    // before a section. Resolve them to the same native fold as an ID on the section.
+    function archiveDestination(target) {
+        if (target.matches('#ability-index > p > span[id]:only-child') && !target.textContent.trim()) {
+            var next = target.parentElement.nextElementSibling;
+            if (next && next.matches('.mtw-ability-section.mw-collapsible')) { return next; }
+        }
+        return target;
+    }
     function revealAnchor(hash) {
         var visit = ++recoveryId;
         if (config.anchorRecovery === false || !readerView() || !root || !root.isConnected) { return; }
         var target = hashTarget(hash);
         if (!target || !root.contains(target) || target.closest(spoilers) ||
             root.matches('.mtw-no-reader-tools') || root.querySelector('.mtw-no-reader-tools')) { return; }
+        target = archiveDestination(target);
         var changed = false, containers = [];
         for (var p = target; p && p !== root; p = p.parentElement) { containers.push(p); }
         containers.reverse().forEach(function (parent) {
@@ -4723,6 +4730,16 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         }
         requestAnimationFrame(scrollWhenVisible);
     }
+    function recoverInitialAnchor() {
+        if (!initialHash || location.hash !== initialHash || !root) { return; }
+        var target = hashTarget(initialHash);
+        if (!target || !root.contains(target)) { return; }
+        var dest = archiveDestination(target);
+        var closed = 'details:not([open]),.mw-collapsible.mw-collapsed';
+        if (dest.closest(closed) || !dest.getClientRects().length) { revealAnchor(initialHash); }
+        // Keep the fragment pending until native collapsibles have been initialized.
+        if (dest.getClientRects().length && !dest.closest(closed)) { initialHash = ''; }
+    }
     function refresh() {
         var next = readerView() && (document.querySelector('.page-content .mw-parser-output') ||
             document.querySelector('.mw-parser-output'));
@@ -4745,29 +4762,17 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
             }
         }
         if (initialHash && location.hash === initialHash) {
-            // Fandom can enhance its tab controls after the first article render.
-            var initialTarget = hashTarget(initialHash);
-            if (initialTarget && root.contains(initialTarget)) {
-                if (initialTarget.getClientRects().length && !initialTarget.closest('details:not([open])')) {
-                    initialHash = '';
-                } else { revealAnchor(initialHash); }
-            }
+            recoverInitialAnchor();
         } else if (newRoot && location.hash) { revealAnchor(location.hash); }
     }
     function start() {
         refresh();
         if (mw.hook) { mw.hook('wikipage.content').add(refresh); }
         if (config.anchorRecovery === false) { return; }
+        // Fandom fires this hook after makeCollapsible attaches its native widget.
+        if (mw.hook) { mw.hook('wikipage.collapsibleContent').add(recoverInitialAnchor); }
         if (initialHash && document.readyState !== 'complete') {
-            window.addEventListener('load', function () {
-                if (initialHash && location.hash === initialHash) {
-                    var target = hashTarget(initialHash);
-                    if (target && (!target.getClientRects().length || target.closest('details:not([open])'))) {
-                        revealAnchor(initialHash);
-                    }
-                }
-                initialHash = '';
-            }, {once:true});
+            window.addEventListener('load', recoverInitialAnchor, {once:true});
         }
         window.addEventListener('hashchange', function () {
             initialHash = ''; revealAnchor(location.hash);
@@ -4953,3 +4958,29 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start, {once:true}); }
     else { start(); }
 }(window.mw));
+
+
+/* [MTW-JS-025] Keep the generic LinkPreview tool away from Victor’s navigation and controls
+   that explicitly opt out of previews. The article and gallery handlers above
+   arbitrate linked cards individually when their local preview is available. */
+(function (mw, $) {
+    'use strict';
+    if (!mw || !mw.hook || !$ || window.__mtwLinkPreviewBridge) { return; }
+    window.__mtwLinkPreviewBridge = true;
+    mw.hook('ppreview.ready').add(function (settings) {
+        var navigation = 'body.rootpage-Victor_Elderblood .mtw-character-nav';
+        if (!settings || !settings.RegExp || !Array.isArray(settings.RegExp.iparents)) { return; }
+        [navigation, '.mtw-no-preview'].forEach(function (selector) {
+            if (settings.RegExp.iparents.indexOf(selector) < 0) { settings.RegExp.iparents.push(selector); }
+        });
+        if (Array.isArray(settings.RegExp.iclasses) && settings.RegExp.iclasses.indexOf('mtw-no-preview') < 0) {
+            settings.RegExp.iclasses.push('mtw-no-preview');
+        }
+        // Its first pass may have run before the ready hook. Later content uses the exclusions above.
+        var links = $(navigation + ' a, .mtw-no-preview a, a.mtw-no-preview');
+        links.off('mouseenter.pp mouseleave.pp');
+        if (window.ppViewportObserver && typeof window.ppViewportObserver.unobserve === 'function') {
+            links.each(function () { window.ppViewportObserver.unobserve(this); });
+        }
+    });
+}(window.mw, window.jQuery));

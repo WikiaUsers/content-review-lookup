@@ -2,6 +2,7 @@
  * Book Information Popup Module (English Version)
  * Extracts volume data from English volume tables and loads
  * Summary + Chapters from corresponding File pages.
+ * Automatically maintains categories for missing sections.
  */
 (function (global, $) {
 
@@ -55,15 +56,17 @@
         var html = ['<div class="book-info-container">'];
 
         html.push('<div class="volume-list">');
+
         volumes.forEach(function (vol, index) {
             html.push(
                 '<div class="volume-list-item" data-index="',
                 index,
                 '">',
-                vol.name,
+                mw.html.escape(vol.name),
                 '</div>'
             );
         });
+
         html.push('</div>');
 
         html.push(
@@ -119,37 +122,38 @@
     }
 
     function fixLazyLoadedImages(html) {
-    if (!html) return html;
+        if (!html) return html;
 
-    var $temp = $('<div>').html(html);
+        var $temp = $('<div>').html(html);
 
-    $temp.find('img').each(function () {
-        var $img = $(this);
+        $temp.find('img').each(function () {
+            var $img = $(this);
 
-        // Grab data-src or data-srcset if present
-        var dataSrc = $img.attr('data-src') || $img.attr('data-srcset');
+            var dataSrc = $img.attr('data-src') || $img.attr('data-srcset');
 
-        if (dataSrc) {
-            $img.attr('src', dataSrc)           // force actual src load
-                .removeAttr('data-src')         // remove lazyload attribute
-                .removeAttr('data-srcset')     // remove srcset if used
-                .removeClass('lazyload')        // remove lazyload class
-                .css({
-                    opacity: 1,                 // make visible
-                    display: 'block'            // force block display
-                });
-        }
-    });
+            if (dataSrc) {
+                $img.attr('src', dataSrc)
+                    .removeAttr('data-src')
+                    .removeAttr('data-srcset')
+                    .removeClass('lazyload')
+                    .css({
+                        opacity: 1,
+                        display: 'block'
+                    });
+            }
+        });
 
-    return $temp.html();
-}
+        return $temp.html();
+    }
 
     function extractCoverUrl($cell) {
         try {
             var $img = $cell.find('img');
+
             if ($img.length) {
                 return $img.attr('data-src') || $img.attr('src') || '';
             }
+
             return '';
         } catch (e) {
             console.error('Error extracting cover URL:', e);
@@ -162,6 +166,7 @@
 
         $rows.each(function () {
             var $headerCell = $(this).find('th:first');
+
             if ($headerCell.length && $headerCell.text().trim() === headerText) {
                 found = this;
                 return false;
@@ -172,64 +177,74 @@
     }
 
     function loadVolumeDetails(volume, $detailsContainer) {
-    if (!$detailsContainer.length) return;
+        if (!$detailsContainer.length) return;
 
-    $detailsContainer.empty().html('<div class="book-info-loading">Loading...</div>');
+        $detailsContainer.empty().html('<div class="book-info-loading">Loading...</div>');
 
-    var imageName = extractImageName(volume.coverUrl);
-    var isPlaceholder = !imageName;
+        var imageName = extractImageName(volume.coverUrl);
+        var isPlaceholder = !imageName;
 
-    // Fallback to placeholder if no image name
-    if (isPlaceholder) {
-        imageName = 'Placeholder Poster.png';  // your wiki's placeholder file
+        if (isPlaceholder) {
+            imageName = 'Placeholder Poster.png';
+        }
+
+        var coverSrc = isPlaceholder
+            ? 'https://static.wikia.nocookie.net/yuripedia/images/0/09/Placeholder_Poster.png/revision/latest?cb=20260207031906'
+            : volume.coverUrl;
+
+        var detailsHtml = [
+            '<div class="volume-detail">',
+            '<div class="volume-cover">',
+            '<img src="' + mw.html.escape(coverSrc) + '" alt="' + (isPlaceholder ? 'Placeholder' : mw.html.escape(volume.name)) + '" style="width:200px; height:auto;">',
+            '</div>',
+            '<h3 class="volume-title">', mw.html.escape(volume.name), '</h3>',
+            '<div class="volume-jp-release"><strong>Japanese Release:</strong> ', mw.html.escape(volume.jpRelease) || '—', '</div>',
+            '<div class="volume-en-release"><strong>English Release:</strong> ', mw.html.escape(volume.enRelease) || '—', '</div>',
+            '<div class="volume-jp-isbn"><strong>JP ISBN:</strong> ', mw.html.escape(volume.jpISBN) || '—', '</div>',
+            '<div class="volume-en-isbn"><strong>EN ISBN:</strong> ', mw.html.escape(volume.enISBN) || '—', '</div>',
+            '<div class="volume-summary">',
+            '<span>Summary</span>',
+            '<div class="summary-content book-info-loading-content">Loading...</div>',
+            '</div>',
+            '<div class="volume-chapters">',
+            '<div class="chapters-content book-info-loading-content">Loading...</div>',
+            '</div>',
+            '</div>'
+        ].join('');
+
+        $detailsContainer.html(detailsHtml);
+
+        var $summary = $detailsContainer.find('.summary-content');
+        var $chapters = $detailsContainer.find('.chapters-content');
+
+        if (imageName) {
+            mw.loader.using(['jquery.makeCollapsible', 'mediawiki.util'], function () {
+                loadPageSections(
+                    'File:' + imageName,
+                    $summary,
+                    $chapters,
+                    !isPlaceholder
+                );
+            });
+        } else {
+            $summary.html('<em>(Summary not available)</em>');
+            $chapters.html('<em>(Chapters not available)</em>');
+        }
     }
-
-    // Build HTML - always show table data, use placeholder cover if needed
-    var coverSrc = isPlaceholder 
-        ? 'https://static.wikia.nocookie.net/yuripedia/images/0/09/Placeholder_Poster.png/revision/latest?cb=20260207031906'
-        : volume.coverUrl;
-
-    var detailsHtml = [
-        '<div class="volume-detail">',
-        '<div class="volume-cover">',
-        '<img src="' + coverSrc + '" alt="' + (isPlaceholder ? 'Placeholder' : volume.name) + '" style="width:200px; height:auto;">',
-        '</div>',
-        '<h3 class="volume-title">', volume.name, '</h3>',
-        '<div class="volume-jp-release"><strong>Japanese Release:</strong> ', volume.jpRelease || '—', '</div>',
-        '<div class="volume-en-release"><strong>English Release:</strong> ', volume.enRelease || '—', '</div>',
-        '<div class="volume-jp-isbn"><strong>JP ISBN:</strong> ', volume.jpISBN || '—', '</div>',
-        '<div class="volume-en-isbn"><strong>EN ISBN:</strong> ', volume.enISBN || '—', '</div>',
-        '<div class="volume-summary">',
-        '<span>Summary</span>',
-        '<div class="summary-content book-info-loading-content">Loading...</div>',
-        '</div>',
-        '<div class="volume-chapters">',
-        '<div class="chapters-content book-info-loading-content">Loading...</div>',
-        '</div>',
-        '</div>'
-    ].join('');
-
-    $detailsContainer.html(detailsHtml);
-
-    // Always try to load Summary + Chapters if there's an image name (real or placeholder)
-    if (imageName) {
-        mw.loader.using(['jquery.makeCollapsible', 'mediawiki.util'], function () {
-            loadPageSection('File:' + imageName, 'Summary', $detailsContainer.find('.summary-content'));
-            loadPageSection('File:' + imageName, 'Chapters', $detailsContainer.find('.chapters-content'));
-        });
-    } else {
-        $detailsContainer.find('.summary-content').html('<em>(Summary not available)</em>');
-        $detailsContainer.find('.chapters-content').html('<em>(Chapters not available)</em>');
-    }
-}
 
     function extractImageName(url) {
         if (!url) return '';
+
         var match = url.match(/[^\/]+\.(jpg|png|jpeg|gif)/i);
+
         return match ? decodeURIComponent(match[0]) : '';
     }
 
-    function loadPageSection(pageTitle, sectionTitle, $container) {
+    /**
+     * Loads both Summary and Chapters from a File page.
+     * Checks both sections before updating maintenance categories.
+     */
+    function loadPageSections(pageTitle, $summary, $chapters, categorize) {
         $.ajax({
             url: mw.util.wikiScript('api'),
             data: {
@@ -239,26 +254,134 @@
                 format: 'json'
             },
             dataType: 'json',
+
             success: function (data) {
                 if (!data.parse || !data.parse.sections) {
-                    $container.html('<div class="book-info-error">Failed to load page data.</div>');
+                    $summary.html('<div class="book-info-error">Failed to load page data.</div>');
+                    $chapters.html('<div class="book-info-error">Failed to load page data.</div>');
                     return;
                 }
 
-                var target = data.parse.sections.find(function (sec) {
-                    return sec.line === sectionTitle;
+                var sections = data.parse.sections;
+
+                var summarySection = sections.find(function (sec) {
+                    return sec.line === 'Summary';
                 });
 
-                if (!target) {
-                    $container.html('<div class="book-info-no-content">Section "' + sectionTitle + '" not found.</div>');
+                var chaptersSection = sections.find(function (sec) {
+                    return sec.line === 'Chapters';
+                });
+
+                if (summarySection) {
+                    loadSectionContent(pageTitle, summarySection.index, $summary);
+                } else {
+                    $summary.html('<div class="book-info-no-content">Section "Summary" not found.</div>');
+                }
+
+                if (chaptersSection) {
+                    loadSectionContent(pageTitle, chaptersSection.index, $chapters);
+                } else {
+                    $chapters.html('<div class="book-info-no-content">Section "Chapters" not found.</div>');
+                }
+
+                if (categorize) {
+                    updateMissingSectionCategories(
+                        pageTitle,
+                        !summarySection,
+                        !chaptersSection
+                    );
+                }
+            },
+
+            error: function () {
+                $summary.html('<div class="book-info-error">Failed to load section.</div>');
+                $chapters.html('<div class="book-info-error">Failed to load section.</div>');
+            }
+        });
+    }
+
+    /**
+     * Updates both maintenance categories in a single API edit.
+     */
+    function updateMissingSectionCategories(pageTitle, missingSummary, missingChapters) {
+        var categories = {
+            summary: 'Books Missing Summaries',
+            chapters: 'Books Missing Chapters'
+        };
+
+        mw.loader.using('mediawiki.api', function () {
+            var api = new mw.Api();
+
+            api.get({
+                action: 'query',
+                prop: 'revisions',
+                titles: pageTitle,
+                rvprop: 'ids|content',
+                rvslots: 'main'
+            }).then(function (data) {
+                var pages = data.query.pages;
+                var page = Object.values(pages)[0];
+
+                if (!page || !page.revisions || !page.revisions.length) {
+                    console.warn('Could not retrieve File page:', pageTitle);
                     return;
                 }
 
-                loadSectionContent(pageTitle, target.index, $container);
-            },
-            error: function () {
-                $container.html('<div class="book-info-error">Failed to load section.</div>');
-            }
+                var revision = page.revisions[0];
+
+                var content = revision.slots && revision.slots.main
+                    ? (revision.slots.main.content || revision.slots.main['*'])
+                    : revision['*'];
+
+                if (typeof content !== 'string') {
+                    console.error('Could not read File page content:', pageTitle);
+                    return;
+                }
+
+                var originalContent = content;
+
+                var categoryNames = [
+                    categories.summary,
+                    categories.chapters
+                ];
+
+                categoryNames.forEach(function (category, index) {
+                    var missing = index === 0 ? missingSummary : missingChapters;
+
+                    var escapedCategory = category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+                    var categoryRegex = new RegExp(
+                        '^\\s*\\[\\[Category:\\s*' + escapedCategory + '\\s*\\]\\]\\s*$',
+                        'gim'
+                    );
+
+                    var hasCategory = categoryRegex.test(content);
+
+                    if (missing && !hasCategory) {
+                        content += '\n[[Category:' + category + ']]';
+                    } else if (!missing && hasCategory) {
+                        content = content.replace(categoryRegex, '');
+                    }
+                });
+
+                if (content === originalContent) {
+                    return;
+                }
+
+                api.postWithToken('csrf', {
+                    action: 'edit',
+                    title: pageTitle,
+                    text: content,
+                    baserevid: revision.revid,
+                    summary: 'Updating missing book section maintenance categories',
+                    bot: 1
+                }).fail(function (error) {
+                    console.error('Failed to update maintenance categories:', error);
+                });
+
+            }).fail(function (error) {
+                console.error('Failed to retrieve File page:', error);
+            });
         });
     }
 
@@ -273,9 +396,11 @@
                 format: 'json'
             },
             dataType: 'json',
+
             success: function (data) {
                 if (data.parse && data.parse.text && data.parse.text['*']) {
                     $container.html(fixLazyLoadedImages(data.parse.text['*']));
+
                     if (typeof $.fn.makeCollapsible === 'function') {
                         $container.find('.mw-collapsible').makeCollapsible();
                     }
@@ -283,6 +408,7 @@
                     $container.html('<div class="book-info-no-content">No content available.</div>');
                 }
             },
+
             error: function () {
                 $container.html('<div class="book-info-error">Failed to load content.</div>');
             }
@@ -301,7 +427,11 @@
 
                 if (volumes && volumes[index]) {
                     $this.addClass('active').siblings().removeClass('active');
-                    loadVolumeDetails(volumes[index], $container.find('.volume-details-content'));
+
+                    loadVolumeDetails(
+                        volumes[index],
+                        $container.find('.volume-details-content')
+                    );
                 }
             });
         });

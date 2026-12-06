@@ -40,28 +40,38 @@
 
 	const Greeting = window.UCP.WallGreeting = {
 		init() {
-			let allMessages = false;
-
 			const load = () => {
 				const target = $('#MessageWall');
-				if (!target.length) return;
+				if (!target.length) return false;
 
-				if (!allMessages
-					&& target.find('.MessageWallSingleThread').length
+				observer.disconnect();
+
+				if (target.find('.MessageWallSingleThread').length
 					&& !target.find('.MessageWallForum').length) {
-					target.find('.SingleThreadToolbar>button')
-						.off('click.wallGreeting').one('click.wallGreeting', () => {
-							allMessages = true;
-							load();
+					target.off('click.wallGreeting', '.SingleThreadToolbar>button')
+						.one('click.wallGreeting', '.SingleThreadToolbar>button', () => {
+							this.load(target);
 						});
-					return;
+					return true;
 				}
 
 				this.load(target);
+				return true;
 			};
 
-			mw.hook('wikipage.content').add(load);
-			load();
+			const observer = new MutationObserver(mutations => {
+				if (mutations.some(mutation => Array.from(mutation.addedNodes).some(node =>
+					node.nodeType === 1 &&
+					(node.id === 'MessageWall' || node.querySelector('#MessageWall'))
+				))) load();
+			});
+
+			if (!load()) {
+				observer.observe(document.body, {
+					childList: true,
+					subtree: true
+				});
+			}
 		},
 
 		load(target) {

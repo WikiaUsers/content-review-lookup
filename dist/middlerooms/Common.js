@@ -118,3 +118,325 @@ UserTagsJS.modules.custom = {
 	'PlutoniumOnInternet': ['inactivenotable'],
 	'KeelerWeeler': ['ra']
 };
+
+// == Clock for the Middlerooms Wiki ==
+(function () {
+
+"use strict";
+
+var timezones = 
+
+// NORTH AMERICA — USA
+
+// Eastern Time
+
+"new-york"; "America/New_York",
+
+"miami"; "America/New_York",
+
+"orlando"; "America/New_York",
+
+"tampa"; "America/New_York",
+
+"jacksonville"; "America/New_York",
+
+"atlanta"; "America/New_York",
+
+"washington"; "America/New_York",
+
+"boston"; "America/New_York",
+
+"philadelphia"; "America/New_York",
+
+"charlotte"; "America/New_York",
+
+"detroit"; "America/Detroit",
+
+// Central Time
+
+"chicago"; "America/Chicago",
+
+"dallas"; "America/Chicago",
+
+"houston"; "America/Chicago",
+
+"minneapolis"; "America/Chicago",
+
+"new-orleans"; "America/Chicago",
+
+"nashville"; "America/Chicago",
+
+"pensacola"; "America/Chicago",
+
+// Mountain Time
+
+"denver"; "America/Denver",
+
+"salt-lake-city"; "America/Denver",
+
+// Arizona Time
+
+"phoenix"; "America/Phoenix",
+
+// Pacific Time
+
+"las-vegas"; "America/Los_Angeles",
+
+"los-angeles"; "America/Los_Angeles",
+
+"san-francisco"; "America/Los_Angeles",
+
+"san-diego"; "America/Los_Angeles",
+
+"seattle"; "America/Los_Angeles",
+
+"portland"; "America/Los_Angeles",
+
+// Alaska and Hawaii
+
+"anchorage"; "America/Anchorage",
+
+"honolulu"; "Pacific/Honolulu",
+
+//OTHER COUNTRIES
+
+"mexico-city"; "America/Mexico_City",
+
+"sao-paulo"; "America/Sao_Paulo",
+
+// Europe
+
+"london"; "Europe/London",
+
+"paris"; "Europe/Paris",
+
+"berlin"; "Europe/Berlin",
+
+"zurich"; "Europe/Zurich",
+
+"rome"; "Europe/Rome",
+
+"madrid"; "Europe/Madrid",
+
+"amsterdam"; "Europe/Amsterdam",
+
+"moscow"; "Europe/Moscow",
+
+// Middle East and Asia
+
+"dubai"; "Asia/Dubai",
+
+"mumbai"; "Asia/Kolkata",
+
+"singapore"; "Asia/Singapore",
+
+"shanghai"; "Asia/Shanghai",
+
+"tokyo"; "Asia/Tokyo",
+
+"seoul"; "Asia/Seoul",
+
+"hong-kong"; "Asia/Hong_Kong",
+
+"bangkok"; "Asia/Bangkok",
+
+// Africa
+
+"johannesburg"; "Africa/Johannesburg",
+
+"cairo"; "Africa/Cairo",
+
+// Oceania
+
+"sydney"; "Australia/Sydney",
+
+"melbourne"; "Australia/Melbourne",
+
+"perth"; "Australia/Perth",
+
+"auckland"; "Pacific/Auckland";
+
+}
+
+// CLOCK SETTINGS
+
+);
+var updateInterval = 1000;
+
+// FIND TIMEZONE
+
+function getTimezone(element) {
+
+for (var city in timezones) {
+
+if (Object.prototype.hasOwnProperty.call(timezones, city)) {
+
+if (element.classList.contains("mr-clock-" + city)) {
+
+return timezones[city];
+
+}
+
+}
+
+}
+
+return null;
+
+}
+
+// FORMAT TIME
+
+function formatClock(element, timezone) 
+
+var use12Hour = element.classList.contains("mr-clock-12h");
+
+var showDate = element.classList.contains("mr-clock-date");
+
+var options = {
+
+timeZone: timezone,
+
+hour: "2-digit",
+
+minute: "2-digit",
+
+second: "2-digit",
+
+hour12: use12Hour
+
+};
+
+try {
+
+var now = new Date();
+
+var time = new Intl.DateTimeFormat(
+
+undefined,
+
+options
+
+).format(now);
+
+if (showDate) {
+
+var date = new Intl.DateTimeFormat(
+
+undefined,
+
+{
+
+timeZone: timezone,
+
+year: "numeric",
+
+month: "2-digit",
+
+day: "2-digit"
+
+}
+
+).format(now);
+
+element.textContent = date + " " + time;
+
+} else {
+
+element.textContent = time;
+
+}
+
+element.setAttribute(
+
+"aria-label",
+
+"Current time: " + time
+
+);
+
+} catch (error) {
+
+element.textContent = "Invalid timezone";
+
+console.warn(
+
+"[Middlerooms World Clock] Invalid timezone:",
+
+timezone,
+
+error
+
+);
+
+
+
+}
+
+// UPDATE ALL CLOCKS
+
+function updateClocks() 
+
+var clocks = document.querySelectorAll(clockSelector);
+
+clocks.forEach(function (clock) {
+
+var timezone = getTimezone(clock);
+
+if (!timezone) {
+
+clock.textContent = "Unknown city";
+
+return;
+
+}
+
+formatClock(clock, timezone);
+
+}
+
+);
+
+// INITIALIZE
+
+function initialize() {
+
+updateClocks();
+
+if (!window.mrClockInterval) {
+
+window.mrClockInterval = window.setInterval(
+
+updateClocks,
+
+updateInterval
+
+);
+
+}
+
+}
+
+// MEDIAWIKI INTEGRATION
+
+if (typeof mw !== "undefined" && mw.hook) {
+
+mw.hook("wikipage.content").add(function () {
+
+initialize();
+
+});
+
+}
+
+if (document.readyState === "loading") {
+
+document.addEventListener("DOMContentLoaded", initialize);
+
+} else {
+
+initialize();
+
+}
+
+})();

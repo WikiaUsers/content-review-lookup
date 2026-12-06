@@ -239,3 +239,50 @@ $(function() {
         }
     });
 })();
+
+(function() {
+  // Function to disable the button and radio options
+  function lockPoll(pollElement) {
+    const submitBtn = pollElement.querySelector('input[type="submit"]');
+    const radios = pollElement.querySelectorAll('input[type="radio"]');
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.value = "VOTED";
+      submitBtn.style.opacity = "0.5";
+      submitBtn.style.cursor = "not-allowed";
+    }
+
+    radios.forEach(function(radio) {
+      radio.disabled = true;
+    });
+  }
+
+  // Watch the page for when AjaxPoll finishes loading the poll HTML
+  const observer = new MutationObserver(function() {
+    document.querySelectorAll('.d-poll').forEach(function(poll) {
+      const form = poll.querySelector('form');
+      const pollId = poll.getAttribute('data-id');
+
+      if (!form || !pollId || form.dataset.lockAttached) return;
+      form.dataset.lockAttached = "true";
+
+      const storageKey = 'fandom_voted_' + pollId;
+
+      // 1. Check if the user already voted on a previous visit, or if AjaxPoll marks an option checked
+      if (localStorage.getItem(storageKey) === 'true' || poll.querySelector('input[type="radio"]:checked')) {
+        lockPoll(poll);
+      }
+
+      // 2. Lock the poll immediately when they click VOTE
+      form.addEventListener('submit', function() {
+        localStorage.setItem(storageKey, 'true');
+        setTimeout(function() {
+          lockPoll(poll);
+        }, 300); // Small delay so AjaxPoll registers the vote first
+      });
+    });
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true });
+})();

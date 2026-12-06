@@ -98,9 +98,9 @@ mw.loader.using('oojs-ui-widgets').then(() => { // make sure the PopupWidget lib
 	});
 });
 
-// LinkPreview: exclude {{Description}}, {{CustomTabs}}, {{Reflist}}
+// LinkPreview: exclude {{Description}}, {{Quote}}, {{CustomTabs}}, {{Reflist}}, <ref>
 window.pPreview = $.extend(true, window.pPreview, {RegExp: (window.pPreview || {}).RegExp || {} });
-window.pPreview.RegExp.noinclude = ['.description-wrapper', '.custom-tabs', '.references-small'];
+window.pPreview.RegExp.noinclude = ['.description-wrapper', 'blockquote', '.custom-tabs', '.references-small', '.reference'];
 // LinkPreview: prefetch for faster preview loading
 window.pPreview.prefetch = true;
 window.pPreview.prefetchDelay = 80; //ms

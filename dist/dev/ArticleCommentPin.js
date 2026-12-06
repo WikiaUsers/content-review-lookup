@@ -24,7 +24,7 @@ $.getScript('https://dev.fandom.com/load.php?mode=articles&articles=MediaWiki:I1
 			cacheVersion: 1
 		}).done(i18n => {
 			$(() => {
-				if (![0, 500].includes(mw.config.get('wgNamespaceNumber')) ||
+				if (!$('#articleComments').length ||
 					window.__articleCommentPinInitialized) return;
 
 				window.__articleCommentPinInitialized = true;

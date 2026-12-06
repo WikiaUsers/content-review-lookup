@@ -1,19 +1,30 @@
 /* <nowiki> */
 // = [[T:CSS]]相关 & css-toggler =
 (() => {
-    const tCSS = window.tCSS = window.tCSS || {};
-    let masterEnabled = !!tCSS.masterEnabled; // 默认为false
+    const tCSS = window.tCSS = window.tCSS || {},
+        $body = $('body');
+    let masterEnabled = !!tCSS.masterEnabled;
 
-    Object.defineProperty(tCSS, 'masterEnabled', { // 允许从外部调控masterEnabled并实时更新
+    const updateAll = () => {
+        $('style.import-css').each(function () {
+            $(this).data('tCSSUpdate')();
+        });
+    };
+
+    Object.defineProperty(tCSS, 'masterEnabled', {
         configurable: true,
         enumerable: true,
         get: () => masterEnabled,
         set: value => {
             masterEnabled = !!value;
-            $('style.import-css').each(function () { // 更新全部
-                $(this).data('tCSSUpdate')();
-            });
+            updateAll();
         }
+    });
+
+    // Theme observer
+    new MutationObserver(updateAll).observe($body[0], {
+        attributes: true,
+        attributeFilter: ['data-theme']
     });
 
     // Core
@@ -28,13 +39,16 @@
             const $this = $(this),
                 css = mw.util.addCSS($this.attr('data-css')),
                 trigger = $this.attr('data-trigger'),
+                theme = $this.attr('data-theme'),
                 hasTrigger = !!trigger && trigger !== 'none',
+                hasTheme = theme === 'light' || theme === 'dark',
                 $trigger = hasTrigger
                     ? $(`.csstrigger-${trigger}`).css('cursor', 'pointer')
                     : $();
             let triggerEnabled = !hasTrigger;
             const update = () => {
-                css.disabled = !masterEnabled || !triggerEnabled; // masterEnabled将覆盖style的启用状态
+                const themeEnabled = !hasTheme || $body.attr('data-theme') === theme;
+                css.disabled = !masterEnabled || !triggerEnabled || !themeEnabled;
             };
 
             $(css.ownerNode)
@@ -42,12 +56,13 @@
                 .attr({
                     'data-css-hash': $this.attr('data-css-hash'),
                     'data-from': $this.attr('data-from'),
-                    'data-trigger': trigger
+                    'data-trigger': trigger,
+                    'data-theme': theme
                 })
-                .data('tCSSUpdate', update); // 暴露以便外部更新
+                .data('tCSSUpdate', update);
 
             if ($trigger.length) {
-                $trigger.on('click.tCSSTrigger', () => { // 允许一个trigger控制多个style
+                $trigger.on('click.tCSSTrigger', () => {
                     triggerEnabled = !triggerEnabled;
                     update();
                 });

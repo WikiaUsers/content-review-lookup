@@ -1,16 +1,358 @@
 /*
  * XRMPE — HYBRID COMMAND MAP
- * File: XRMPE_Map_JS_v1.0.2_Hover_NoScroll.js
- * Version: 1.0.2
- * Change: Disabled vertical scrolling only in stash/crate/safe hover tooltips.
- * CSS: Embedded hover CSS, revision v1.0.2_Hover_NoScroll.
- * Date: 2026-11-29
+ * Version: 1.4.18 — restore stash item hover category labels
+ * Previous version: 1.4.17
+ * Current update:
+ * - Moved the item category label resolver to module scope so stash hover can access it.
+ * - Restored item hover tooltips inside stash inventories.
+ * - Preserved Russian category labels, including OTHER → «Прочее».
  */
 (function () {
 'use strict';
 if (window.XRMPEHybridCommandMapV1) return;
 window.XRMPEHybridCommandMapV1 = true;
 var ROOT = '.xrmpe-winter-map-v2';
+/* Shared display labels for canonical item categories and item types.
+   Keep source values (for example OTHER) unchanged in Module:Item/data. */
+function itemCategoryLabel(value){
+  var key=String(value||'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+  var labels={
+    OTHER:'Прочее',WEAPON:'Оружие',WEAPONS:'Оружие',GUN:'Оружие',
+    AMMO:'Боеприпасы',AMMUNITION:'Боеприпасы',
+    OUTFIT:'Броня',OUTFITS:'Броня',ARMOUR:'Броня',ARMOR:'Броня',
+    HELMET:'Шлемы',HELMETS:'Шлемы',DETECTOR:'Детекторы',DETECTORS:'Детекторы',
+    ARTIFACT:'Артефакты',ARTIFACTS:'Артефакты',ARTEFACT:'Артефакты',ARTEFACTS:'Артефакты',
+    CONSUMABLE:'Расходники',CONSUMABLES:'Расходники',SUPPLY:'Провизия',SUPPLIES:'Провизия',
+    MEDICAL:'Медикаменты',MEDICINE:'Медикаменты',MEDICAMENT:'Медикаменты',
+    ADDON:'Модули',ADDONS:'Модули',MODULE:'Модули',MODULES:'Модули',ATTACHMENT:'Модули',ATTACHMENTS:'Модули',
+    QUEST_ITEM:'Квестовые предметы',QUEST_ITEMS:'Квестовые предметы',
+    GADGET:'Снаряжение',GADGETS:'Снаряжение',TOOL:'Инструменты',TOOLS:'Инструменты',INSTRUMENT:'Инструменты',INSTRUMENTS:'Инструменты'
+  };
+  return labels[key]||String(value||'').trim();
+}
+
+/* Load the optional, separate XRMPE sound engine from the wiki page.
+   The map remains fully functional when the sound module is unavailable. */
+(function loadXrmpeSoundEngine(){
+  if(window.XRMPE_SoundEngine||window.__xrmpeSoundEngineLoading)return;
+  var source='';
+  try{
+    if(window.mw&&mw.util&&typeof mw.util.getUrl==='function'){
+      source=mw.util.getUrl('MediaWiki:SoundEngine.js',{action:'raw',ctype:'text/javascript',xrmpe:'1.3.0'});
+    }else{
+      var wikiPath=window.location.pathname||'/wiki/';
+      var wikiIndex=wikiPath.indexOf('/wiki/');
+      var prefix=wikiIndex>=0?wikiPath.slice(0,wikiIndex+6):'/wiki/';
+      source=window.location.origin+prefix+encodeURIComponent('MediaWiki:SoundEngine.js')+'?action=raw&ctype=text/javascript&xrmpe=1.3.0';
+    }
+  }catch(loadError){return;}
+  if(!source)return;
+  window.__xrmpeSoundEngineLoading=true;
+  var script=document.createElement('script');
+  script.src=source;script.async=true;
+  script.onload=function(){window.__xrmpeSoundEngineLoading=false;try{window.dispatchEvent(new Event('xrmpe:sound-engine-ready'));}catch(soundReadyError){}};
+  script.onerror=function(){window.__xrmpeSoundEngineLoading=false;};
+  (document.head||document.documentElement).appendChild(script);
+})();
+function xrmpePlaySound(eventName){
+  var engine=window.XRMPE_SoundEngine;
+  if(engine&&typeof engine.play==='function')engine.play(eventName);
+}
+function xrmpePlayAudioFile(fileName){
+  var engine=window.XRMPE_SoundEngine;
+  if(engine&&typeof engine.playFile==='function')return engine.playFile(fileName);
+  if(window.console&&console.warn)console.warn('[XRMPE] SoundEngine.playFile недоступен. Проверь обновление MediaWiki:SoundEngine.js.');
+  return false;
+}
+/* Shared marker-category catalog: the single source for every XRMPE map.
+   The category editor updates this exact block in MediaWiki:Map.js. */
+var XRMPE_SHARED_CATEGORY_DEFS = /* XRMPE_CATEGORY_DEFS_BEGIN */
+[
+  {
+    "id": "camp_1",
+    "listId": 1,
+    "name": "Ключевой лагерь",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Camp.png",
+    "iconSize": 40
+  },
+  {
+    "id": "camp_2",
+    "listId": 2,
+    "name": "Второстепенный лагерь",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "LocationOrigin.png",
+    "iconSize": 40
+  },
+  {
+    "id": "trader",
+    "listId": 3,
+    "name": "Торговец",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Trader.png",
+    "iconSize": 40
+  },
+  {
+    "id": "mechanic",
+    "listId": 4,
+    "name": "Техник",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Mechanical.png",
+    "iconSize": 40
+  },
+  {
+    "id": "medic",
+    "listId": 5,
+    "name": "Медик",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Medecine.png",
+    "iconSize": 40
+  },
+  {
+    "id": "guide",
+    "listId": 6,
+    "name": "Проводник",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Guide.png",
+    "iconSize": 40
+  },
+  {
+    "id": "quest_nps",
+    "listId": 7,
+    "name": "Квестодатель",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "QuestGiver.png",
+    "iconSize": 40
+  },
+  {
+    "id": "storag",
+    "listId": 8,
+    "name": "Личный ящик",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Storag.png",
+    "iconSize": 40
+  },
+  {
+    "id": "bed",
+    "listId": 9,
+    "name": "Место для сна",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Bed.png",
+    "iconSize": 40
+  },
+  {
+    "id": "loot_drop",
+    "listId": 10,
+    "name": "Тайник",
+    "color": "#fa005a",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Stahes.png",
+    "iconSize": 40
+  },
+  {
+    "id": "arch_anomalies",
+    "name": "Архианомалия",
+    "icon": "Archianomaly.png",
+    "iconSize": 40
+  },
+  {
+    "id": "anomaly",
+    "name": "Аномалия",
+    "icon": "Anomaly.png",
+    "iconSize": 40
+  },
+  {
+    "id": "signal",
+    "name": "Сигнал",
+    "icon": "Signal.png",
+    "iconSize": 40
+  },
+  {
+    "id": "code_lock",
+    "name": "Кодовый замок",
+    "icon": "Key-to-door.png",
+    "iconSize": 35
+  },
+  {
+    "id": "artifact",
+    "name": "Артефакт",
+    "icon": "Artifact.png",
+    "iconSize": 35
+  },
+  {
+    "id": "key",
+    "name": "Ключ",
+    "icon": "Key.png",
+    "iconSize": 35
+  },
+  {
+    "id": "mutants",
+    "name": "Мутанты",
+    "icon": "Mutants.png",
+    "iconSize": 35
+  },
+  {
+    "id": "blueprints",
+    "name": "Флешки / Чертежи / Схемы",
+    "icon": "Improvements.png",
+    "iconSize": 35
+  },
+  {
+    "id": "safes",
+    "name": "Сейф",
+    "icon": "Safe.png",
+    "iconSize": 35
+  },
+  {
+    "id": "gun",
+    "name": "Оружие",
+    "icon": "Gun.png",
+    "iconSize": 35
+  },
+  {
+    "id": "gun_unique",
+    "name": "Уникальное оружие",
+    "icon": "GunUnique.png",
+    "iconSize": 35
+  },
+  {
+    "id": "weapon_attachments",
+    "name": "Оружейный модуль",
+    "icon": "Attach.png",
+    "iconSize": 35
+  },
+  {
+    "id": "armour",
+    "name": "Бронекостюм",
+    "icon": "Armour.png",
+    "iconSize": 35
+  },
+  {
+    "id": "night_vision",
+    "name": "Приборы ночного видения",
+    "icon": "Nvg.png",
+    "iconSize": 35
+  },
+  {
+    "id": "pda",
+    "name": "КПК",
+    "icon": "PDAMap.png",
+    "iconSize": 35
+  },
+  {
+    "id": "notes",
+    "name": "Записки",
+    "icon": "Notes.png",
+    "iconSize": 35
+  },
+  {
+    "id": "location",
+    "name": "Локация",
+    "icon": "Location.png",
+    "iconSize": 35
+  },
+  {
+    "id": "region",
+    "name": "Регион",
+    "icon": "Region.png",
+    "iconSize": 35
+  },
+  {
+    "id": "danger",
+    "name": "Опасность",
+    "icon": "Danger.png",
+    "iconSize": 35
+  },
+  {
+    "id": "toxis",
+    "name": "Токсичность",
+    "icon": "Toxic.png",
+    "iconSize": 35
+  },
+  {
+    "id": "quest",
+    "name": "Задание",
+    "icon": "Quest.png",
+    "iconSize": 40
+  },
+  {
+    "id": "interesting_places",
+    "name": "Интересное место",
+    "icon": "Interesting-places.png",
+    "iconSize": 35
+  },
+  {
+    "id": "character",
+    "name": "Персонаж",
+    "icon": "Questgiver2.png",
+    "iconSize": 35
+  },
+  {
+    "id": "storage_crate",
+    "name": "Ящик / Кейс",
+    "icon": "Storage_crate.png",
+    "iconSize": 35
+  },
+  {
+    "id": "supply_crate",
+    "name": "Ящик снабжения",
+    "color": "#b98655",
+    "symbol": "",
+    "symbolColor": "",
+    "icon": "Supply crate.png",
+    "iconSize": 35
+  }
+]
+/* XRMPE_CATEGORY_DEFS_END */;
+window.XRMPE_MAP_CATEGORY_DEFS = XRMPE_SHARED_CATEGORY_DEFS;
+/* Faction insignia: one shared mapping for every map. NPC JSON stores only
+   the affiliation ID; image payloads are kept in separate MediaWiki files. */
+var XRMPE_FACTION_ICON_FILES = {
+  free_stalkers: 'Файл:Stalker-logo.png',
+  stalker: 'Файл:Stalker-logo.png',
+  loner: 'Файл:Stalker-logo.png',
+  'вольные сталкеры': 'Файл:Stalker-logo.png',
+  bandit: 'Файл:Bandit logo.png',
+  dolg: 'Файл:Dolg logo.png',
+  freedom: 'Файл:Freedom logo.png',
+  mercenary: 'Файл:Merc logo.png',
+  monolith: 'Файл:Monolith logo.png',
+  ecologist: 'Файл:Scientist logo.png',
+  scientist: 'Файл:Scientist logo.png',
+  clear_sky: 'Файл:Clear Sky logo.png',
+  military: 'Файл:Military logo.png'
+};
+window.XRMPE_FACTION_ICON_FILES = XRMPE_FACTION_ICON_FILES;
+function xrmpeGetFactionIconRef(npc, popup) {
+  npc = npc && typeof npc === 'object' ? npc : {};
+  popup = popup && typeof popup === 'object' ? popup : {};
+  var key = String(npc.affiliation || npc.faction || popup.affiliation || popup.faction || '').trim().toLowerCase();
+  var custom = npc.affiliationIcon || popup.affiliationIcon || '';
+  /* Prefer the canonical insignia for the selected faction. This also overrides
+     old wrong custom/data-URI icons left in legacy map data. */
+  if (XRMPE_FACTION_ICON_FILES[key]) return XRMPE_FACTION_ICON_FILES[key];
+  return custom && !/^data:image\//i.test(String(custom)) ? String(custom) : '';
+}
+
 
 function installHybridStyles(){
   if(document.getElementById('xrmpe-hybrid-command-map-styles'))return;
@@ -463,7 +805,7 @@ function installHybridStyles(){
   '.xrmpe-winter-map-v2 .hcm-map-nav-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}'+
   '.xrmpe-winter-map-v2 .hcm-map-nav-card{display:grid;grid-template-columns:18px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;gap:2px 6px;min-width:0;min-height:43px;padding:7px;border:1px solid rgba(255,255,255,.075);border-radius:6px;background:rgba(255,255,255,.025);color:#d9d8d1;text-decoration:none!important;box-sizing:border-box;transition:border-color .16s,background .16s,transform .16s}'+
   '.xrmpe-winter-map-v2 .hcm-map-nav-card:hover{border-color:rgba(189,150,108,.48);background:rgba(189,150,108,.09);transform:translateY(-1px)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card-mark{grid-column:1;grid-row:1/3;display:grid;place-items:center;color:#bd966c;font-size:14px}'+
+  '.xrmpe-winter-map-v2 .hcm-map-nav-card-mark{grid-column:1;grid-row:1;align-self:center;display:grid;place-items:center;line-height:1;color:#bd966c;font-size:14px}'+
   '.xrmpe-winter-map-v2 .hcm-map-nav-card-name{grid-column:2;min-width:0;font-size:10px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}'+
   '.xrmpe-winter-map-v2 .hcm-map-nav-card-state{grid-column:2;font-size:7px;letter-spacing:.8px;color:#a1a198}'+
   '.xrmpe-winter-map-v2 .hcm-map-nav-card.is-current{border-color:rgba(189,150,108,.5);background:rgba(189,150,108,.11)}'+
@@ -485,8 +827,7 @@ function installHybridStyles(){
 
   style.textContent += '\n/* CATEGORY PANEL ICONS — NORMALIZED VISIBLE CONTENT, 29x29 */\n.xrmpe-winter-map-v2 .hcm-category-icon{display:block!important;width:29px!important;height:29px!important;min-width:29px!important;min-height:29px!important;max-width:29px!important;max-height:29px!important;flex:0 0 29px!important;object-fit:fill!important;object-position:center!important;box-sizing:border-box!important;padding:0!important;margin:0!important}\n';
   style.textContent += '\n/* CODE LOCK — TACTICAL ACCESS PANEL */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero--empty{height:auto!important;min-height:0!important;max-height:none!important;background:#111211!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero--empty:after{display:none!important}\n'+
+
   '.xrmpe-winter-map-v2 .hcm-code-lock-panel{position:relative;margin:0;padding:13px 18px 14px;border:0;border-top:1px solid rgba(255,255,255,.09);border-bottom:1px solid rgba(255,255,255,.09);border-radius:0;background:#111211;box-shadow:none;overflow:hidden}\n'+
   '.xrmpe-winter-map-v2 .hcm-code-lock-panel:before{display:none}\n'+
   '.xrmpe-winter-map-v2 .hcm-code-lock-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 13px}\n'+
@@ -611,6 +952,20 @@ function installHybridStyles(){
   (document.head||document.documentElement).appendChild(style);
   /* HCM: remove the status/camp overlay from marker cards entirely. */
   style.textContent += '\n.xrmpe-winter-map-v2 .hcm-marker-tech-footer{display:none!important}';
+  style.textContent += `\n/* SUPPLY NAVIGATION BUTTONS — copied from the supplied XRMPE Map.js reference */
+.xrmpe-winter-map-v2 .hcm-supply-controls{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid rgba(255,255,255,.12)}
+.xrmpe-winter-map-v2 .hcm-supply-wave-buttons,.xrmpe-winter-map-v2 .hcm-supply-variant-buttons{display:flex;flex-wrap:wrap;gap:5px}
+.xrmpe-winter-map-v2 .hcm-supply-choice{display:inline-flex;align-items:center;justify-content:center;min-width:31px;height:29px;padding:0 9px;border:1px solid rgba(255,255,255,.14);border-radius:3px;background:rgba(255,255,255,.035);color:#c7cbc6;font-size:10px;font-weight:750;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.xrmpe-winter-map-v2 .hcm-supply-choice:hover{border-color:rgba(214,165,132,.48);background:rgba(189,150,108,.10);color:#fff}
+.xrmpe-winter-map-v2 .hcm-supply-choice.is-active{border-color:rgba(214,165,132,.72);background:linear-gradient(145deg,rgba(189,150,108,.25),rgba(189,150,108,.10));color:#f0d2b2;box-shadow:inset 0 0 0 1px rgba(214,165,132,.16)}
+.xrmpe-winter-map-v2 .hcm-supply-variant-meta{color:#89918c;font-size:9px;line-height:1.4;overflow-wrap:anywhere}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label{color:#AEB3B0!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:after{display:none!important;content:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:first-child{margin:2px 0 4px!important;padding:3px 0 4px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:nth-child(3){margin:6px 0 0!important;padding:2px 0 2px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport{margin-top:6px!important}
+@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-supply-choice{min-width:29px;height:28px;padding:0 8px}}
+\n`;
 }
 
 function el(tag, cls, text) {
@@ -618,6 +973,22 @@ function el(tag, cls, text) {
   if (cls) n.className = cls;
   if (text !== undefined && text !== null) n.textContent = text;
   return n;
+}
+function createStashChanceBadge(value, placement, context, interactive) {
+  var badge = el('span', 't2-item-chance', value);
+  if (context) badge.setAttribute('data-xrmpe-chance-context', context);
+  badge.removeAttribute('title');
+  var anchor = placement === 'bottom-left'
+    ? 'left:6px;right:auto;top:auto;bottom:5px;'
+    : 'top:5px;right:6px;left:auto;bottom:auto;';
+  /* Match the stash item quantity label (.item__label) exactly; only position differs. */
+  badge.style.cssText = 'position:absolute;' + anchor + 'z-index:4;padding:2px 5px;border:0;border-radius:4px;background:rgba(10,12,13,.88);color:#f0d6a0;font-size:10px;line-height:1.2;pointer-events:' + (interactive ? 'auto;cursor:help;' : 'none;');
+  return badge;
+}
+function createArtifactDropChanceBadge(value) {
+  var badge = el('span', 't2-item-chance', value);
+  badge.style.cssText = 'position:absolute;left:5px;right:auto;top:auto;bottom:4px;z-index:5;color:#d4a51e;font:700 9px/1 Consolas,monospace;pointer-events:none;';
+  return badge;
 }
 function fileCandidates(name) {
   var raw=String(name||'').trim();
@@ -962,6 +1333,52 @@ function installGraphiteHoverStyles(){
   /* v1.0.2 Hover NoScroll: disable vertical scrolling only; preserve all sizing and appearance rules. */
   '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{overflow-y:hidden!important;scrollbar-width:none!important;-ms-overflow-style:none!important}'+
   '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+  /* Keep the downward pointer visible on inventory hover cards. The card itself must not clip its pseudo-element; inner content remains non-scrollable. */
+  s.textContent += '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash:after{content:""!important;display:block!important;visibility:visible!important;opacity:1!important;position:absolute!important;left:calc(50% - 7px)!important;bottom:-8px!important;width:14px!important;height:14px!important;z-index:20!important;background:rgba(22,23,25,.98)!important;border-right:1px solid rgba(173,181,181,.32)!important;border-bottom:1px solid rgba(173,181,181,.32)!important;transform:rotate(45deg)!important;pointer-events:none!important}';
+  s.textContent +=
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading{display:block!important;margin:10px 0 8px!important;padding:0 0 8px!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#8f938d!important;font-size:11px!important;font-weight:800!important;line-height:1.2!important;letter-spacing:.25px!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{margin:10px 0 8px!important;padding:10px 0 8px!important;border-top:1px solid rgba(255,255,255,.12)!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#c99a67!important;font-size:11px!important;font-weight:800!important;line-height:1.2!important;letter-spacing:.65px!important;text-transform:uppercase!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;grid-auto-rows:76px!important;gap:4px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important;align-content:start!important;box-sizing:border-box!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory{position:relative!important;display:grid!important;place-items:center!important;width:100%!important;height:76px!important;min-width:0!important;min-height:0!important;padding:4px!important;overflow:hidden!important;box-sizing:border-box!important;border:1px solid #292c29!important;border-radius:0!important;background:rgba(255,255,255,.018)!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image{display:grid!important;place-items:center!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;overflow:hidden!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image img{display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:58px!important;object-fit:contain!important;margin:0 auto!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-count{position:absolute!important;right:4px!important;bottom:3px!important;top:auto!important;min-width:0!important;padding:1px 3px!important;border:0!important;border-radius:0!important;background:rgba(10,12,13,.82)!important;color:#e4dfd2!important;font:9px/1 Consolas,monospace!important;text-align:center!important}'+
+  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-chance{position:absolute!important;top:4px!important;left:5px!important;z-index:5!important;padding:1px 2px!important;background:rgba(10,12,13,.78)!important;color:#d4a51e!important;font:700 9px/1 Consolas,monospace!important}'+
+  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-rows:68px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory{height:68px!important}}';
+  /* XRMPE 1.4.11 — unified section labels, content-fit inventory hovers and popup corner cut. */
+  s.textContent +=
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:block!important;margin:10px 0 8px!important;padding:0 0 8px!important;border-top:0!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#bda17f!important;font-size:11px!important;font-weight:650!important;line-height:1.2!important;letter-spacing:1px!important;text-transform:uppercase!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important;scrollbar-width:none!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-quest-tooltip-description{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-tooltip-item-grid--inventory{height:auto!important;max-height:none!important;overflow:visible!important;grid-auto-rows:76px!important;align-content:start!important}'+
+    /* XRMPE 1.4.12 — compact section labels, content-fit inventory hovers and matching top-right popup cut. */
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:flex!important;align-items:center!important;gap:7px!important;margin:10px 0 8px!important;padding:0 0 8px!important;border:0!important;border-bottom:1px solid rgba(255,255,255,.10)!important;color:#bd966c!important;font-size:10px!important;font-weight:600!important;line-height:1.25!important;letter-spacing:1.15px!important;text-transform:uppercase!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:before{content:"\\25C7";display:inline-block;flex:0 0 auto;color:#bd966c;font-size:12px;line-height:1}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash.hcm-pin-tooltip--inventory{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important;scrollbar-width:none!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-description,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-quest-tooltip-description{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-tooltip-item-grid--inventory{height:auto!important;max-height:none!important;overflow:visible!important;grid-auto-rows:76px!important;align-content:start!important}'+
+    '.xrmpe-winter-map-v2 .hcm-popup:not(.hcm-popup--stash-inventory):not(.hcm-popup--note-simple) .hcm-popup-card{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)!important}'+
+    '.xrmpe-winter-map-v2 .hcm-popup:not(.hcm-popup--stash-inventory):not(.hcm-popup--note-simple) .hcm-popup-close{right:22px!important}';
+
+
+  /* XRMPE 1.4.13 — Military Stencil section headings; sentence case only. */
+  s.textContent +=
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:flex!important;align-items:center!important;gap:8px!important;margin:12px 0 9px!important;padding:0 0 8px!important;border:0!important;border-bottom:1px solid rgba(189,150,108,.28)!important;color:#c9c4b7!important;font-family:Arial,sans-serif!important;font-size:11px!important;font-weight:700!important;line-height:1.25!important;letter-spacing:.35px!important;text-transform:none!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:before{content:""!important;display:block!important;flex:0 0 3px!important;width:3px!important;height:13px!important;background:#bd966c!important;transform:skewX(-12deg)!important}';
+
+  /* XRMPE 1.4.16 — keep item icons at their native 45px size; do not upscale. */
+  s.textContent +=
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image img{width:auto!important;height:auto!important;max-width:45px!important;max-height:45px!important;object-fit:contain!important}';
+
+  /* XRMPE 1.4.15 — keep the three right-aligned dots and center hover item grids. */
+  s.textContent +=
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:after{content:"\\2022\\2022\\2022"!important;display:block!important;flex:0 0 auto!important;margin-left:auto!important;color:#8f8b80!important;font:8px/1 Arial,sans-serif!important;letter-spacing:3px!important;white-space:nowrap!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;align-content:start!important;gap:4px!important;width:100%!important;max-width:100%!important;margin-left:auto!important;margin-right:auto!important}'+
+    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory .hcm-tooltip-item-tile--inventory{width:64px!important;max-width:64px!important;flex:0 0 64px!important}'+
+    '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory .hcm-tooltip-item-tile--inventory{width:56px!important;max-width:56px!important;flex-basis:56px!important}}';
+
   (document.head||document.documentElement).appendChild(s);
 }
 
@@ -1023,6 +1440,107 @@ function setFile(img, name, fallback) {
   img.onerror=function(){i++;if(i<urls.length)img.src=urls[i];else{img.hidden=true;if(fallback)fallback();}};
   if(urls.length)img.src=urls[0];else{img.hidden=true;if(fallback)fallback();}
 }
+/* Photo-only resolver: resolve local Wiki files to their final image URL and preload
+   off-DOM before revealing the target. This prevents broken-image flashes while the
+   Wiki API / CDN request is pending. Item/category/faction icons still use setFile(). */
+var HCM_PHOTO_URL_CACHE=Object.create(null);
+var HCM_PHOTO_URL_PENDING=Object.create(null);
+function photoFileTitle(raw){return String(raw||'').replace(/^(Файл|File):/i,'').trim().replace(/_/g,' ');}
+function resolvePhotoUrl(raw){
+  raw=String(raw||'').trim();
+  if(/^https?:\/\//i.test(raw))return Promise.resolve(raw);
+  var title=photoFileTitle(raw);
+  if(!title)return Promise.resolve('');
+  if(HCM_PHOTO_URL_CACHE[title])return Promise.resolve(HCM_PHOTO_URL_CACHE[title]);
+  if(HCM_PHOTO_URL_PENDING[title])return HCM_PHOTO_URL_PENDING[title];
+  var request=Promise.resolve('');
+  if(window.mw&&mw.Api){
+    try{
+      request=new mw.Api().get({
+        action:'query',titles:'File:'+title,prop:'imageinfo',iiprop:'url',format:'json',formatversion:2
+      }).then(function(result){
+        var pages=result&&result.query&&result.query.pages;
+        var page=Array.isArray(pages)?pages[0]:(pages&&pages[Object.keys(pages)[0]]);
+        var url=page&&page.imageinfo&&page.imageinfo[0]&&page.imageinfo[0].url;
+        if(url)HCM_PHOTO_URL_CACHE[title]=url;
+        return url||'';
+      }).catch(function(){return '';});
+    }catch(error){request=Promise.resolve('');}
+  }
+  HCM_PHOTO_URL_PENDING[title]=request.then(function(url){delete HCM_PHOTO_URL_PENDING[title];return url;});
+  return HCM_PHOTO_URL_PENDING[title];
+}
+function setPhotoFile(img,name,fallback,onReady){
+  var raw=String(name||'').trim();
+  var token=(img.__hcmPhotoToken||0)+1;img.__hcmPhotoToken=token;
+  img.classList.add('hcm-photo-loading');img.classList.remove('hcm-photo-loaded');
+  img.hidden=true;
+  img.style.setProperty('display','none','important');
+  img.style.setProperty('visibility','hidden','important');
+  img.style.setProperty('opacity','0','important');
+  img.removeAttribute('src');
+  if(!raw){
+    img.classList.remove('hcm-photo-loading');
+    if(fallback)fallback();
+    return;
+  }
+  img.loading='eager';
+  img.decoding='async';
+  function reveal(){
+    if(img.__hcmPhotoToken!==token)return;
+    img.hidden=false;
+    img.style.removeProperty('display');
+    img.style.removeProperty('visibility');
+    img.style.removeProperty('opacity');
+    img.classList.remove('hcm-photo-loading');
+    img.classList.add('hcm-photo-loaded');
+    if(typeof onReady==='function')onReady(img);
+  }
+  function fail(){
+    if(img.__hcmPhotoToken!==token)return;
+    img.classList.remove('hcm-photo-loading','hcm-photo-loaded');
+    img.removeAttribute('src');
+    img.hidden=true;
+    img.style.setProperty('display','none','important');
+    img.style.setProperty('visibility','hidden','important');
+    img.style.setProperty('opacity','0','important');
+    if(fallback)fallback();
+  }
+  resolvePhotoUrl(raw).then(function(primary){
+    if(img.__hcmPhotoToken!==token)return;
+    var candidates=[];
+    function push(url){if(url&&candidates.indexOf(url)===-1)candidates.push(url);}
+    push(primary);fileCandidates(raw).forEach(push);
+    var index=0;
+    function tryCandidate(){
+      if(img.__hcmPhotoToken!==token)return;
+      if(index>=candidates.length){fail();return;}
+      var url=candidates[index++],probe=new Image(),settled=false;
+      probe.onload=function(){
+        if(settled)return;settled=true;
+        if(img.__hcmPhotoToken!==token)return;
+        img.onload=reveal;
+        img.onerror=tryCandidate;
+        img.src=url;
+        if(img.complete&&img.naturalWidth>0)reveal();
+      };
+      probe.onerror=function(){if(settled)return;settled=true;tryCandidate();};
+      probe.src=url;
+      if(probe.complete){if(probe.naturalWidth>0)probe.onload();else probe.onerror();}
+    }
+    tryCandidate();
+  }).catch(fail);
+}
+
+function setStashPhotoPlaceholder(node,frame,visible){
+  if(!node)return;
+  var show=!!visible;
+  node.hidden=!show;
+  node.classList.toggle('is-visible',show);
+  node.classList.toggle('is-hidden',!show);
+  if(frame)frame.classList.toggle('hcm-stash-photo-frame--empty',show);
+}
+
 function arrangeStashItems(box,catalog){
   if(!box || box.dataset.hcmStashArranged==='1')return;
   var content=box.querySelector('.mw-parser-output')||box;
@@ -1030,6 +1548,7 @@ function arrangeStashItems(box,catalog){
   if(!items.length){items=Array.prototype.slice.call(content.querySelectorAll('.item')).filter(function(item){return !item.parentElement.closest('.item');});}
   if(!items.length)return;
   catalog=catalog||{};
+  var showChancePlaceholder=!!(box.closest&&box.closest('.hcm-popup-content--anomaly-inventory'));
   function parseObject(value){if(!value)return null;if(typeof value==='object')return value;try{return JSON.parse(value);}catch(e){return null;}}
   function readData(item,name){
     var nodes=[item,item.querySelector('.item__main'),item.querySelector('.item__body'),item.querySelector('a[title],a[aria-label],a')].filter(Boolean);
@@ -1060,6 +1579,18 @@ function arrangeStashItems(box,catalog){
     tile.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();tile.click();}});
     var qtyNode=item.querySelector('.item__label,.item__superimposed');var qtyText=qtyNode?String(qtyNode.textContent||'').trim():'';
     if(qtyText){qtyText=qtyText.replace(/^x(?=\d)/i,'×');if(!/^×/.test(qtyText))qtyText='×'+qtyText;tile.appendChild(el('span','t2-item-qty',qtyText));}
+    var chanceRaw=item.getAttribute('data-spawn-chance');
+    if(chanceRaw!==null&&chanceRaw!==''){
+      var chanceValue=Math.max(0,Math.min(1,Number(chanceRaw)));
+      var chanceContext=box.closest&&box.closest('.hcm-popup-content--anomaly-inventory')?'Шанс появления в аномалии':(box.closest&&box.closest('.hcm-supply-inventory')?'Шанс появления в ящике снабжения':'Шанс появления в контейнере');
+      tile.appendChild(createStashChanceBadge(Math.round(chanceValue*100)+'%','top-right',chanceContext,true));
+    }else if(showChancePlaceholder){
+      var unknownChance=el('span','t2-item-chance','—');
+      unknownChance.title='Шанс выпадения не указан';
+      unknownChance.style.cssText='position:absolute;top:5px;right:6px;z-index:4;padding:1px 4px;border:1px solid rgba(170,175,170,.22);border-radius:3px;background:rgba(10,12,13,.72);color:#969b97;font-size:9px;font-weight:700;line-height:1.2;text-shadow:0 1px 3px #000;pointer-events:none;';
+      tile.appendChild(unknownChance);
+    }
+    var supplyParam=item.getAttribute('data-supply-param');if(supplyParam!==null&&supplyParam!==''){var supplyParamNumber=Number(supplyParam),supplyParamText=(isFinite(supplyParamNumber)&&supplyParamNumber>=0&&supplyParamNumber<=1)?(Math.round(supplyParamNumber*100)+'%'):String(supplyParam);var paramBadge=el('span','t2-item-chance',supplyParamText);paramBadge.setAttribute('data-xrmpe-chance-context','Шанс появления в ящике снабжения');paramBadge.removeAttribute('title');paramBadge.style.cssText='position:absolute;right:6px;bottom:5px;z-index:4;padding:1px 4px;border:1px solid rgba(189,150,108,.35);border-radius:3px;background:rgba(10,12,13,.82);color:#e4bd98;font-size:9px;font-weight:750;line-height:1.2;text-shadow:0 1px 3px #000;pointer-events:auto;cursor:help;';tile.appendChild(paramBadge);}
     item.parentNode.removeChild(item);tile.appendChild(item);
     tile.appendChild(el('span','t2-item-name',itemName));
     function showStashItemHover(){
@@ -1076,9 +1607,8 @@ function arrangeStashItems(box,catalog){
       var price=data.base_price!==undefined?data.base_price:(data.basePrice!==undefined?data.basePrice:(data.price!==undefined?data.price:null));
       if(price!==null&&price!==undefined&&price!=='')titleRow.appendChild(el('div','t2-tooltip-price',Number(price).toLocaleString('ru-RU')+' ₽'));tip.appendChild(titleRow);
       var itemCategory=String(data.category||data.itemCategory||'').toUpperCase(),itemType=String(data.type||data.item_type||'').toUpperCase();
-      var type=itemType||itemCategory;
-      var typeLabels={WEAPON:'Оружие',WEAPONS:'Оружие',AMMO:'Боеприпасы',AMMUNITION:'Боеприпасы',OUTFIT:'Броня',OUTFITS:'Броня',ARMOUR:'Броня',ARMOR:'Броня',HELMET:'Шлемы',ARTIFACT:'Артефакты',ARTIFACTS:'Артефакты',CONSUMABLE:'Расходники',CONSUMABLES:'Расходники',MEDICAL:'Медицина',MEDICINE:'Медицина',MEDICAMENT:'Медицина',DETECTOR:'Детекторы',ADDON:'Модули',MODULE:'Модули',QUEST_ITEM:'Квестовые предметы',GADGET:'Снаряжение'};
-      if(type)tip.appendChild(el('div','t2-tooltip-type',typeLabels[type]||type));
+      var typeLabel=itemCategoryLabel(itemType);if(!typeLabel||typeLabel===itemType)typeLabel=itemCategoryLabel(itemCategory);
+      if(typeLabel)tip.appendChild(el('div','t2-tooltip-type',typeLabel));
       var ammo=data.ammo_caliber||data.ammoCaliber||data.caliber||data.calibre||data.cartridge||'';if(Array.isArray(ammo))ammo=ammo.join(', ');if(ammo)tip.appendChild(el('div','t2-tooltip-type','КАЛИБР: '+String(ammo)));
       var ammoCompat=data.compatible_ammo||data.compatibleAmmo||data.compatible_ammunition||data.compatibleAmmunition||[];if(typeof ammoCompat==='string')ammoCompat=ammoCompat.split(/[;,]+/).map(function(x){return x.trim();}).filter(Boolean);if(Array.isArray(ammoCompat)&&ammoCompat.length){var ammoSec=el('div','t2-tooltip-section');ammoSec.appendChild(el('div','t2-tooltip-label','Совместимые патроны'));var ammoVals=el('div','t2-tooltip-values');ammoVals.textContent=ammoCompat.map(function(a){return typeof a==='object'?(a.name||a.title||a.id||''):String(a);}).join(' · ');ammoSec.appendChild(ammoVals);tip.appendChild(ammoSec);}
       var desc=data.description||data.description_ru||data.descriptionRu||data.desc||data.text||'';if(desc)tip.appendChild(el('div','t2-tooltip-description',String(desc).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()));
@@ -1116,6 +1646,61 @@ function arrangeStashItems(box,catalog){
   var hr=content.querySelector('hr');if(hr){var anchor=hr;while(anchor.nextSibling&&anchor.nextSibling.nodeType===3&&!anchor.nextSibling.textContent.trim())anchor=anchor.nextSibling;if(anchor.parentNode)anchor.parentNode.insertBefore(grid,anchor.nextSibling);}else content.appendChild(grid);
   box.dataset.hcmStashArranged='1';box.dataset.hcmStashItemCount=String(items.length);
 }
+
+function installXrmpeChanceHover(root){
+  if(!root || root.dataset.xrmpeChanceHoverInstalled==='1')return;
+  root.dataset.xrmpeChanceHoverInstalled='1';
+  var activeBadge=null;
+  function tooltip(){
+    var node=document.getElementById('xrmpe-global-chance-hover');
+    if(!node){
+      node=el('div','xrmpe-global-chance-hover');
+      node.id='xrmpe-global-chance-hover';
+      node.setAttribute('role','tooltip');
+      node.setAttribute('aria-hidden','true');
+      node.style.cssText='position:fixed;z-index:2147483647;display:block;width:max-content;max-width:min(290px,calc(100vw - 24px));min-width:190px;padding:10px 12px;border:1px solid rgba(142,151,148,.48);border-radius:5px;background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99));box-shadow:0 12px 34px rgba(0,0,0,.62);color:#d8d3c7;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .12s ease,transform .12s ease,visibility .12s;pointer-events:none;box-sizing:border-box;text-align:left;';
+      document.body.appendChild(node);
+    }
+    return node;
+  }
+  function hide(){
+    var node=document.getElementById('xrmpe-global-chance-hover');
+    if(node){node.style.opacity='0';node.style.visibility='hidden';node.style.transform='translateY(3px)';node.setAttribute('aria-hidden','true');}
+    activeBadge=null;
+  }
+  function show(badge){
+    if(!badge)return;
+    activeBadge=badge;
+    var node=tooltip();
+    node.textContent='';
+    var heading=el('div','',badge.getAttribute('data-xrmpe-chance-context')||'Шанс появления предмета');
+    heading.style.cssText='color:#eee3cf;font-size:12px;font-weight:750;line-height:1.35;letter-spacing:.01em;';
+    var detail=el('div','','Вероятность появления предмета: '+String(badge.textContent||'').trim());
+    detail.style.cssText='margin-top:5px;padding-top:7px;border-top:1px solid rgba(255,255,255,.12);color:#c0c5c2;font-size:10px;line-height:1.4;';
+    node.appendChild(heading);node.appendChild(detail);
+    node.style.opacity='1';node.style.visibility='visible';node.style.transform='translateY(0)';node.setAttribute('aria-hidden','false');
+    var rect=badge.getBoundingClientRect(),width=node.offsetWidth,height=node.offsetHeight;
+    var left=rect.right+10;if(left+width>window.innerWidth-10)left=rect.left-width-10;
+    left=Math.max(10,Math.min(window.innerWidth-width-10,left));
+    var top=rect.top+(rect.height-height)/2;
+    top=Math.max(10,Math.min(window.innerHeight-height-10,top));
+    node.style.left=Math.round(left)+'px';node.style.top=Math.round(top)+'px';
+  }
+  function findBadge(target){return target&&target.closest?target.closest('.t2-item-chance[data-xrmpe-chance-context]'):null;}
+  root.addEventListener('pointerover',function(event){
+    var badge=findBadge(event.target);
+    if(!badge || (event.relatedTarget && badge.contains(event.relatedTarget)))return;
+    show(badge);
+  });
+  root.addEventListener('pointerout',function(event){
+    var badge=findBadge(event.target);
+    if(!badge || (event.relatedTarget && badge.contains(event.relatedTarget)))return;
+    hide();
+  });
+  root.addEventListener('focusin',function(event){var badge=findBadge(event.target);if(badge)show(badge);});
+  root.addEventListener('focusout',function(event){var badge=findBadge(event.target);if(badge)hide();});
+}
+
 function ensureStashInventoryStyles(){
   if(document.getElementById('xrmpe-stash-inventory-styles'))return;
   var style=document.createElement('style');style.id='xrmpe-stash-inventory-styles';
@@ -1485,8 +2070,108 @@ style.textContent += `
 .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty) img{
   pointer-events:none!important;
 }
+/* Supply crate only: its selectors use vertical space, so the item viewport must flex and scroll within the remaining height. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory{
+  grid-template-rows:minmax(0,1fr) auto!important;min-height:0!important;height:100%!important;max-height:100%!important;overflow:hidden!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-inventory-column{
+  display:flex!important;flex-direction:column!important;min-height:0!important;height:100%!important;max-height:100%!important;overflow:hidden!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-controls{
+  flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-items-viewport{
+  display:block!important;flex:1 1 0%!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;
+  overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;touch-action:pan-y!important;
+  scrollbar-width:thin!important;scrollbar-color:rgba(150,155,150,.72) rgba(255,255,255,.025)!important;box-sizing:border-box!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport::-webkit-scrollbar{width:7px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport::-webkit-scrollbar-thumb{background:rgba(150,155,150,.55)!important;border:1px solid rgba(10,12,13,.65)!important;border-radius:5px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport .hcm-description--stash{height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
+@media(max-width:700px){
+  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(150px,27vh) minmax(0,1fr) auto!important;}
+  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-photo-column{grid-column:1!important;grid-row:1!important;min-height:0!important;}
+  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-inventory-column{grid-column:1!important;grid-row:2!important;min-height:0!important;}
+  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-footer{grid-column:1!important;grid-row:3!important;}
+  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-items-viewport{flex:1 1 0%!important;height:auto!important;min-height:0!important;max-height:none!important;}
+}
 `;
-(document.head||document.documentElement).appendChild(style);
+style.textContent += `
+/* XRMPE PHOTO FRAME 1.1.8 — authoritative stash / supply photo clipping */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{
+  position:relative!important;overflow:hidden!important;isolation:isolate!important;
+  border-radius:9px!important;clip-path:inset(0 round 9px)!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:before{
+  content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:4!important;
+  pointer-events:none!important;border-radius:3px!important;
+  background:
+    linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;
+  opacity:.46;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:after{
+  content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:3!important;
+  border-radius:inherit!important;pointer-events:none!important;
+  background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.18))!important;
+  box-shadow:inset 0 0 20px rgba(0,0,0,.12)!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{
+  position:relative!important;z-index:0!important;display:block!important;width:100%!important;height:100%!important;
+  max-width:100%!important;max-height:100%!important;object-position:center!important;
+  border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;
+}
+`;
+  style.textContent += `
+/* XRMPE 1.1.9 — authoritative inventory photo frame and container metadata */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important;flex:0 0 auto!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-label{color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory{position:relative!important;flex:0 0 auto!important;width:100%!important;min-height:0!important;aspect-ratio:16/9!important;height:auto!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip{position:absolute!important;inset:0!important;z-index:0!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory .hcm-stash-photo{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;border:0!important;border-radius:0!important;clip-path:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description{flex:0 0 auto!important;max-height:190px!important;overflow:auto!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
+`;
+  (document.head||document.documentElement).appendChild(style);
+}
+
+function ensureAnomalyInventoryStyles(){
+  if(document.getElementById('xrmpe-anomaly-inventory-styles'))return;
+  var style=document.createElement('style');style.id='xrmpe-anomaly-inventory-styles';
+  style.textContent=`
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory{background:transparent!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory{grid-template-columns:minmax(420px,.92fr) minmax(0,1.08fr)!important;background:transparent!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-column{gap:10px!important;overflow:hidden!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-photo-label{flex:0 0 auto;color:#aaa99f;font-size:9px;font-weight:750;letter-spacing:1.15px;text-transform:uppercase}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-frame{position:relative!important;min-height:180px!important;border:0!important;border-radius:9px!important;overflow:hidden!important;isolation:isolate!important;clip-path:inset(0 round 9px)!important;background:transparent!important;box-shadow:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo{object-fit:contain!important;opacity:.94!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description{flex:0 0 auto;max-height:190px;overflow:auto;padding:10px 12px 2px;border-top:1px solid rgba(220,225,220,.13);background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%);scrollbar-width:thin;scrollbar-color:rgba(150,155,150,.45) transparent}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-label{margin-bottom:7px;color:#c39b72;font-size:9px;font-weight:750;letter-spacing:1.15px;text-transform:uppercase}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text{color:#c6c8c1;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font-size:inherit!important;line-height:inherit!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text:empty:after{content:'Описание не добавлено.';color:#777f7b}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory-label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-items-viewport{padding-top:2px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-grid-item--empty{opacity:.72}
+.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-grid-item .t2-item-chance{font-variant-numeric:tabular-nums}
+@media(max-width:700px){
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(240px,1fr) auto!important;gap:12px!important;padding:12px!important;overflow:auto!important}
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-column{grid-column:1!important;grid-row:1!important;min-height:0!important;overflow:visible!important}
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-frame{height:clamp(150px,28vh,245px)!important;min-height:150px!important;max-height:245px!important;flex:0 0 clamp(150px,28vh,245px)!important}
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description{max-height:130px!important}
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory-column{grid-column:1!important;grid-row:2!important;min-height:240px!important}
+ .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-footer{grid-column:1!important;grid-row:3!important}
+}
+`;
+  (document.head||document.documentElement).appendChild(style);
 }
 
 function parseDescription(raw, stashMode, catalog) {
@@ -1522,7 +2207,7 @@ function parseDescription(raw, stashMode, catalog) {
       var d=new DOMParser().parseFromString(r.parse.text,'text/html');
       d.querySelectorAll('script,iframe,object,embed,form').forEach(function(x){x.remove();});
       d.body.querySelectorAll('*').forEach(function(x){Array.prototype.slice.call(x.attributes).forEach(function(a){if(/^on/i.test(a.name)||((a.name==='href'||a.name==='src')&&/^javascript:/i.test(a.value)))x.removeAttribute(a.name);});});
-      box.innerHTML=d.body.innerHTML;if(stashMode)arrangeStashItems(box,catalog);
+      box.innerHTML=d.body.innerHTML;if(stashMode){arrangeStashItems(box,catalog);}
     }).catch(function(err){
       if(window.console&&console.warn)console.warn('[XRMPE] Stash description parse failed; local inventory fallback kept',err);
     });
@@ -1535,10 +2220,90 @@ function parseDescription(raw, stashMode, catalog) {
   return box;
 
 }
+/* XRMPE page-refresh startup loader. Scoped to one uniquely named overlay so it cannot
+   collide with marker, popup, inventory or editor styles. */
+function ensureMapStartupLoaderStyles(){
+  if(document.getElementById('xrmpe-map-startup-loader-styles'))return;
+  var style=document.createElement('style');
+  style.id='xrmpe-map-startup-loader-styles';
+  style.textContent=`
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader{
+  position:absolute;inset:0;z-index:2147483000;display:grid;place-items:center;
+  overflow:hidden;background:radial-gradient(ellipse at 50% 42%,rgba(35,42,42,.96),rgba(12,15,16,.985) 58%,#090b0c 100%);
+  color:#e7e5df;opacity:1;visibility:visible;transition:opacity .28s ease,visibility .28s ease;
+}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader.is-leaving{opacity:0;visibility:hidden;pointer-events:none;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__content{width:min(340px,calc(100% - 44px));display:flex;flex-direction:column;align-items:center;text-align:center;gap:15px;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__mark{position:relative;width:58px;height:58px;display:grid;place-items:center;border:1px solid rgba(190,151,108,.34);transform:rotate(45deg);}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__mark:before{content:"";position:absolute;inset:7px;border:1px solid rgba(190,151,108,.20);}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross{width:24px;height:24px;position:relative;transform:rotate(-45deg);}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:before,.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:after{content:"";position:absolute;background:#c49a68;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:before{left:11px;top:0;width:1px;height:24px;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:after{left:0;top:11px;width:24px;height:1px;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__title{font:800 11px/1.3 Inter,Arial,sans-serif;letter-spacing:2.1px;color:#e5e2da;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__subtitle{font:650 8px/1.4 Inter,Arial,sans-serif;letter-spacing:1.55px;color:#8f918d;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track{position:relative;width:min(230px,100%);height:2px;overflow:hidden;background:rgba(255,255,255,.10);}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track:after{content:"";position:absolute;top:0;left:-42%;width:42%;height:100%;background:linear-gradient(90deg,transparent,#c49a68,transparent);animation:xrmpeMapStartupSweep 1.35s ease-in-out infinite;}
+.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__foot{font:650 7px/1.3 Consolas,monospace;letter-spacing:1.35px;color:rgba(196,154,104,.58);}
+@keyframes xrmpeMapStartupSweep{0%{left:-42%}100%{left:100%}}
+@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track:after{animation-duration:3.5s}.xrmpe-winter-map-v2 .xrmpe-map-startup-loader{transition:none}}
+`;
+  (document.head||document.documentElement).appendChild(style);
+}
+function createMapStartupLoader(root){
+  ensureMapStartupLoaderStyles();
+  var overlay=document.createElement('div');
+  overlay.className='xrmpe-map-startup-loader';
+  overlay.setAttribute('role','status');
+  overlay.setAttribute('aria-live','polite');
+  overlay.setAttribute('aria-label','Загрузка интерактивной карты');
+  var content=document.createElement('div');content.className='xrmpe-map-startup-loader__content';
+  var mark=document.createElement('div');mark.className='xrmpe-map-startup-loader__mark';
+  var cross=document.createElement('span');cross.className='xrmpe-map-startup-loader__cross';mark.appendChild(cross);
+  var title=document.createElement('div');title.className='xrmpe-map-startup-loader__title';title.textContent='ЗАГРУЗКА КАРТЫ';
+  var subtitle=document.createElement('div');subtitle.className='xrmpe-map-startup-loader__subtitle';subtitle.textContent='ПОДГОТОВКА ЛОКАЦИИ И ОБЪЕКТОВ';
+  var track=document.createElement('div');track.className='xrmpe-map-startup-loader__track';
+  var foot=document.createElement('div');foot.className='xrmpe-map-startup-loader__foot';foot.textContent='';
+  content.appendChild(mark);content.appendChild(title);content.appendChild(subtitle);content.appendChild(track);content.appendChild(foot);overlay.appendChild(content);
+  root.appendChild(overlay);
+  var closed=false;
+  return function(){
+    if(closed)return;closed=true;
+    overlay.classList.add('is-leaving');
+    window.setTimeout(function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay);},320);
+  };
+}
+function waitForStartupImages(app,finish){
+  var images=Array.prototype.slice.call(app.querySelectorAll('img')).filter(function(img){return !!(img.getAttribute('src')||img.currentSrc);});
+  if(!images.length){window.requestAnimationFrame(function(){window.requestAnimationFrame(finish);});return;}
+  var remaining=images.length,completed=false;
+  var hardStop=window.setTimeout(done,12000);
+  function done(){
+    if(completed)return;completed=true;window.clearTimeout(hardStop);
+    window.requestAnimationFrame(function(){window.requestAnimationFrame(finish);});
+  }
+  function settled(){remaining--;if(remaining<=0)done();}
+  function watch(img){
+    var finished=false;
+    function end(){if(finished)return;finished=true;settled();}
+    function check(){
+      if(finished)return;
+      if(img.hidden||!img.getAttribute('src')){end();return;}
+      if(img.complete){if(img.naturalWidth>0){end();return;}window.setTimeout(check,45);return;}
+      img.addEventListener('load',end,{once:true});
+      img.addEventListener('error',function(){window.setTimeout(check,0);},{once:true});
+    }
+    check();
+  }
+  images.forEach(watch);
+}
+
 function init(root) {
   if(root.dataset.hcmReady)return;
+  installXrmpeChanceHover(root);
   var dataNode=root.querySelector('.xw-map-data');if(!dataNode)return;
   var data;try{data=readConfig(dataNode);dataNode.hidden=true;dataNode.setAttribute('aria-hidden','true');}catch(e){root.innerHTML='<div class="hcm-load-error">FIELD ATLAS: не удалось прочитать JSON конфигурацию карты.<br><small>Проверьте содержимое блока .xw-map-data.</small></div>';return;}
+  var hideStartupLoader=createMapStartupLoader(root);
   var itemCatalog={};
   var itemCatalogNode=root.querySelector('#xrmpe-item-database');
   if(itemCatalogNode){try{itemCatalog=JSON.parse(itemCatalogNode.getAttribute('data-json')||'{}')||{};}catch(itemDbError){itemCatalog={};}}
@@ -1558,28 +2323,75 @@ function init(root) {
     }
     return out;
   }
-  var itemCatalogLoadStarted=false;
+  /* Resolve every item reference through the single canonical Module:Item/data catalog.
+     References may be canonical IDs or legacy display names / aliases. */
+  function findCanonicalItemRecord(ref){
+    var key=String(ref||'').trim();if(!key)return {};
+    var direct=itemCatalog[key]||itemCatalog[key.toLowerCase()];if(direct)return direct;
+    function norm(v){return String(v||'').toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”"']/g,'').replace(/[\s\u00a0]+/g,' ').trim();}
+    var needle=norm(key);if(!needle)return {};
+    var keys=Object.keys(itemCatalog||{});
+    for(var i=0;i<keys.length;i++){
+      var record=itemCatalog[keys[i]]||{};
+      var values=[keys[i],record.id,record.itemId,record.item_id,record.name,record.title,record.link].concat(Array.isArray(record.aliases)?record.aliases:[]);
+      if(values.some(function(value){return norm(value)===needle;}))return record;
+    }
+    return {};
+  }
+  var itemCatalogLoadStarted=false,itemCatalogLoadPromise=null;
   function loadCanonicalItemCatalog(){
-    if(itemCatalogLoadStarted||!window.mw||!mw.Api)return;itemCatalogLoadStarted=true;
-    new mw.Api().get({action:'query',prop:'revisions',titles:'Module:Item/data',rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(r){
+    if(itemCatalogLoadStarted)return itemCatalogLoadPromise||Promise.resolve(itemCatalog);
+    if(!window.mw||!mw.Api)return Promise.resolve(itemCatalog);itemCatalogLoadStarted=true;
+    itemCatalogLoadPromise=new mw.Api().get({action:'query',prop:'revisions',titles:'Module:Item/data',rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(r){
       var page=r&&r.query&&r.query.pages&&r.query.pages[0],rev=page&&page.revisions&&page.revisions[0],src=rev&&(rev.slots&&rev.slots.main&&(rev.slots.main.content||rev.slots.main['*'])||rev.content||rev['*']);
       if(typeof src!=='string')throw new Error('Module:Item/data content is unavailable');
       var parsed=parseItemDataModule(src);Object.keys(parsed).forEach(function(k){itemCatalog[k]=parsed[k];});
       /* Resolve item images for stash grids that were rendered before Module:Item/data finished loading. */
       root.querySelectorAll('.hcm-popup-content--stash-inventory .hcm-stash-grid-item .item').forEach(function(node){if(node.querySelector('img'))return;var ref=node.getAttribute('data-item-id')||node.getAttribute('data-id')||'',name=node.getAttribute('data-name')||'';var rec=itemCatalog[ref]||itemCatalog[String(ref).toLowerCase()]||itemCatalog[String(name).toLowerCase()]||{};if(!Object.keys(rec).length){var needle=String(name||ref).toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”\"']/g,'').replace(/[\s\u00a0]+/g,' ').trim();Object.keys(itemCatalog).some(function(key){var x=itemCatalog[key]||{},vals=[key,x.id,x.name,x.title,x.link].concat(Array.isArray(x.aliases)?x.aliases:[]);if(vals.some(function(v){return String(v||'').toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”\"']/g,'').replace(/[\s\u00a0]+/g,' ').trim()===needle;})){rec=x;return true;}return false;});}var icon=rec.icon_file||rec.iconFile||rec.image||rec.icon||rec.img||'';if(icon){var im=el('img','');im.alt=String(rec.name||name||ref);setFile(im,icon);node.insertBefore(im,node.firstChild);}});
       root.dataset.hcmItemCatalogLoaded=String(Object.keys(parsed).length);
-    }).catch(function(err){root.dataset.hcmItemCatalogError=String(err&&err.message||err);if(window.console&&console.warn)console.warn('[XRMPE] Item database could not be loaded',err);});
+      if(selected&&!popup.hidden){window.requestAnimationFrame(function(){if(selected&&!popup.hidden)openMarker(selected);});}
+    }).catch(function(err){root.dataset.hcmItemCatalogError=String(err&&err.message||err);if(window.console&&console.warn)console.warn('[XRMPE] Item database could not be loaded',err);return itemCatalog;});
+    return itemCatalogLoadPromise;
   }
   loadCanonicalItemCatalog();
-  if(!data||!Array.isArray(data.categories)||!Array.isArray(data.markers))return;
-  var knownCategoryIds=data.categories.map(function(c){return String(c.id);});
-  data.markers.forEach(function(m){
-    if(m.categoryId===undefined||m.categoryId===null)return;
-    if(knownCategoryIds.indexOf(String(m.categoryId))>=0)return;
-    var inferredName=m.categoryName||m.category||String(m.categoryId);
-    data.categories.push({id:m.categoryId,name:String(inferredName),icon:m.categoryIcon||''});
-    knownCategoryIds.push(String(m.categoryId));
+  if(!data||!Array.isArray(data.markers))return;
+  /* Old map pages may still contain legacy category ids. Normalize them before rendering. */
+  var CATEGORY_ID_ALIASES={item_box:'storage_crate',loot_chest:'storage_crate',storage_crate:'storage_crate'};
+  data.markers.forEach(function(marker){var id=String(marker&&marker.categoryId||'').toLowerCase();if(CATEGORY_ID_ALIASES[id])marker.categoryId=CATEGORY_ID_ALIASES[id];});
+  var cats=window.XRMPE_MAP_CATEGORY_DEFS;
+  if(!Array.isArray(cats)){cats=XRMPE_SHARED_CATEGORY_DEFS;window.XRMPE_MAP_CATEGORY_DEFS=cats;}
+  data.categories=cats;
+  var SUPPLY_PROFILES=[
+    {id:'df_catacomb',name:'Катакомбы',aliases:['катакомбы','catacomb','catacombs']},
+    {id:'df_baryer',name:'Барьер',aliases:['барьер','baryer','barrier']},
+    {id:'df_derevnya',name:'Деревня',aliases:['деревня','derevnya','village']},
+    {id:'df_lesopilka',name:'Лесопилка',aliases:['лесопилка','lesopilka','sawmill']},
+    {id:'df_polygon',name:'Полигон',aliases:['полигон','polygon']},
+    {id:'df_prost_anom',name:'Пространственная аномалия',aliases:['пространственная аномалия','prost_anom','space anomaly','spatial anomaly']}
+  ];
+  function normSupplyIdentity(value){return String(value||'').toLowerCase().replace(/ё/g,'е').replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim();}
+  function resolveMapSupplyProfile(){
+    var explicit=String(data.supplyProfile||'').trim();
+    if(explicit&&SUPPLY_PROFILES.some(function(p){return p.id===explicit;}))return explicit;
+    var candidates=[data.title,data.introPage,data.mapImage,window.mw&&mw.config&&mw.config.get('wgPageName')].map(normSupplyIdentity).filter(Boolean);
+    for(var pi=0;pi<SUPPLY_PROFILES.length;pi++){
+      var profile=SUPPLY_PROFILES[pi],aliases=[profile.id,profile.name].concat(profile.aliases).map(normSupplyIdentity);
+      for(var ci=0;ci<candidates.length;ci++){
+        if(aliases.some(function(alias){return candidates[ci]===alias||candidates[ci].indexOf(alias)>=0;}))return profile.id;
+      }
+    }
+    return '';
+  }
+  var knownCategoryIds=cats.map(function(c){return String(c.id);});
+  data.markers.forEach(function(marker){
+    if(marker.categoryId===undefined||marker.categoryId===null)return;
+    if(knownCategoryIds.indexOf(String(marker.categoryId))>=0)return;
+    var inferredName=marker.categoryName||marker.category||String(marker.categoryId);
+    cats.push({id:marker.categoryId,name:String(inferredName),icon:marker.categoryIcon||''});
+    knownCategoryIds.push(String(marker.categoryId));
   });
+  data.categories=cats;
+  window.XRMPE_MAP_CATEGORY_DEFS=cats;
   root.dataset.hcmReady='1';
   /* Move the map root out of Fandom's article/header stacking contexts.
      A high z-index alone cannot escape a transformed/isolated parent. */
@@ -1587,7 +2399,7 @@ function init(root) {
   if(originalParent) originalParent.insertBefore(placeholder,root);
   if (root.parentNode !== document.body) document.body.appendChild(root);
   root.classList.add('hcm-map-root-portal');
-  var cats=data.categories, markers=data.markers, mapId=(data.mapImage||'map').replace(/[^\w-]/g,'_');
+  var markers=data.markers, mapId=(data.mapImage||'map').replace(/[^\w-]/g,'_');
   var storeKey='xrmpe-mapgenie-progress-'+mapId, favKey='xrmpe-mapgenie-favorites-'+mapId;
   function read(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{};}catch(e){return {};}}
   var found=read(storeKey), favorites=read(favKey), active={}, collapsedGroups={}, query='', scale=0.56, tx=0, ty=0, drag=null, dragFrame=0, dragPoint=null, selected=null, hasInitialFit=false, focusedMarker=null, isExpanded=true, pinNodes=[], zoomFrame=0, zoomTarget=null;
@@ -1614,19 +2426,64 @@ function init(root) {
   if(introPage){var introButton=el('a','hcm-map-intro-button');introButton.href=/^https?:\/\//i.test(introPage)?introPage:((window.mw&&mw.util&&mw.util.getUrl)?mw.util.getUrl(introPage):('/wiki/'+encodeURIComponent(String(introPage).replace(/ /g,'_'))));introButton.target='_self';introButton.setAttribute('aria-label','Открыть материал ознакомления');introButton.appendChild(el('span','hcm-map-intro-button-label','ОЗНАКОМИТЬСЯ'));introButton.appendChild(el('span','hcm-map-intro-button-arrow','↗'));topLogoLink.appendChild(introButton);}
   topBrand.appendChild(topLogoLink);
   var topTitles=el('div','hcm-topbar-titles');topTitles.appendChild(el('div','hcm-topbar-caption','ИНТЕРАКТИВНАЯ КАРТА'));topTitles.appendChild(el('div','hcm-topbar-location',(data.title||data.location||'НАЗВАНИЕ ЛОКАЦИИ')));topLogoLink.appendChild(topTitles);
-  // Map selector: current addon is available; defense pages remain disabled until published.
+  // Map selector: the active title comes from the current map; defense pages are checked via MediaWiki API.
   var mapNav=el('div','hcm-map-nav');
+  var currentMapName=String(data.title||data.location||data.mapName||'Интерактивная карта').trim();
   var mapNavToggle=el('button','hcm-map-nav-toggle');mapNavToggle.type='button';mapNavToggle.setAttribute('aria-expanded','false');
   mapNavToggle.appendChild(el('span','hcm-map-nav-toggle-label','ВЫБРАТЬ КАРТУ'));
-  mapNavToggle.appendChild(el('strong','hcm-map-nav-current','Зимние истории'));
+  mapNavToggle.appendChild(el('strong','hcm-map-nav-current',currentMapName));
   mapNavToggle.appendChild(el('span','hcm-map-nav-chevron','⌄'));
   var mapNavMenu=el('div','hcm-map-nav-menu');mapNavMenu.hidden=true;
-  function mapNavGroup(label,items){var group=el('section','hcm-map-nav-group');group.appendChild(el('div','hcm-map-nav-group-title',label));var grid=el('div','hcm-map-nav-grid');items.forEach(function(item){var card;if(item.current){card=el('div','hcm-map-nav-card is-current');card.appendChild(el('span','hcm-map-nav-card-mark','❄'));card.appendChild(el('span','hcm-map-nav-card-name',item.name));card.appendChild(el('span','hcm-map-nav-card-state','ТЕКУЩАЯ'));}else if(item.enabled){card=el('a','hcm-map-nav-card');card.href=(window.mw&&mw.util&&mw.util.getUrl)?mw.util.getUrl(item.page):('/wiki/'+encodeURIComponent(item.page.replace(/ /g,'_')));card.appendChild(el('span','hcm-map-nav-card-mark','⌖'));card.appendChild(el('span','hcm-map-nav-card-name',item.name));}else{card=el('div','hcm-map-nav-card is-pending');card.setAttribute('aria-disabled','true');card.appendChild(el('span','hcm-map-nav-card-mark','⌖'));card.appendChild(el('span','hcm-map-nav-card-name',item.name));card.appendChild(el('span','hcm-map-nav-card-state','СКОРО'));}grid.appendChild(card);});group.appendChild(grid);return group;}
-  mapNavMenu.appendChild(mapNavGroup('АДДОНЫ',[{name:'Зимние истории',current:true}]));
-  mapNavMenu.appendChild(mapNavGroup('ОБОРОНА',[
-    {name:'Деревня новичков'},{name:'Застава'},{name:'Барьер'},{name:'Полигон'},
-    {name:'Пространственная аномалия'},{name:'Путепровод'},{name:'Лесопилка'}
-  ]));
+  var mapAddonItems=[
+    {name:'Зимние истории',page:'Интерактивная карта: Зимние истории',mark:'❄︎'}
+  ];
+  var mapNavItems=[
+    {name:'Деревня новичков',page:'Интерактивная карта: Деревня новичков'},
+    {name:'Застава',page:'Интерактивная карта: Застава'},
+    {name:'Барьер',page:'Интерактивная карта: Барьер'},
+    {name:'Полигон',page:'Интерактивная карта: Полигон'},
+    {name:'Пространственная аномалия',page:'Интерактивная карта: Пространственная аномалия'},
+    {name:'Путепровод',page:'Интерактивная карта: Путепровод'},
+    {name:'Лесопилка',page:'Интерактивная карта: Лесопилка'}
+  ];
+  function normMapTitle(value){return String(value||'').replace(/_/g,' ').replace(/\s+/g,' ').trim().toLowerCase();}
+  var currentWikiPage=window.mw&&mw.config&&mw.config.get?String(mw.config.get('wgPageName')||'').replace(/_/g,' '):'';
+  function isCurrentMapPage(item){var shortTitle=normMapTitle(currentMapName),shortName=normMapTitle(item.name),wikiTitle=normMapTitle(currentWikiPage),fullTitle=normMapTitle(item.page);return shortTitle===shortName||wikiTitle===fullTitle;}
+  var currentDefenseItem=mapNavItems.find(isCurrentMapPage)||null;
+  var currentAddonItem=mapAddonItems.find(isCurrentMapPage)||null;
+  function renderMapNav(pageState){
+    mapNavMenu.innerHTML='';
+    var addonEntries=mapAddonItems.map(function(item){
+      return {name:item.name,page:item.page,mark:item.mark,current:item===currentAddonItem,enabled:!!(pageState&&pageState[normMapTitle(item.page)])};
+    });
+    if(!currentDefenseItem&&!currentAddonItem)addonEntries.unshift({name:currentMapName,current:true});
+    mapNavMenu.appendChild(mapNavGroup('АДДОНЫ',addonEntries));
+    var defenseEntries=mapNavItems.map(function(item){
+      return {name:item.name,page:item.page,current:item===currentDefenseItem,enabled:!!(pageState&&pageState[normMapTitle(item.page)])};
+    });
+    mapNavMenu.appendChild(mapNavGroup('ОБОРОНА',defenseEntries));
+  }
+  function mapNavGroup(label,items){
+    var group=el('section','hcm-map-nav-group');group.appendChild(el('div','hcm-map-nav-group-title',label));
+    var grid=el('div','hcm-map-nav-grid');
+    items.forEach(function(item){var card,mark=String(item.mark||'⌖');
+      if(item.current){card=el('div','hcm-map-nav-card is-current');card.appendChild(el('span','hcm-map-nav-card-mark',mark));card.appendChild(el('span','hcm-map-nav-card-name',item.name));card.appendChild(el('span','hcm-map-nav-card-state','ТЕКУЩАЯ'));}
+      else if(item.enabled){card=el('a','hcm-map-nav-card');card.href=(window.mw&&mw.util&&mw.util.getUrl)?mw.util.getUrl(item.page):('/wiki/'+encodeURIComponent(item.page.replace(/ /g,'_')));card.appendChild(el('span','hcm-map-nav-card-mark',mark));card.appendChild(el('span','hcm-map-nav-card-name',item.name));}
+      else{card=el('div','hcm-map-nav-card is-pending');card.setAttribute('aria-disabled','true');card.appendChild(el('span','hcm-map-nav-card-mark',mark));card.appendChild(el('span','hcm-map-nav-card-name',item.name));card.appendChild(el('span','hcm-map-nav-card-state','СКОРО'));}
+      grid.appendChild(card);
+    });
+    group.appendChild(grid);return group;
+  }
+  renderMapNav(null);
+  if(window.mw&&mw.Api){
+    var navTitles=mapAddonItems.concat(mapNavItems).map(function(item){return item.page;});
+    new mw.Api().get({action:'query',titles:navTitles.join('|'),format:'json',formatversion:2}).then(function(result){
+      var pages=result&&result.query&&result.query.pages||[],pageState={};
+      pages.forEach(function(page){var exists=page&&page.missing===undefined;pageState[normMapTitle(page&&page.title)]=exists;});
+      mapAddonItems.concat(mapNavItems).forEach(function(item){if(isCurrentMapPage(item))pageState[normMapTitle(item.page)]=true;});
+      renderMapNav(pageState);
+    }).catch(function(){renderMapNav({});});
+  }
   mapNav.appendChild(mapNavToggle);mapNav.appendChild(mapNavMenu);topLogoLink.appendChild(mapNav);panel.appendChild(topBrand);
   mapNavToggle.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var open=mapNavMenu.hidden;mapNavMenu.hidden=!open;mapNav.classList.toggle('is-open',open);mapNavToggle.setAttribute('aria-expanded',open?'true':'false');});
   mapNavMenu.addEventListener('click',function(e){var link=e.target.closest('a.hcm-map-nav-card');if(link){mapNavMenu.hidden=true;mapNav.classList.remove('is-open');mapNavToggle.setAttribute('aria-expanded','false');}});
@@ -1737,6 +2594,42 @@ function init(root) {
   areaSvg.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:3;pointer-events:auto';
   world.appendChild(areaSvg);
   var activeAreaId='',areaDraft=null;
+  var signalAreaHint=el('div','hcm-signal-area-hint');signalAreaHint.hidden=true;signalAreaHint.setAttribute('role','tooltip');signalAreaHint.setAttribute('aria-live','polite');
+  var signalAreaHintTimer=0;
+  function hideSignalAreaHint(){
+    if(signalAreaHintTimer){window.clearTimeout(signalAreaHintTimer);signalAreaHintTimer=0;}
+    signalAreaHint.classList.remove('is-visible');signalAreaHint.hidden=true;
+  }
+  function showSignalAreaHint(text,event,autoHide){
+    if(!text||root.classList.contains('hcm-edit-mode'))return;
+    signalAreaHint.textContent=text;signalAreaHint.hidden=false;signalAreaHint.classList.add('is-visible');
+    var vr=viewport.getBoundingClientRect(),x=event&&isFinite(event.clientX)?event.clientX-vr.left:vr.width/2,y=event&&isFinite(event.clientY)?event.clientY-vr.top:vr.height/2;
+    signalAreaHint.style.left='0px';signalAreaHint.style.top='0px';
+    var w=signalAreaHint.offsetWidth,h=signalAreaHint.offsetHeight;
+    var left=Math.max(10,Math.min(vr.width-w-10,x+14));
+    var top=y+16;
+    if(top+h>vr.height-10)top=y-h-14;
+    top=Math.max(10,Math.min(vr.height-h-10,top));
+    signalAreaHint.style.left=left+'px';signalAreaHint.style.top=top+'px';
+    if(autoHide){if(signalAreaHintTimer)window.clearTimeout(signalAreaHintTimer);signalAreaHintTimer=window.setTimeout(hideSignalAreaHint,3600);}
+  }
+  function bindSignalAreaHint(node,area){
+    var areaLabel=String(area&&(area.name||area.label||area.title||area.caption)||'').trim();
+    var hintSource=area&&(area.hint||area.tooltip||area.description||area.helpText)||'';
+    var signalIdentity=[area&&area.id,area&&area.name,area&&area.label,area&&area.title,area&&area.caption,area&&area.type,hintSource].join(' ');
+    var isSignalArea=/сигнал|radio|signal/i.test(signalIdentity);
+    if(!isSignalArea){var regularTitle=document.createElementNS('http://www.w3.org/2000/svg','title');regularTitle.textContent=areaLabel||'Область карты';node.appendChild(regularTitle);return;}
+    var hintText=String(hintSource||areaLabel||'Область сигнала').trim();
+    /* Signal areas use only the custom graphite hint, never a native SVG/browser title. */
+    node.querySelectorAll('title').forEach(function(titleNode){titleNode.remove();});node.removeAttribute('title');
+    node.classList.add('hcm-custom-area--signal');node.setAttribute('aria-label',hintText);node.setAttribute('tabindex','0');node.setAttribute('focusable','true');
+    node.addEventListener('pointerenter',function(e){if(e.pointerType!=='touch')showSignalAreaHint(hintText,e,false);});
+    node.addEventListener('pointermove',function(e){if(e.pointerType!=='touch'&&!signalAreaHint.hidden)showSignalAreaHint(hintText,e,false);});
+    node.addEventListener('pointerleave',hideSignalAreaHint);
+    node.addEventListener('touchstart',function(e){var t=e.touches&&e.touches[0];if(t)showSignalAreaHint(hintText,{clientX:t.clientX,clientY:t.clientY},true);},{passive:true});
+    node.addEventListener('focus',function(){var r=node.getBoundingClientRect();showSignalAreaHint(hintText,{clientX:r.left+r.width/2,clientY:r.top+r.height/2},false);});
+    node.addEventListener('blur',hideSignalAreaHint);
+  }
   function safeAreaColor(value,fallback){
     var color=String(value||'').trim();
     return /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(color)?color:fallback;
@@ -1760,7 +2653,7 @@ function init(root) {
       }
       node.setAttribute('class','hcm-custom-area'+(String(area.id)===activeAreaId?' is-selected':''));
       node.setAttribute('data-area-id',String(area.id));node.setAttribute('aria-label',String(area.name||'Область карты'));
-      var areaTitle=document.createElementNS('http://www.w3.org/2000/svg','title');areaTitle.textContent=String(area.name||'Область карты');node.appendChild(areaTitle);
+      bindSignalAreaHint(node,area);
       node.style.setProperty('fill',safeAreaColor(area.fill,'#bd966c'),'important');
       node.style.setProperty('fill-opacity',String(area.fillOpacity===0?0:Math.max(0,Math.min(1,area.fillOpacity===undefined?.16:Number(area.fillOpacity)||0))),'important');
       node.style.setProperty('stroke',safeAreaColor(area.stroke,'#d6a584'),'important');
@@ -1782,7 +2675,10 @@ function init(root) {
     '.xrmpe-winter-map-v2 .hcm-custom-area:hover,.xrmpe-winter-map-v2 .hcm-custom-area.is-selected{filter:drop-shadow(0 0 3px rgba(214,165,132,.45))}'+
     '.xrmpe-winter-map-v2 .hcm-area-vertex{fill:#171819;stroke:#f0c39d;stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;pointer-events:all}'+
     '.xrmpe-winter-map-v2 .hcm-area-draft{fill:rgba(189,150,108,.12);stroke:#e2b58f;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke;pointer-events:none}'+
-    '.xrmpe-winter-map-v2 .hcm-area-draft-point{fill:#e2b58f;stroke:#171819;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}';
+    '.xrmpe-winter-map-v2 .hcm-area-draft-point{fill:#e2b58f;stroke:#171819;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}'+
+    '.xrmpe-winter-map-v2 .hcm-signal-area-hint{position:absolute;z-index:80;display:block;max-width:min(360px,calc(100% - 24px));padding:8px 11px;border:1px solid rgba(189,150,108,.62);border-radius:5px;background:rgba(17,19,20,.96);box-shadow:0 9px 26px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.045);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#e5e1d8;font:11px/1.45 var(--body-font-family,Arial,sans-serif);white-space:normal;overflow-wrap:anywhere;opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease,visibility .14s;pointer-events:none}'+
+    '.xrmpe-winter-map-v2 .hcm-signal-area-hint.is-visible{opacity:1;visibility:visible;transform:translateY(0)}'+
+    '.xrmpe-winter-map-v2 .hcm-signal-area-hint[hidden]{display:none!important}';
   (document.head||document.documentElement).appendChild(areaStyle);
   renderAreas();
   /* Keep legacy circular camp backgrounds perfectly round despite map aspect ratio. */
@@ -1803,8 +2699,16 @@ function init(root) {
     '.xrmpe-winter-map-v2 .hcm-camp-area-vertex{fill:#171819;stroke:#f0c39d;stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;pointer-events:all}';
   (document.head||document.documentElement).appendChild(campAreaStyle);
   renderCampAreas();
-  var pinLayer=el('div','hcm-pin-layer');viewport.appendChild(world);viewport.appendChild(pinLayer);
-  var controls=el('div','hcm-map-controls');[['+','Увеличить'],['−','Уменьшить'],['⌖','Сбросить масштаб']].forEach(function(a,i){var b=el('button','hcm-control',a[0]);b.type='button';b.title=a[1];b.dataset.action=String(i);controls.appendChild(b);});viewport.appendChild(controls);
+  var pinLayer=el('div','hcm-pin-layer');viewport.appendChild(world);viewport.appendChild(pinLayer);viewport.appendChild(signalAreaHint);
+  var controls=el('div','hcm-map-controls');[['+','Увеличить'],['−','Уменьшить'],['⌖','Сбросить масштаб']].forEach(function(a,i){var b=el('button','hcm-control',a[0]);b.type='button';b.title=a[1];b.dataset.action=String(i);controls.appendChild(b);});
+  var soundToggle=el('button','hcm-control','♪');soundToggle.type='button';soundToggle.setAttribute('aria-label','Звуки интерфейса');soundToggle.title='Звуки интерфейса: включены';
+  function readSoundEnabled(){try{return localStorage.getItem('xrmpe.sound.enabled')!=='0';}catch(soundStorageError){return true;}}
+  function updateSoundToggle(){var engine=window.XRMPE_SoundEngine,enabled=engine&&typeof engine.isEnabled==='function'?engine.isEnabled():readSoundEnabled();soundToggle.textContent=enabled?'♪':'×';soundToggle.title=enabled?'Звуки интерфейса: включены':'Звуки интерфейса: выключены';soundToggle.setAttribute('aria-pressed',enabled?'true':'false');}
+  soundToggle.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();var engine=window.XRMPE_SoundEngine,enabled=engine&&typeof engine.isEnabled==='function'?engine.isEnabled():readSoundEnabled();if(engine&&typeof engine.setEnabled==='function'){engine.setEnabled(!enabled);}else{try{localStorage.setItem('xrmpe.sound.enabled',enabled?'0':'1');}catch(soundStorageError){}}updateSoundToggle();if(!enabled)xrmpePlaySound('click');});
+  controls.appendChild(soundToggle);updateSoundToggle();
+  window.addEventListener('xrmpe:sound-engine-ready',updateSoundToggle);
+  window.setTimeout(updateSoundToggle,250);
+  viewport.appendChild(controls);
   controls.appendChild(toggleList);var zoomReadout=el('div','hcm-zoom-readout','100%');zoomReadout.setAttribute('aria-live','polite');viewport.appendChild(zoomReadout);
   var mapExpand=el('button','hcm-map-expand','Свернуть карту');mapExpand.type='button';viewport.appendChild(mapExpand);
   map.appendChild(viewport);
@@ -1820,9 +2724,23 @@ function init(root) {
   itemModalCard.appendChild(itemModalClose);itemModalCard.appendChild(itemModalBody);itemModal.appendChild(itemModalCard);
   var itemModalRequest=0;
   var imageLightbox=el('div','xrmpe-hcm-image-lightbox');imageLightbox.hidden=true;imageLightbox.setAttribute('role','dialog');imageLightbox.setAttribute('aria-modal','true');imageLightbox.setAttribute('aria-label','Просмотр изображения');
-  var imageLightboxImage=el('img');imageLightboxImage.alt='';var imageLightboxClose=el('button','','×');imageLightboxClose.type='button';imageLightboxClose.setAttribute('aria-label','Закрыть изображение');imageLightbox.appendChild(imageLightboxImage);imageLightbox.appendChild(imageLightboxClose);
-  function closeImageLightbox(){if(imageLightbox.hidden)return;imageLightbox.classList.remove('is-open');window.setTimeout(function(){imageLightbox.hidden=true;imageLightboxImage.removeAttribute('src');},240);}
-  function openImageLightbox(source){if(!source)return;imageLightboxImage.src=source;imageLightbox.hidden=false;window.requestAnimationFrame(function(){imageLightbox.classList.add('is-open');});}
+  var imageLightboxFrame=el('div','xrmpe-hcm-image-lightbox-frame');
+  var imageLightboxImage=el('img');imageLightboxImage.alt='';imageLightboxFrame.appendChild(imageLightboxImage);
+  var imageLightboxClose=el('button','','×');imageLightboxClose.type='button';imageLightboxClose.setAttribute('aria-label','Закрыть изображение');imageLightbox.appendChild(imageLightboxFrame);imageLightbox.appendChild(imageLightboxClose);
+  function closeImageLightbox(){
+    if(imageLightbox.hidden)return;
+    var closeToken=(imageLightboxImage.__hcmPhotoToken||0)+1;imageLightboxImage.__hcmPhotoToken=closeToken;
+    imageLightbox.classList.remove('is-open','is-plain-photo');
+    imageLightboxImage.hidden=true;imageLightboxImage.style.setProperty('display','none','important');
+    window.setTimeout(function(){if(imageLightboxImage.__hcmPhotoToken!==closeToken)return;imageLightbox.hidden=true;imageLightboxImage.removeAttribute('src');},240);
+  }
+  function openImageLightbox(source,plainPhoto){
+    if(!source)return;
+    imageLightbox.classList.toggle('is-plain-photo',!!plainPhoto);
+    imageLightbox.hidden=false;imageLightbox.classList.remove('is-open');
+    setPhotoFile(imageLightboxImage,source,function(){imageLightboxImage.hidden=true;});
+    window.requestAnimationFrame(function(){imageLightbox.classList.add('is-open');});
+  }
   imageLightboxClose.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();closeImageLightbox();});imageLightbox.addEventListener('click',function(e){if(e.target===imageLightbox)closeImageLightbox();});imageLightboxImage.addEventListener('click',function(e){e.stopPropagation();});
   function closeItemModal(){itemModal.hidden=true;itemModalBody.innerHTML='';popup.classList.remove('hcm-popup--with-item');}
   itemModalClose.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();closeItemModal();});
@@ -1905,7 +2823,7 @@ function init(root) {
       if(databaseRaw){try{database=JSON.parse(databaseRaw);}catch(parseError){database=null;}}
     }
     var head=el('div','hcm-item-modal-heading');
-    head.appendChild(el('div','hcm-item-modal-eyebrow',database&&database.category?database.category:'ITEM DATABASE'));
+    head.appendChild(el('div','hcm-item-modal-eyebrow',database&&database.category?itemCategoryLabel(database.category):'ITEM DATABASE'));
     head.appendChild(el('h2','hcm-item-modal-title',pageTitle));
     itemModalBody.appendChild(head);
     enablePanelDrag(head,itemModalCard,'item-database');
@@ -2040,7 +2958,11 @@ function init(root) {
     });
   }
 
-  function closePopup(){
+  function closePopup(silent){
+    /* Stop an active signal recording whenever the marker popup closes. */
+    var soundEngine=window.XRMPE_SoundEngine;
+    if(soundEngine&&typeof soundEngine.stopFile==='function')soundEngine.stopFile();
+    if(!silent&&!popup.hidden)xrmpePlaySound('close');
     if(!itemModal.hidden)closeItemModal();
     popup.hidden=true;
     popup.style.removeProperty('display');
@@ -2070,7 +2992,10 @@ function init(root) {
     getData: function(){ return data; },
     setData: function(next){
       data = next;
-      cats = Array.isArray(data.categories) ? data.categories : [];
+      cats = Array.isArray(data.categories) ? data.categories : (window.XRMPE_MAP_CATEGORY_DEFS||XRMPE_SHARED_CATEGORY_DEFS);
+      data.categories = cats;
+      window.XRMPE_MAP_CATEGORY_DEFS = cats;
+      XRMPE_SHARED_CATEGORY_DEFS = cats;
       markers = Array.isArray(data.markers) ? data.markers : [];
       campAreas = Array.isArray(data.campAreas) ? data.campAreas : [];
       activeCampAreaId='';
@@ -2083,6 +3008,9 @@ function init(root) {
     },
     getCategories: function(){ return cats; },
     getMarkers: function(){ return markers; },
+    getSupplyProfiles: function(){return SUPPLY_PROFILES.map(function(p){return {id:p.id,name:p.name};});},
+    getDefaultSupplyProfile: function(){return resolveMapSupplyProfile();},
+    getDefaultSupplyProfileName: function(){var id=resolveMapSupplyProfile(),p=SUPPLY_PROFILES.find(function(x){return x.id===id;});return p?p.name:'';},
     mapPointFromClient: function(clientX,clientY){
       var rect=world.getBoundingClientRect();
       var boundsX=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
@@ -2220,8 +3148,16 @@ function init(root) {
     var renderedW=worldRect.width,renderedH=worldRect.height;
     var originX=worldRect.left-viewportRect.left;
     var originY=worldRect.top-viewportRect.top;
+    var editorMode=!!(root.__hcmEditor&&root.__hcmEditor.enabled);
+    var revealCountForScale=function(total){
+      if(editorMode||query||focusedMarker||scale>0.85)return total;
+      return total?1:0;
+    };
     for(var i=0;i<pinNodes.length;i++){
       var pin=pinNodes[i],mapX=Number(pin.dataset.mapX),mapY=Number(pin.dataset.mapY);
+      var total=Math.max(1,Number(pin.dataset.hcmVisibilityTotal)||1);
+      var rank=Math.max(0,Number(pin.dataset.hcmVisibilityRank)||0);
+      pin.style.display=rank<revealCountForScale(total)?'':'none';
       if(!isFinite(mapX)||!isFinite(mapY))continue;
       var x=originX+(mapX/boundsW)*renderedW;
       var y=originY+(1-(mapY/boundsH))*renderedH;
@@ -2243,6 +3179,7 @@ function init(root) {
   }
   controls.addEventListener('click',function(e){
     var button=e.target.closest('.hcm-control[data-action]');if(!button)return;
+    xrmpePlaySound('click');
     var action=button.dataset.action;
     if(action==='0')zoomAt(scale*1.25);
     else if(action==='1')zoomAt(scale/1.25);
@@ -2310,12 +3247,22 @@ function init(root) {
   window.addEventListener('blur',function(){stopDrag();});
   document.addEventListener('visibilitychange',function(){if(document.hidden)stopDrag();});
   function updateProgress(){var total=markers.length,done=markers.filter(function(m){return !!found[m.id];}).length,pct=total?Math.round(done/total*100):0;researchPct.textContent=pct+'%';researchFill.style.width=pct+'%';researchDone.textContent=done+' найдено';researchTotal.textContent=total+' объектов';}
-  function isStash(m){var c=category(m),id=String(c&&c.id||'').toLowerCase();return !!(c&&id!=='code_lock'&&(['loot_drop','safes','gun','gun_unique','weapon_attachments','armour','artifact','blueprints','pda'].indexOf(id)!==-1||/тайник|ящик|контейнер|схрон|сейф/i.test(c.name||'')));}
+  function isSupplyCrate(m){var c=category(m);return String(m&&m.categoryId||c&&c.id||'').toLowerCase()==='supply_crate';}
+  function isStorageCrate(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),name=String(c&&c.name||'');return ['storage_crate','item_box','loot_chest'].indexOf(id)!==-1||/ящик|кейс/i.test(name);}
+  function isStash(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();return !!(c&&id!=='code_lock'&&id!=='supply_crate'&&(['loot_drop','loot_chest','storage_crate','item_box','safes','gun','gun_unique','weapon_attachments','armour','artifact','blueprints','pda','night_vision'].indexOf(id)!==-1||/тайник|ящик|контейнер|схрон|сейф|кейс/i.test(c.name||'')));}
+  function isHoverStashInventory(m){
+    var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();
+    var contentCategories=['loot_drop','loot_chest','storage_crate','item_box','safes','gun','gun_unique','weapon_attachments','armour','night_vision','blueprints','artifact'];
+    return !!(c&&(contentCategories.indexOf(id)!==-1||/тайник|ящик|контейнер|схрон|сейф|кейс/i.test(c.name||'')));
+  }
+  function isAnomaly(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();return id==='anomaly'||id==='arch_anomalies';}
+  function isInventoryPopup(m){return isStash(m)||isAnomaly(m);}
   function isCharacter(m){
     var c=category(m),id=String(m&&m.categoryId!=null?m.categoryId:(c&&c.id)||'').toLowerCase(),name=String(c&&c.name||'').trim().toLowerCase();
     return id==='character'||id==='characters'||id==='quest_nps'||id==='quest_np'||id==='quest_nps2'||['персонаж','торговец','торговцы','техник','техники','медик','медики','проводник','проводники','квестодатель','квестодатели'].indexOf(name)!==-1||/^(trader|mechanic|technician|medic|guide|npc)$/.test(id);
   }
   function isSignal(m){var c=category(m),name=String(c&&c.name||''),id=String(c&&c.id||''),type=String(m&&m.popup&&(m.popup.type||m.popup.entityType)||m&&m.type||'');return /signal/i.test(id+' '+type)||/сигнал|радиопередач/i.test(name+' '+type);}
+  function usesWikiImagePlaceholder(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();return id==='key'||id==='bed';}
   function isNote(m){var c=category(m),name=String(c&&c.name||''),id=String(c&&c.id||''),type=String(m&&m.popup&&(m.popup.type||m.popup.entityType)||m&&m.type||'');return /^(notes?|documents?)$/i.test(id)||/записк|документ/i.test(name+' '+type);}
   function isTask(m){var c=category(m);if(!c)return false;var name=String(c.name||''),id=String(c.id||'');return /^(quest|signal|event|quest_)/i.test(id)||/задан|квест|сигнал|событи/i.test(name);}
   function isQuestTooltip(m){return isTask(m)&&!isSignal(m)&&!isCharacter(m);}
@@ -2341,29 +3288,192 @@ function init(root) {
     panel.appendChild(message);
     return panel;
   }
-  function tooltipItemGrid(raw){
-    var text=String(raw||''),re=/\{\{item\|ws\|([^}|]+)(?:\|([^}]+))?\}\}/gi,items=[],match;
-    while((match=re.exec(text)))items.push({name:match[1].trim(),count:(match[2]||'1').trim()});
-    if(!items.length)return null;
-    var grid=el('div','hcm-tooltip-item-grid');
-    items.forEach(function(item){
-      var tile=el('div','hcm-tooltip-item-tile');
-      var image=el('span','hcm-tooltip-item-image');
-      var count=el('small','hcm-tooltip-item-count',item.count);
-      tile.title=item.name;
-      tile.appendChild(image);if(item.count!=='1')tile.appendChild(count);grid.appendChild(tile);
-      if(window.mw&&mw.Api){
-        new mw.Api().get({action:'parse',text:'{{item|ws|'+item.name.replace(/[{}|]/g,'')+'}}',contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(result){
-          if(!result||!result.parse||!result.parse.text)return;
-          var doc=new DOMParser().parseFromString(result.parse.text,'text/html'),source=doc.querySelector('.item img, img');
-          if(source){var img=document.createElement('img');img.alt=item.name;img.src=source.getAttribute('src')||source.getAttribute('data-src')||'';image.appendChild(img);}
-        }).catch(function(){});
+  var hcmTooltipItemImageCache=Object.create(null);
+  function tooltipItemGrid(raw,inventoryMode,probabilityMode,marker){
+    var text=String(raw||''),items=[],match,previousEnd=0;
+    var itemRe=inventoryMode
+      ? /\{\{\s*item\s*\|\s*(?:(ws)\s*\|\s*)?([^}|]+?)(?:\s*\|\s*([^}]+?))?\s*\}\}/gi
+      : /\{\{\s*item\s*\|\s*ws\s*\|\s*([^}|]+)(?:\|([^}]+))?\}\}/gi;
+    while((match=itemRe.exec(text))){
+      var before=text.slice(previousEnd,match.index);
+      var chanceMatch=inventoryMode?before.match(/(\d{1,3}(?:[.,]\d+)?)\s*%\s*(?:[:—–-]\s*)?$/):null;
+      var itemName=inventoryMode?(match[1]?match[2]:match[2]):match[1];
+      var itemCount=inventoryMode?(match[3]||'1').trim():(match[2]||'1').trim();
+      items.push({name:String(itemName||'').trim(),count:itemCount,chance:chanceMatch?chanceMatch[1].replace(',','.')+'%':'',markup:match[0]});
+      previousEnd=itemRe.lastIndex;
+    }
+    if(inventoryMode&&marker&&marker.popup){
+      var popup=marker.popup,inventorySources=[popup.inventory,popup.inventoryItems,popup.items],inventory=null;
+      for(var sourceIndex=0;sourceIndex<inventorySources.length;sourceIndex++){
+        if(Array.isArray(inventorySources[sourceIndex])&&inventorySources[sourceIndex].length){inventory=inventorySources[sourceIndex];break;}
       }
+      if(inventory){inventory.forEach(function(entry){
+        if(entry===null||entry===undefined)return;
+        var entryObject=typeof entry==='object'?entry:{name:String(entry)};
+        var ref=String(entryObject.itemId||entryObject.item_id||entryObject.id||entryObject.itemName||entryObject.name||entryObject.title||'').trim();
+        if(!ref)return;
+        var qty=entryObject.quantity!==undefined?entryObject.quantity:(entryObject.count!==undefined?entryObject.count:(entryObject.amount!==undefined?entryObject.amount:1));
+        var chance=entryObject.spawnChance!==undefined?entryObject.spawnChance:(entryObject.chance!==undefined?entryObject.chance:(entryObject.spawn_chance!==undefined?entryObject.spawn_chance:entryObject.probability));
+        var chanceText='';
+        if(chance!==undefined&&chance!==null&&chance!==''){
+          var chanceNumber=Number(chance);
+          chanceText=isFinite(chanceNumber)?(Math.round((chanceNumber>=0&&chanceNumber<=1?chanceNumber*100:chanceNumber)*100)/100)+'%':String(chance);
+        }
+        var existing=items.find(function(item){return String(item.name||'').toLowerCase()===ref.toLowerCase();});
+        if(existing){if(probabilityMode&&!existing.chance)existing.chance=chanceText;return;}
+        if(!items.length||probabilityMode)items.push({name:ref,count:String(qty===undefined||qty===null?'1':qty),chance:probabilityMode?chanceText:'',markup:'{{item|ws|'+ref+'}}'});
+      });}
+    }
+    if(!items.length)return null;
+    var grid=el('div','hcm-tooltip-item-grid'+(inventoryMode?' hcm-tooltip-item-grid--inventory':''));
+    function addIcon(item,image,tile){
+      var record=findCanonicalItemRecord(item.name)||{};
+      var icon=record.icon_file||record.iconFile||record.image||record.icon||record.img||'';
+      if(icon){var localImage=el('img','');localImage.alt='';localImage.title='';setFile(localImage,icon);image.appendChild(localImage);return;}
+      if(!window.mw||!mw.Api){tile.remove();return;}
+      var cacheKey=item.markup||item.name;
+      var cached=hcmTooltipItemImageCache[cacheKey];
+      if(!cached){
+        cached=new mw.Api().get({action:'parse',text:item.markup||('{{item|ws|'+item.name.replace(/[{}|]/g,'')+'}}'),contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(result){
+          if(!result||!result.parse||!result.parse.text)return '';
+          var doc=new DOMParser().parseFromString(result.parse.text,'text/html'),source=doc.querySelector('.item img, img');
+          return source&&(source.getAttribute('src')||source.getAttribute('data-src'))||'';
+        }).catch(function(){return '';});
+        hcmTooltipItemImageCache[cacheKey]=cached;
+      }
+      cached.then(function(src){
+        if(!src){tile.remove();return;}
+        var img=document.createElement('img');img.alt='';img.title='';img.src=src;image.appendChild(img);
+      });
+    }
+    items.forEach(function(item){
+      var tile=el('div','hcm-tooltip-item-tile'+(inventoryMode?' hcm-tooltip-item-tile--inventory':''));
+      var image=el('span','hcm-tooltip-item-image');
+      var count=el('small','hcm-tooltip-item-count','×'+item.count);
+      tile.title=item.name;
+      if(inventoryMode&&item.chance){
+        /* Chance typography copied only from v1.5.1 loot-hover badge; anchored bottom-left. */
+        tile.appendChild(createArtifactDropChanceBadge(item.chance));
+      }
+      tile.appendChild(image);
+      if(item.count!=='1'&&item.count!=='')tile.appendChild(count);
+      grid.appendChild(tile);
+      addIcon(item,image,tile);
     });
     return grid;
   }
+  function appendHoverInventorySection(target,marker,raw){
+    var anomaly=isAnomaly(marker),stash=isHoverStashInventory(marker);
+    if(!anomaly&&!stash)return false;
+    if(anomaly){
+      var descriptionText=String(raw||'').replace(/\{\{item\|(?:ws\|)?[^}]+\}\}/gi,'').trim();
+      if(descriptionText){
+        var descriptionNode=parseDescription(descriptionText,false,itemCatalog);
+        if(descriptionNode&&descriptionNode.textContent.trim())target.appendChild(descriptionNode);
+      }
+    }
+    var grid=tooltipItemGrid(raw,true,anomaly,marker);
+    if(!grid)return !!(anomaly&&target.childNodes.length);
+    target.appendChild(el('div','hcm-tooltip-inventory-heading'+(anomaly?' hcm-tooltip-inventory-heading--anomaly':''),anomaly?'Возможные артефакты':'Содержимое контейнера'));
+    target.appendChild(grid);
+    return true;
+  }
   function isCodeLock(m){var c=category(m),name=String(c&&c.name||''),id=String(c&&c.id||''),type=String(m&&m.popup&&m.popup.type||m&&m.type||''),codeCategoryIds=['code_lock','safes','gun','gun_unique','weapon_attachments','armour','loot_drop','artifact','blueprints'];return codeCategoryIds.indexOf(id)!==-1||/code[-_ ]?lock|код.{0,12}зам|зам.{0,12}код/i.test(name+' '+id+' '+type)||type==='code-lock';}
   function codeLockValue(m){return String(m&&m.popup&&(m.popup.code!==undefined?m.popup.code:m.popup.safeCode)||m&&m.code||'').trim();}
+  function makePlainAccessCodeBadge(code){
+    var badge=el('div','hcm-stash-code hcm-stash-code--inline');
+    var label=el('span','','КОД ДОСТУПА');
+    var value=el('strong','',String(code||''));
+    badge.appendChild(label);badge.appendChild(value);
+    /* Keep this text unboxed even if an older Common.css / cached rule has higher priority. */
+    [['display','inline-flex'],['align-items','center'],['justify-content','flex-end'],['gap','12px'],['min-height','0'],['height','auto'],['margin','0 0 0 auto'],['padding','0'],['border','0'],['border-width','0'],['border-style','none'],['border-color','transparent'],['border-radius','0'],['background','transparent'],['background-color','transparent'],['background-image','none'],['box-shadow','none'],['outline','0'],['white-space','nowrap']].forEach(function(rule){badge.style.setProperty(rule[0],rule[1],'important');});
+    label.style.setProperty('color','#aaa99f','important');label.style.setProperty('font-size','8px','important');label.style.setProperty('letter-spacing','.7px','important');
+    value.style.setProperty('color','#e2c18e','important');value.style.setProperty('font-size','12px','important');value.style.setProperty('font-family','Consolas,monospace','important');value.style.setProperty('font-weight','700','important');value.style.setProperty('letter-spacing','1.7px','important');
+    return badge;
+  }
+  function createInventoryPhotoPlaceholder(){return el('span','hcm-stash-photo-empty is-hidden','ИЗОБРАЖЕНИЕ НЕ ДОСТУПНО');}
+  function markerHasInventory(m){
+    if(!m)return false;
+    if(isSupplyCrate(m)||isInventoryPopup(m))return true;
+    var p=m.popup||{},n=p.npc||{};
+    if(Array.isArray(p.inventory)&&p.inventory.length)return true;
+    if(Array.isArray(p.inventoryItems)&&p.inventoryItems.length)return true;
+    if(Array.isArray(n.inventoryItems)&&n.inventoryItems.length)return true;
+    if(Array.isArray(n.corpseInventory)&&n.corpseInventory.length)return true;
+    var sources=[p.inventory,n.inventory];
+    return sources.some(function(source){
+      return source&&typeof source==='object'&&Object.keys(source).some(function(key){return Array.isArray(source[key])&&source[key].length>0;});
+    });
+  }
+  function isInventoryDescriptionCategory(m){if(!m)return false;var id=String(m.categoryId||((category(m)||{}).id)||'').toLowerCase();if(['code_lock','blueprints','night_vision'].indexOf(id)!==-1)return false;return isSupplyCrate(m)||isInventoryPopup(m);}
+  function isInventoryPhotoCategory(m){return !!m&&!isCharacter(m)&&(isSupplyCrate(m)||isInventoryPopup(m)||isCodeLock(m));}
+  function containerKind(m){
+    var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();
+    var names={
+      anomaly:'АНОМАЛИИ',arch_anomalies:'АРХИАНОМАЛИИ',code_lock:'КОДОВОГО ЗАМКА',loot_drop:'ТАЙНИКА',
+      loot_chest:'ЯЩИКА',storage_crate:'ЯЩИКА',safes:'СЕЙФА',supply_crate:'ЯЩИКА СНАБЖЕНИЯ',
+      gun:'ОРУЖИЯ',gun_unique:'ОРУЖИЯ',weapon_attachments:'МОДУЛЯ',armour:'БРОНИ',
+      artifact:'АРТЕФАКТА',blueprints:'ЧЕРТЕЖА',pda:'КПК',night_vision:'ПРИБОРА НОЧНОГО ВИДЕНИЯ'
+    };
+    if(names[id])return names[id];
+    return String(c&&c.name||'ОБЪЕКТА').trim().toLocaleUpperCase('ru-RU');
+  }
+  function containerPhotoCaption(m){return 'ИЗОБРАЖЕНИЕ '+containerKind(m);}
+  function containerDescriptionCaption(m){return 'ОПИСАНИЕ '+containerKind(m);}
+  function isDedicatedCodeLockMarker(m){
+    var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),type=String(m&&m.popup&&(m.popup.type||m.popup.entityType)||m&&m.type||'').toLowerCase();
+    return id==='code_lock'||type==='code-lock';
+  }
+  function ensureRegularMarkerPhotoStyles(){
+    if(document.getElementById('xrmpe-regular-marker-photo-styles'))return;
+    var markerStyle=document.createElement('style');markerStyle.id='xrmpe-regular-marker-photo-styles';
+    markerStyle.textContent=`
+      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 8px!important;min-width:0!important}
+      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-photo-label{min-width:0!important;color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;line-height:1.35!important;text-transform:uppercase!important}
+      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular{margin-top:10px!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important;max-height:190px!important;overflow:auto!important}
+      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
+      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}
+    `;
+    (document.head||document.documentElement).appendChild(markerStyle);
+  }
+  function plainMarkerDescription(raw){
+    var text=String(raw||'');
+    if(!text.trim())return '';
+    function itemName(ref){
+      var key=String(ref||'').trim();
+      if(!key)return '';
+      var record=findCanonicalItemRecord(key)||{};
+      return String(record.name||record.title||record.displayName||key).trim();
+    }
+    text=text.replace(/\{\{\s*item\s*\|\s*ws\s*\|\s*([^}|]+)(?:\|([^}]+))?\s*\}\}/gi,function(all,id,qty){
+      var name=itemName(id),count=String(qty||'').trim();
+      return name+(count&&count!=='1'?' ×'+count:'');
+    });
+    text=text.replace(/\{\{\s*item\s*\|\s*([^}|]+)(?:\|([^}]+))?\s*\}\}/gi,function(all,name,qty){
+      var label=itemName(name),count=String(qty||'').trim();
+      return label+(count&&count!=='1'?' ×'+count:'');
+    });
+    text=text.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1');
+    text=text.replace(/<\s*br\s*\/?\s*>/gi,'\n').replace(/<\s*\/p\s*>/gi,'\n\n').replace(/<\s*p\b[^>]*>/gi,'');
+    text=text.replace(/<[^>]*>/g,'');
+    text=text.replace(/\{\{[^{}]*\}\}/g,'');
+    text=text.replace(/'{2,3}/g,'').replace(/&nbsp;/gi,' ');
+    var decoder=document.createElement('textarea');decoder.innerHTML=text;text=decoder.value;
+    return text.replace(/[\t ]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+  }
+  function shouldShowFullDescription(m){
+    return !!m&&!!m.popup&&!isCharacter(m)&&!(m.popup.npc)&&isInventoryDescriptionCategory(m);
+  }
+  function buildFullDescriptionPanel(m,regular){
+    if(!shouldShowFullDescription(m)||!m.popup)return null;
+    if(regular)ensureRegularMarkerPhotoStyles();
+    var text=plainMarkerDescription(m.popup.fullDescription||'');
+    if(!text)return null;
+    var panel=el('section','hcm-container-description'+(regular?' hcm-container-description--regular':''));
+    panel.appendChild(el('div','hcm-container-description-label',containerDescriptionCaption(m)));
+    var body=el('div','hcm-container-description-text');body.textContent=text;panel.appendChild(body);
+    return panel;
+  }
   function stashTable(raw){
     var text=String(raw||''),re=/\{\{item\|ws\|([^}|]+)(?:\|([^}]+))?\}\}/gi,items=[],m;
     while((m=re.exec(text)))items.push({name:m[1].trim(),count:(m[2]||'1').trim()});
@@ -2460,7 +3570,7 @@ function init(root) {
     var vr=viewport.getBoundingClientRect(),pr=pin.getBoundingClientRect();
     var x=pr.left+pr.width/2-vr.left,y=pr.top+pr.height/2-vr.top;
 
-    var stashPopup=isStash(m);
+    var notePopup=isNote(m),stashPopup=isInventoryPopup(m)||isSupplyCrate(m)||notePopup;
     var cw=Math.min(stashPopup?1320:430,vr.width-32);
     popup.style.setProperty('position','absolute','important');
     popup.style.setProperty('inset',stashPopup?'0':'auto','important');
@@ -2481,19 +3591,18 @@ function init(root) {
     popupCard.style.setProperty('pointer-events','auto','important');
     popup.style.setProperty('z-index','1000002','important');
     popupCard.style.setProperty('position','relative','important');
-    popupCard.style.setProperty('width','100%','important');
-    popupCard.style.setProperty('max-width','100%','important');
-    popupCard.style.setProperty('max-height',stashPopup?'calc(100vh - 48px)':'none','important');
-    popupCard.style.setProperty('height',stashPopup?'min(850px,calc(100vh - 48px))':'auto','important');
+    popupCard.style.setProperty('width',notePopup?'min(760px,calc(100vw - 32px))':'100%','important');
+    popupCard.style.setProperty('max-width',notePopup?'760px':'100%','important');
+    popupCard.style.setProperty('max-height',stashPopup?(notePopup?'calc(100vh - 36px)':'calc(100vh - 48px)'):'none','important');
+    popupCard.style.setProperty('height',notePopup?'auto':(stashPopup?'min(850px,calc(100vh - 48px))':'auto'),'important');
     popupCard.style.setProperty('overflow',stashPopup?'hidden':'visible','important');
     popupCard.style.setProperty('overflow-y',stashPopup?'hidden':'visible','important');
     popupCard.style.setProperty('overflow-x',stashPopup?'hidden':'visible','important');
     popupCard.style.setProperty('box-sizing','border-box','important');
-    popupCard.style.setProperty('border-radius',stashPopup?'2px':'9px','important');
-    popupCard.style.setProperty('background',stashPopup?'transparent':'rgba(25,27,28,.42)','important');
-    popupCard.style.setProperty('border',stashPopup?'0':'1px solid rgba(224,230,225,.2)','important');
-    popupCard.style.setProperty('box-shadow',stashPopup?'none':'0 10px 28px rgba(0,0,0,.52)','important');
-    popupCard.style.setProperty('border',stashPopup?'0':'1px solid rgba(255,255,255,.16)','important');
+    popupCard.style.setProperty('border-radius',notePopup?'3px':(stashPopup?'2px':'9px'),'important');
+    popupCard.style.setProperty('background',notePopup?'rgba(23,25,26,.96)':(stashPopup?'transparent':'rgba(25,27,28,.42)'),'important');
+    popupCard.style.setProperty('border',notePopup?'1px solid rgba(171,181,183,.30)':(stashPopup?'0':'1px solid rgba(224,230,225,.2)'),'important');
+    popupCard.style.setProperty('box-shadow',notePopup?'0 18px 55px rgba(0,0,0,.46)':(stashPopup?'none':'0 10px 28px rgba(0,0,0,.52)'),'important');
 
     var hero=popupCard.querySelector('.hcm-popup-hero');
     if(hero){
@@ -2529,7 +3638,12 @@ function init(root) {
     var left=Math.max(12,Math.min(vr.width-cw-12,x-cw/2));
     var top=y-ch-17,below=false;
     if(stashPopup){left=0;top=0;}
-    else{if(top<10){top=y+22;below=true;}top=Math.max(10,Math.min(vr.height-ch-10,top));}
+    else if(isSignal(m)){
+      /* The signal card is taller than regular cards. Keep it anchored above its marker
+         instead of flipping the whole panel below the pin when the upper space is tight. */
+      top=Math.max(10,Math.min(vr.height-ch-10,top));
+      below=false;
+    }else{if(top<10){top=y+22;below=true;}top=Math.max(10,Math.min(vr.height-ch-10,top));}
     popup.style.setProperty('left',left+'px','important');
     popup.style.setProperty('top',top+'px','important');
     popup.classList.toggle('hcm-popup--below',below);
@@ -2546,6 +3660,51 @@ function init(root) {
     matches.sort(function(a,b){var aid=String(a.markerId||''),bid=String(b.markerId||''),mid=String(marker.id);if(aid===mid&&bid!==mid)return -1;if(bid===mid&&aid!==mid)return 1;var ar=Number(a.radius)||Math.max(Number(a.width)||0,Number(a.height)||0)/2||999999,br=Number(b.radius)||Math.max(Number(b.width)||0,Number(b.height)||0)/2||999999;return ar-br;});
     var area=matches[0],linked=markers.find(function(item){return String(item.id)===String(area.markerId||'');});return String(area.name||(linked&&((linked.popup&&linked.popup.title)||linked.title))||'Нет данных').trim()||'Нет данных';
   }
+  function parseLegacyNpcQuestTemplates(raw){
+    var text=String(raw||''),re=/\{\{\s*Выдаваемые_квесты\s*\|\s*([^|{}]+?)\s*\|\s*([^|{}]+?)\s*\|\s*([^{}]+?)\s*\}\}/gi,quests=[],match;
+    while((match=re.exec(text))){
+      var iconToken=String(match[1]||'').trim(),iconMatch=iconToken.match(/^icon(\d+)$/i),icon=iconMatch?'quest_icon'+iconMatch[1]+'.png':iconToken;
+      var questText=String(match[3]||'').trim();
+      quests.push({title:String(match[2]||'').trim(),description:questText,condition:questText,status:'available',reward:{items:[],money:0},icon:icon});
+    }
+    return quests;
+  }
+  function npcQuestSource(n,p){
+    if(Array.isArray(n&&n.quests)&&n.quests.length)return n.quests;
+    if(Array.isArray(p&&p.quests)&&p.quests.length)return p.quests;
+    return parseLegacyNpcQuestTemplates(p&&p.description||'');
+  }
+  var HCM_QUEST_CARD_CONDITIONS_CACHE=Object.create(null);
+  var HCM_QUEST_CARD_CONDITIONS_PENDING=Object.create(null);
+  function npcQuestPageTitle(quest){
+    return String(quest&&(quest.pageTitle||quest.page||quest.wikiPage||quest.wiki_page||quest.link||quest.title)||'').replace(/_/g,' ').trim();
+  }
+  function parseQuestCardConditionValue(wikitext,label){
+    var source=String(wikitext||'');
+    var re=new RegExp('\\|\\s*'+label+'\\s*=\\s*([\\s\\S]*?)(?=\\n\\s*\\|\\s*[^|\\n]+?\\s*=|\\n\\s*\\}\\})','i');
+    var match=source.match(re);if(!match)return '';
+    return String(match[1]||'').replace(/\s*\n\s*$/,'').replace(/^\s+|\s+$/g,'').replace(/<nowiki>([\s\S]*?)<\/nowiki>/gi,'$1');
+  }
+  function loadQuestCardConditions(quest){
+    var page=npcQuestPageTitle(quest);if(!page)return Promise.resolve(null);
+    var key=page.toLowerCase();if(HCM_QUEST_CARD_CONDITIONS_CACHE[key])return Promise.resolve(HCM_QUEST_CARD_CONDITIONS_CACHE[key]);
+    if(HCM_QUEST_CARD_CONDITIONS_PENDING[key])return HCM_QUEST_CARD_CONDITIONS_PENDING[key];
+    if(!window.mw||!mw.Api)return Promise.resolve(null);
+    var request=new mw.Api().get({action:'query',prop:'revisions',titles:page,rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(result){
+      var pages=result&&result.query&&result.query.pages,pageData=Array.isArray(pages)?pages[0]:null;
+      var content=pageData&&pageData.revisions&&pageData.revisions[0]&&pageData.revisions[0].slots&&pageData.revisions[0].slots.main&&pageData.revisions[0].slots.main.content;
+      if(!content)return null;
+      var data={acquisition:parseQuestCardConditionValue(content,'Условия получения'),completion:parseQuestCardConditionValue(content,'Условия выполнения')};
+      HCM_QUEST_CARD_CONDITIONS_CACHE[key]=data;return data;
+    }).catch(function(error){if(window.console&&console.warn)console.warn('[XRMPE] Не удалось загрузить условия задания «'+page+'».',error);return null;});
+    HCM_QUEST_CARD_CONDITIONS_PENDING[key]=request.then(function(value){delete HCM_QUEST_CARD_CONDITIONS_PENDING[key];return value;});
+    return HCM_QUEST_CARD_CONDITIONS_PENDING[key];
+  }
+  function npcQuestPreviewImage(quest){
+    var value=quest&&(quest.previewImage||quest.preview_image||quest.preview||quest.previewUrl||quest.preview_url||quest.image);
+    if(value&&typeof value==='object')value=value.url||value.src||value.image||value.file||value.title||'';
+    return String(value||'').trim();
+  }
   function hcmNpcProfileData(m){
     var c=category(m);if(!isCharacter(m)||!c)return null;
     var p=m&&m.popup||{},n=p.npc||{};
@@ -2559,11 +3718,15 @@ function init(root) {
     }
     var roles=Array.isArray(n.roles)&&n.roles.length?n.roles:(Array.isArray(p.roles)?p.roles:[]);
     var status=String(n.status||'alive').toLowerCase()==='dead'?'dead':'alive';
-    var inventory=n.inventory||p.inventory||{};
-    var quests=Array.isArray(n.quests)?n.quests:(Array.isArray(p.quests)?p.quests:[]);
+    var inventory=n.inventory||{};
+    var hasNpcInventory=Object.keys(inventory).some(function(k){return Array.isArray(inventory[k])&&inventory[k].length;});
+    if(!hasNpcInventory&&p.inventory&&typeof p.inventory==='object')inventory=p.inventory;
+    var quests=npcQuestSource(n,p);
     var hasInventory=Object.keys(inventory).some(function(k){return Array.isArray(inventory[k])&&inventory[k].length;});
-    var inventoryItems=Array.isArray(n.inventoryItems)?n.inventoryItems:(Array.isArray(p.inventoryItems)?p.inventoryItems:(Array.isArray(n.inventory&&n.inventory.items)?n.inventory.items:[]));
-    if(!inventoryItems.length&&inventory&&typeof inventory==='object'){
+    /* Dead NPCs have one canonical personal-loot source: npc.corpseInventory.
+       Living NPC inventory/trade data keeps its existing structure. */
+    var inventoryItems=status==='dead'?(Array.isArray(n.corpseInventory)?n.corpseInventory:[]):(Array.isArray(n.inventoryItems)?n.inventoryItems:(Array.isArray(p.inventoryItems)?p.inventoryItems:(Array.isArray(n.inventory&&n.inventory.items)?n.inventory.items:[])));
+    if(status!=='dead'&&!inventoryItems.length&&inventory&&typeof inventory==='object'){
       ['weapons','ammunition','armour','medical','supplies','detectors','modules','other'].forEach(function(group){
         if(!Array.isArray(inventory[group]))return;
         inventory[group].forEach(function(entry){if(entry&&typeof entry==='object')inventoryItems.push(entry);});
@@ -2601,13 +3764,25 @@ function init(root) {
       .xrmpe-trader2 .t2-profile{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:16px 16px 14px;background:transparent!important;border-right:0!important;scrollbar-width:thin;scrollbar-color:#666 transparent}
       .xrmpe-trader2 .t2-profile-head{order:0;display:flex;flex-direction:row-reverse;align-items:center;gap:14px;flex:0 0 130px;min-height:130px;max-height:130px;padding:8px 2px 12px;border-bottom:1px solid rgba(255,255,255,.10)}
       .xrmpe-trader2 .t2-portrait{display:block;box-sizing:border-box!important;width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;flex:0 0 160px!important;object-fit:contain;object-position:center;background:#090b0b;border:1px solid rgba(190,174,145,.24);border-radius:4px;box-shadow:0 5px 16px rgba(0,0,0,.48),inset 0 0 0 1px rgba(255,255,255,.035)}
-      .xrmpe-trader2 .t2-name{font-size:20px;font-weight:700;line-height:1.2;color:#ffffe1!important;letter-spacing:.015em}.xrmpe-trader2 .t2-status-dead{display:inline-flex;align-items:center;gap:6px;margin-top:7px;color:#c77b70;font-size:9px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.xrmpe-trader2 .t2-status-dead-icon{display:grid;place-items:center;width:14px;height:14px;border:1px solid rgba(199,123,112,.55);border-radius:50%;font-size:9px;line-height:1}
-      .xrmpe-trader2 .t2-role{margin-top:12px;color:#c2c2a9;font-size:12px}
-      .xrmpe-trader2 .t2-faction{display:inline-flex;align-items:center;gap:7px;width:max-content;max-width:100%;margin-top:8px;color:#a5a195!important;font-size:12px;line-height:1.25}
+      .xrmpe-trader2 .t2-identity{display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:flex-end;gap:7px;width:100%;min-width:0;max-width:none;align-self:stretch}
+      .xrmpe-trader2 .t2-name{order:0;align-self:flex-end;display:block;width:max-content;max-width:100%;height:24px;min-height:24px;max-height:24px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;font-size:20px;font-weight:700;line-height:24px;color:#ffffe1!important;letter-spacing:.015em}
+      .xrmpe-trader2 .t2-status-dead{order:1;align-self:flex-end;display:inline-flex;align-items:center;gap:6px;margin-top:0;color:#c77b70;font-size:9px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.xrmpe-trader2 .t2-status-dead-icon{display:grid;place-items:center;width:14px;height:14px;border:1px solid rgba(199,123,112,.55);border-radius:50%;font-size:9px;line-height:1}
+      .xrmpe-trader2 .t2-meta{order:2;align-self:flex-end;display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;justify-content:center;gap:7px;width:max-content;max-width:100%;min-width:0}
+      .xrmpe-trader2 .t2-role{align-self:flex-end;flex:0 0 auto;width:max-content;max-width:100%;min-width:0;margin:0;color:#c2c2a9;font-size:12px;line-height:1.35;white-space:nowrap;text-align:right;overflow:hidden;text-overflow:clip}
+      .xrmpe-trader2 .t2-faction{align-self:flex-end;display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;width:max-content;max-width:100%;min-width:0;margin:0;color:#a5a195!important;font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:clip}
       .xrmpe-trader2 .t2-faction:before,
       .xrmpe-trader2 .t2-faction:after{display:none!important;content:none!important}
       .xrmpe-trader2 .t2-faction span{order:0;min-width:0}
       .xrmpe-trader2 .t2-faction img{order:1;width:22px;height:22px;margin-left:0;object-fit:contain;flex:0 0 22px}
+      /* v1.4.2: portrait stays right; name and the paired role/faction block share its left alignment edge. */
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head{display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-start;gap:10px;padding:8px 2px 12px;min-width:0}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-portrait-wrap{order:0;flex:0 0 160px;width:160px;min-width:160px;max-width:160px}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-identity{order:1;display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:flex-end;gap:7px;width:auto;min-width:0;max-width:none;align-self:stretch}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-name{order:0;align-self:flex-end;width:max-content;max-width:100%;min-width:0;text-align:right}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-status-dead{order:1;align-self:flex-end}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta{order:2;align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;width:max-content;max-width:100%;min-width:0;gap:7px}
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta .t2-role,
+      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta .t2-faction{align-self:flex-end;white-space:nowrap;max-width:100%}
       .xrmpe-trader2 .t2-description{flex:0 0 auto;padding:16px 2px 18px;color:#d0cec5;font-size:14px;font-weight:400;line-height:1.68;letter-spacing:.008em;text-wrap:pretty;border-bottom:1px solid rgba(255,255,255,.10);max-height:145px;overflow:auto}
       .xrmpe-trader2 .t2-left-nav{order:1;display:grid;grid-template-columns:1fr;gap:5px;padding:13px 0 12px}
       .xrmpe-trader2 .t2-nav-button{display:flex;align-items:center;gap:11px;min-width:0;min-height:46px;padding:0 12px;border:1px solid rgba(255,255,255,.075);border-radius:3px;background:linear-gradient(145deg,#222525,#1b1e1f);color:#c9c6bc;text-align:left;font:inherit;font-size:14px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
@@ -2644,8 +3819,13 @@ function init(root) {
       .xrmpe-trader2 .t2-section-title--main{position:relative;margin:0 18px;padding:14px 0 12px;border-top:0!important;border-bottom:0;color:#aaa393;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}.xrmpe-trader2 .t2-section-title--main:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:#343631}
       /* Dead-character inventory heading uses the existing panel divider only. */
       .xrmpe-trader2 .t2-dead-inventory .t2-section-title--main{border-top:0!important;border-bottom:0!important;padding-top:14px!important;padding-bottom:12px!important;margin-top:0!important}
-      .xrmpe-trader2 .t2-quest{display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:center;min-height:62px;padding:7px;background:#202425;border:1px solid #41433e}
+      .xrmpe-trader2 .t2-quest{position:relative;display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:center;min-height:62px;padding:7px;background:#202425;border:1px solid #41433e;overflow:visible}
       .xrmpe-trader2 .t2-quest img,.xrmpe-trader2 .t2-quest-icon{width:54px;height:48px;object-fit:cover;background:#111313;display:grid;place-items:center;color:#b0a98f;font-size:20px}
+      .xrmpe-trader2 .t2-quest-condition-tip{position:absolute;left:0;top:calc(100% + 6px);z-index:1000020;display:none;width:min(420px,calc(100vw - 48px));max-height:230px;overflow:auto;padding:12px 14px;background:rgba(20,23,24,.97);border:1px solid rgba(189,150,108,.38);box-shadow:0 12px 28px rgba(0,0,0,.58);color:#d8d8d1;font-size:11px;line-height:1.5;pointer-events:none}
+      .xrmpe-trader2 .t2-quest:hover .t2-quest-condition-tip,.xrmpe-trader2 .t2-quest:focus-within .t2-quest-condition-tip{display:block}
+      .xrmpe-trader2 .t2-quest-condition-row+.t2-quest-condition-row{margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1)}
+      .xrmpe-trader2 .t2-quest-condition-label{display:block;margin-bottom:3px;color:#c69a64;font-size:9px;font-weight:750;letter-spacing:.7px;text-transform:uppercase}
+      .xrmpe-trader2 .t2-quest-condition-value{color:#d6d7d1;overflow-wrap:anywhere}
       .xrmpe-trader2 .t2-quest-name{font-size:12px;line-height:1.3;font-weight:650;color:#e0d8c8}
       .xrmpe-trader2 .t2-quest-desc{margin-top:4px;color:#aaa69a;font-size:10px;line-height:1.35}
       .xrmpe-trader2 .t2-main-message{display:grid;place-items:center;flex:1;min-height:180px;color:#969184;font-size:13px;text-align:center}
@@ -2687,33 +3867,91 @@ function init(root) {
 .xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-center{height:auto!important;min-height:0!important;overflow:visible!important}
 .xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-dead-inventory.is-visible{display:block!important;flex:0 0 auto!important;max-height:none!important;overflow:visible!important}
 .xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-footer{grid-row:auto!important;position:relative!important;min-height:48px!important;margin:8px 0 0!important;padding:8px 18px 12px!important;align-self:stretch!important}
-@media(max-width:900px){.xrmpe-trader2 .t2-item-name{font-size:9px;left:5px;right:58px}.xrmpe-trader2 .t2-item-price{font-size:9px;right:4px}.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(220px,32%) minmax(0,68%)}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.xrmpe-trader2 .t2-tab{font-size:9px;padding:5px 5px}}
-      @media(max-width:640px){.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.xrmpe-trader2 .t2-profile{grid-column:1;grid-row:1;max-height:43vh;padding:10px 12px;border-right:0;border-bottom:1px solid rgba(255,255,255,.10)}.xrmpe-trader2 .t2-profile-head{flex-basis:130px;min-height:130px;max-height:130px}.xrmpe-trader2 .t2-portrait{width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;flex:0 0 160px!important}.xrmpe-trader2 .t2-description{padding:8px 0;max-height:80px}.xrmpe-trader2 .t2-left-nav{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 0}.xrmpe-trader2 .t2-nav-button{min-height:36px;font-size:11px}.xrmpe-trader2 .t2-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding-top:8px}.xrmpe-trader2 .t2-tab{min-height:32px}.xrmpe-trader2 .t2-catalog{grid-column:1;grid-row:2}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:110px}}
+@media(max-width:900px){.xrmpe-trader2 .t2-identity{display:flex;flex:1 1 0;width:auto;grid-template-columns:none;column-gap:0}.xrmpe-trader2 .t2-item-name{font-size:9px;left:5px;right:58px}.xrmpe-trader2 .t2-item-price{font-size:9px;right:4px}.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(220px,32%) minmax(0,68%)}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.xrmpe-trader2 .t2-tab{font-size:9px;padding:5px 5px}}
+      @media(max-width:640px){.xrmpe-trader2 .t2-identity{display:flex;width:auto;grid-template-columns:none;column-gap:0}.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.xrmpe-trader2 .t2-profile{grid-column:1;grid-row:1;max-height:43vh;padding:10px 12px;border-right:0;border-bottom:1px solid rgba(255,255,255,.10)}.xrmpe-trader2 .t2-profile-head{flex-basis:130px;min-height:130px;max-height:130px}.xrmpe-trader2 .t2-portrait{width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;flex:0 0 160px!important}.xrmpe-trader2 .t2-description{padding:8px 0;max-height:80px}.xrmpe-trader2 .t2-left-nav{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 0}.xrmpe-trader2 .t2-nav-button{min-height:36px;font-size:11px}.xrmpe-trader2 .t2-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding-top:8px}.xrmpe-trader2 .t2-tab{min-height:32px}.xrmpe-trader2 .t2-catalog{grid-column:1;grid-row:2}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:110px}}
       `;
       (document.head||document.documentElement).appendChild(st);
     }
-    if(!document.getElementById('xrmpe-pda-inventory-styles')){var pdaStyle=document.createElement('style');pdaStyle.id='xrmpe-pda-inventory-styles';pdaStyle.textContent='.xrmpe-winter-map-v2 .t2-dead-inventory{display:none!important;flex:1 1 auto;min-height:0;overflow:auto;padding:0 16px 16px;background:transparent}.xrmpe-winter-map-v2 .t2-dead-inventory.is-visible{display:block!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-section-title--main{margin:0 2px 10px;padding-top:14px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid-wrap{display:block;overflow:visible;padding:0 2px 12px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,110px)!important;grid-auto-rows:110px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item{cursor:default}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item:hover{transform:none}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-empty{grid-column:1/-1;padding:30px 10px;text-align:center;color:#918d80;font-size:12px}@media(max-width:640px){.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,92px)!important;grid-auto-rows:92px}}';(document.head||document.documentElement).appendChild(pdaStyle);}
+    if(!document.getElementById('xrmpe-pda-inventory-styles')){var pdaStyle=document.createElement('style');pdaStyle.id='xrmpe-pda-inventory-styles';pdaStyle.textContent='.xrmpe-winter-map-v2 .t2-dead-inventory{display:none!important;flex:1 1 auto;min-height:0;overflow:auto;padding:0 16px 16px;background:transparent}.xrmpe-winter-map-v2 .t2-dead-inventory.is-visible{display:block!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-section-title--main{margin:0 2px 10px;padding-top:14px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid-wrap{display:block;overflow:visible;padding:0 2px 12px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,110px)!important;grid-auto-rows:110px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item{cursor:pointer!important;font:inherit!important;appearance:none!important;-webkit-appearance:none!important;text-align:inherit!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item:hover{transform:translateY(-2px)!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item.is-selected{background:linear-gradient(145deg,#414141,#292929)!important;border-color:#b0b0b0!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 1px rgba(255,255,255,.08)!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-empty{grid-column:1/-1;padding:30px 10px;text-align:center;color:#918d80;font-size:12px}@media(max-width:640px){.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,92px)!important;grid-auto-rows:92px}}';(document.head||document.documentElement).appendChild(pdaStyle);}
     popupContent.innerHTML='';
     var shell=el('div','t2-shell');shell.setAttribute('aria-label','Инвентарь торговца');
     var left=el('aside','t2-profile');
     var profileHead=el('div','t2-profile-head');
-    var portrait=el('img','t2-portrait');portrait.alt='';if(p.image)setFile(portrait,p.image);else portrait.hidden=true;profileHead.appendChild(portrait);
-    var identity=el('div','');
+    var portraitWrap=el('div','t2-portrait-wrap');
+    /* Keep a transparent, framed surface visible while the portrait resolves. */
+    var portraitHasInventory=!!(d.hasInventory||(Array.isArray(inventoryItems)&&inventoryItems.length));
+    var portraitFrame=el('div','t2-portrait-frame'+(portraitHasInventory?' t2-portrait-frame--inventory':''));
+    portraitFrame.classList.add('is-loading');
+    var portraitEmpty=el('span','t2-portrait-empty','NO IMAGE');portraitEmpty.hidden=true;
+    var portrait=el('img','t2-portrait');portrait.alt='';
+    function setPortraitPlaceholder(show){
+      var visible=!!show;
+      portraitFrame.classList.toggle('is-loading',!visible&&!portrait.classList.contains('hcm-photo-loaded'));
+      portraitFrame.classList.toggle('is-empty',visible);
+      portraitEmpty.hidden=!visible;
+    }
+    portraitFrame.appendChild(portraitEmpty);
+    portraitFrame.appendChild(portrait);
+    setPhotoFile(portrait,p.image,function(){setPortraitPlaceholder(true);},function(){setPortraitPlaceholder(false);});
+    portraitWrap.appendChild(portraitFrame);profileHead.appendChild(portraitWrap);
+    var identity=el('div','t2-identity');
     var callsign=String(p.callsign||n.callsign||title(m)).trim();identity.appendChild(el('div','t2-name',callsign));if(status==='dead'){var deadBadge=el('div','t2-status-dead');deadBadge.appendChild(el('span','t2-status-dead-icon','✕'));deadBadge.appendChild(el('span','','ПОГИБШИЙ'));identity.appendChild(deadBadge);}
     var roleNames={trader:'Торговец',medic:'Медик',mechanic:'Техник',technician:'Техник',quest_giver:'Квестодатель',guide:'Проводник',scientist:'Учёный'};
-    var roleText=roles.map(function(r){return roleNames[r]||r;}).filter(Boolean).join(' · ')||String(p.role||n.role||c.name||'Персонаж');identity.appendChild(el('div','t2-role',roleText));
+    var meta=el('div','t2-meta');
+    var roleText=roles.map(function(r){return roleNames[r]||r;}).filter(Boolean).join(' · ')||String(p.role||n.role||c.name||'Персонаж');meta.appendChild(el('div','t2-role',roleText));
     var factionNames={'dolg':'Долг','freedom':'Свобода','loner':'Вольные сталкеры','stalker':'Вольные сталкеры','free_stalkers':'Вольные сталкеры','вольные сталкеры':'Вольные сталкеры','bandit':'Бандиты','mercenary':'Наёмники','military':'Военные','ecologist':'Учёные','clear_sky':'Чистое небо','monolith':'Монолит'};
     var affiliationRaw=String(n.affiliation||n.faction||p.affiliation||p.faction||'').trim();
     var affiliation=factionNames[affiliationRaw.toLowerCase()]||affiliationRaw;
-    if(affiliation){var faction=el('div','t2-faction');var factionIcon=p.affiliationIcon||n.affiliationIcon||'';if(factionIcon){var fi=el('img','');if(/^data:image\//i.test(String(factionIcon))||/^https?:\/\//i.test(String(factionIcon)))fi.src=factionIcon;else setFile(fi,factionIcon);faction.appendChild(fi);}faction.appendChild(el('span','',affiliation));identity.appendChild(faction);}
+    if(affiliation){var faction=el('div','t2-faction');var factionIcon=xrmpeGetFactionIconRef(n,p);if(factionIcon){var fi=el('img','');if(/^data:image\//i.test(String(factionIcon))||/^https?:\/\//i.test(String(factionIcon)))fi.src=factionIcon;else setFile(fi,factionIcon);faction.appendChild(fi);}faction.appendChild(el('span','',affiliation));meta.appendChild(faction);}
+    identity.appendChild(meta);
     profileHead.appendChild(identity);
     function traderPlainText(value){return String(value||'').replace(/\{\{[\s\S]*?\}\}/g,' ').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/?(?:div|p|span|small|b|strong|i|em)[^>]*>/gi,' ').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&#39;/g,"'").replace(/&amp;/gi,'&').replace(/={2,}[^\n]*={2,}/g,' ').replace(/\s{2,}/g,' ').trim();}
     var npcDescription=traderPlainText(p.description||n.description||m.description||p.text||'');if(npcDescription)left.appendChild(el('div','t2-description',npcDescription));
     var leftNav=el('nav','t2-left-nav');
     var navButtons=[];
-    var serviceEntries=p.services||n.services||p.serviceList||n.serviceList||[];
+    var serviceCandidates=[p.services,n.services,p.serviceList,n.serviceList];
+    function serviceFlagAllows(value){
+      if(value===undefined||value===null)return true;
+      if(typeof value==='boolean')return value;
+      if(typeof value==='number')return value>0;
+      var text=String(value).trim().toLowerCase();
+      return !!text&&['0','false','off','no','none','disabled','нет','выкл','inactive','unavailable'].indexOf(text)===-1;
+    }
+    function serviceEntryIsActive(value){
+      if(value===null||value===undefined||value===false)return false;
+      if(typeof value==='boolean')return false;
+      if(typeof value==='number')return isFinite(value)&&value>0;
+      if(typeof value==='string')return !!value.trim()&&['0','false','off','no','none','disabled','нет','выкл'].indexOf(value.trim().toLowerCase())===-1;
+      if(Array.isArray(value))return value.some(serviceEntryIsActive);
+      if(typeof value!=='object')return false;
+      var keys=Object.keys(value);if(!keys.length)return false;
+      var flags=['enabled','active','available','isEnabled','isActive','isAvailable','visible'];
+      for(var fi=0;fi<flags.length;fi++)if(Object.prototype.hasOwnProperty.call(value,flags[fi])&&!serviceFlagAllows(value[flags[fi]]))return false;
+      var actionKeys=['action','callback','handler','command','effect','serviceId','service_id','method','script','function','url','serviceType','service_type'];
+      var hasAction=actionKeys.some(function(key){return Object.prototype.hasOwnProperty.call(value,key)&&serviceFlagAllows(value[key]);});
+      if(hasAction)return true;
+      var hasEnabledFlag=flags.some(function(key){return Object.prototype.hasOwnProperty.call(value,key)&&serviceFlagAllows(value[key]);});
+      var hasIdentity=['id','name','title','label','service','type'].some(function(key){return Object.prototype.hasOwnProperty.call(value,key)&&String(value[key]||'').trim();});
+      var price=Number(value.price!==undefined?value.price:(value.cost!==undefined?value.cost:value.amount));
+      /* A named free-text description is not necessarily a usable NPC service.
+         Require an action, an explicit enabled service, or a priced offering. */
+      if(hasEnabledFlag&&hasIdentity)return true;
+      return hasIdentity&&isFinite(price)&&price>0;
+    }
+    function countConfiguredServices(value){
+      if(value===null||value===undefined)return 0;
+      if(Array.isArray(value))return value.filter(serviceEntryIsActive).length;
+      if(typeof value==='object'){
+        var keys=Object.keys(value);if(!keys.length)return 0;
+        var recordKeys=['id','name','title','label','service','description','type','cost','price','amount','action','callback','handler','command','effect','serviceId','service_id','method','script','function','url','serviceType','service_type','enabled','active','available','isEnabled','isActive','isAvailable','visible'];
+        var looksLikeRecord=keys.some(function(key){return recordKeys.indexOf(key)!==-1;});
+        if(looksLikeRecord)return serviceEntryIsActive(value)?1:0;
+        return keys.reduce(function(total,key){var entry=value[key];if(typeof entry==='boolean')return total+(entry?1:0);return total+countConfiguredServices(entry);},0);
+      }
+      return serviceEntryIsActive(value)?1:0;
+    }
+    var serviceCount=serviceCandidates.reduce(function(max,value){return Math.max(max,countConfiguredServices(value));},0);
     var dialogEntries=p.dialogue||p.dialog||n.dialogue||n.dialog||[];
-    var serviceCount=Array.isArray(serviceEntries)?serviceEntries.length:(serviceEntries&&typeof serviceEntries==='object'?Object.keys(serviceEntries).length:0);
     var dialogCount=Array.isArray(dialogEntries)?dialogEntries.length:(dialogEntries&&typeof dialogEntries==='object'?Object.keys(dialogEntries).length:0);
     // A quest giver is the same character type as a quest NPC (category quest_nps).
     // Quest NPCs may also trade, but their primary workspace must always be Quests.
@@ -2721,16 +3959,40 @@ function init(root) {
     var isQuestGiverCategory=String(m&&m.categoryId||'').toLowerCase()==='quest_nps';
     var isQuestGiver=isQuestGiverCategory||roleKeys.indexOf('quest_giver')!==-1;
     var hasTradeRole=isQuestGiver||roleKeys.some(function(r){return ['trader','medic','mechanic','technician'].indexOf(r)!==-1;});
+    var isGuide=String(m&&m.categoryId||'').toLowerCase()==='guide'||roleKeys.indexOf('guide')!==-1;
     var hasPersonalInventory=status==='dead'||!hasTradeRole;
     var navEntries;
-    if(hasPersonalInventory){
+    if(isGuide){
+      var guidePrimary=quests.length>=serviceCount?'quests':'services';
+      var guideQuestEntry={key:'quests',icon:'ⓘ',label:'Задания',count:quests.length};
+      var guideServiceEntry={key:'services',icon:'⚒',label:'Услуги',count:serviceCount};
+      navEntries=guidePrimary==='quests'?[guideQuestEntry,guideServiceEntry,{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}]:[guideServiceEntry,guideQuestEntry,{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
+    }else if(hasPersonalInventory){
       navEntries=[{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }else if(isQuestGiver){
       navEntries=[{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'trade',icon:'▱',label:'Торговля',count:0},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }else{
       navEntries=[{key:'trade',icon:'▱',label:'Торговля',count:0},{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }
-    navEntries.forEach(function(entry,index){var b=el('button','t2-nav-button'+(index===0?' is-active':''));b.type='button';b.setAttribute('data-section',entry.key);b.appendChild(el('span','t2-nav-icon',entry.icon));b.appendChild(el('span','',entry.label));b.appendChild(el('span','t2-nav-count',String(entry.count)));navButtons.push(b);leftNav.appendChild(b);});
+    var npcNavPngFiles={
+      inventory:'XRMPE_Character_Inventory.png',
+      quests:'XRMPE_Character_Quests.png',
+      trade:'XRMPE_Character_Trade.png',
+      services:'XRMPE_Character_Services.png',
+      dialog:'XRMPE_Character_Dialogue.png'
+    };
+    navEntries.forEach(function(entry,index){
+      var b=el('button','t2-nav-button'+(index===0?' is-active':''));b.type='button';b.setAttribute('data-section',entry.key);
+      var iconWrap=el('span','t2-nav-icon'),glyph=el('span','t2-nav-icon-fallback',entry.icon||'');iconWrap.appendChild(glyph);
+      var iconName=npcNavPngFiles[entry.key];
+      if(iconName){
+        var navIcon=el('img','t2-nav-icon-image');navIcon.alt='';navIcon.style.visibility='hidden';
+        navIcon.addEventListener('load',function(){glyph.hidden=true;navIcon.style.removeProperty('visibility');});
+        setPhotoFile(navIcon,iconName,function(){glyph.hidden=false;navIcon.style.visibility='hidden';});
+        iconWrap.appendChild(navIcon);
+      }
+      b.appendChild(iconWrap);b.appendChild(el('span','',entry.label));b.appendChild(el('span','t2-nav-count',String(entry.count)));navButtons.push(b);leftNav.appendChild(b);
+    });
     left.appendChild(leftNav);
 
     var center=el('section','t2-catalog');center.appendChild(profileHead);
@@ -2753,13 +4015,19 @@ function init(root) {
     ];
     var allTradeItems=[];
     Object.keys(inv).forEach(function(invKey){if(!Array.isArray(inv[invKey]))return;inv[invKey].forEach(function(entry){
-      var master=itemCatalog[String(entry.itemId||'')]||{},copy=Object.assign({},master,entry);copy.image=copy.image||copy.icon_file||copy.iconFile||copy.icon||'';copy.name=copy.name||copy.title||copy.displayName||entry.itemId||'Предмет';copy.description=copy.description||copy.desc||copy.description_ru||copy.descriptionRu||'';
+      if(!entry||typeof entry!=='object')return;
+      var itemId=String(entry.itemId||entry.id||'').trim();if(!itemId)return;
+      var master=findCanonicalItemRecord(itemId),copy=Object.assign({},entry,master);
+      copy.id=master.id||itemId;copy.itemId=itemId;
+      copy.image=master.icon_file||master.iconFile||master.image||master.icon||master.img||entry.image||'';
+      copy.name=master.name||master.title||master.displayName||entry.name||itemId||'Предмет';
+      copy.description=master.description||master.description_ru||master.descriptionRu||master.desc||entry.description||'';
       var rawCategory=String(master.category||master.itemCategory||'').toUpperCase(),rawType=String(master.type||master.itemType||'').toUpperCase();
       var base=Number(master.basePrice!==undefined?master.basePrice:(master.base_price!==undefined?master.base_price:master.price));
       var min=Number(entry.markupMin!==undefined?entry.markupMin:1),max=Number(entry.markupMax!==undefined?entry.markupMax:min);
       if(!isFinite(min)||min<0)min=1;if(!isFinite(max)||max<0)max=min;
-      if(isFinite(base)&&base>0)copy._tradePrice=Math.round(base*((Math.min(min,max)+Math.max(min,max))/2));
-      else if(copy.price!==undefined)copy._tradePrice=Number(copy.price);
+      if(isFinite(base)&&base>=0)copy._tradePrice=Math.round(base*((Math.min(min,max)+Math.max(min,max))/2));
+      else delete copy._tradePrice;
       copy._tradeCategory=rawCategory;copy._tradeType=rawType;copy._inventoryGroup=invKey;
       allTradeItems.push(copy);
     });});
@@ -2787,7 +4055,7 @@ function init(root) {
     var gridWrap=el('div','t2-grid-wrap');var grid=el('div','t2-grid');gridWrap.appendChild(grid);center.appendChild(gridWrap);
     var hoverTip=el('div','t2-tooltip');hoverTip.setAttribute('aria-hidden','true');shell.appendChild(hoverTip);
     function tooltipSection(label,values){if(!values||!values.length)return;var sec=el('div','t2-tooltip-section');sec.appendChild(el('div','t2-tooltip-label',label));sec.appendChild(el('div','t2-tooltip-values',values.join(' · ')));hoverTip.appendChild(sec);}
-    function showItemTooltip(item,cell){
+    function showItemTooltip(item,cell,hidePrice){
       hoverTip.innerHTML='';
       var imageWrap=el('div','t2-tooltip-hero');
       if(item.image){var im=el('img','t2-tooltip-image');im.alt='';setFile(im,item.image);imageWrap.appendChild(im);}
@@ -2795,7 +4063,7 @@ function init(root) {
       var titleRow=el('div','t2-tooltip-title-row');
       titleRow.appendChild(el('div','t2-tooltip-name',item.name||item.title||'Предмет'));
       var price=item._tradePrice!==undefined?item._tradePrice:item.price;
-      if(price!==undefined&&price!==null)titleRow.appendChild(el('div','t2-tooltip-price',Number(price).toLocaleString('ru-RU')+' RU'));
+      if(!hidePrice&&price!==undefined&&price!==null)titleRow.appendChild(el('div','t2-tooltip-price',Number(price).toLocaleString('ru-RU')+' RU'));
       hoverTip.appendChild(titleRow);
       var typeName=(categories.find(function(c){return c.key===categoryForItem(item);})||{}).label||'Предмет';
       hoverTip.appendChild(el('div','t2-tooltip-type',typeName));
@@ -2859,7 +4127,25 @@ function init(root) {
     }
     function hideItemTooltip(){hoverTip.classList.remove('is-visible');hoverTip.setAttribute('aria-hidden','true');}
     var questPanel=el('section','t2-quest-panel');questPanel.appendChild(el('div','t2-section-title t2-section-title--main','Задания и события'));
-    quests.forEach(function(q){var card=el('article','t2-quest');if(q.image||q.icon){var qi=el('img','');qi.alt='';setFile(qi,q.image||q.icon);card.appendChild(qi);}else card.appendChild(el('div','t2-quest-icon','◇'));var qc=el('div','');qc.appendChild(el('div','t2-quest-name',q.title||'Задание'));var qdesc=q.description||q.condition||'';if(qdesc)qc.appendChild(el('div','t2-quest-desc',qdesc));card.appendChild(qc);questPanel.appendChild(card);});
+    quests.forEach(function(q){
+      var card=el('article','t2-quest');card.tabIndex=0;
+      var questPreview=npcQuestPreviewImage(q);if(questPreview){var qi=el('img','');qi.alt='';setPhotoFile(qi,questPreview,function(){qi.hidden=true;});card.appendChild(qi);}else card.appendChild(el('div','t2-quest-icon','◇'));
+      var qc=el('div','');qc.appendChild(el('div','t2-quest-name',q.title||'Задание'));var qdesc=q.description||q.condition||'';if(qdesc)qc.appendChild(el('div','t2-quest-desc',qdesc));card.appendChild(qc);
+      var conditionTip=el('div','t2-quest-condition-tip');conditionTip.setAttribute('aria-live','polite');conditionTip.textContent='Загрузка условий задания…';card.appendChild(conditionTip);
+      var conditionsLoaded=false;
+      function showQuestConditions(){
+        if(conditionsLoaded)return;conditionsLoaded=true;
+        loadQuestCardConditions(q).then(function(conditions){
+          if(!card.isConnected)return;conditionTip.innerHTML='';
+          if(!conditions){conditionTip.textContent='Не удалось загрузить данные страницы задания.';return;}
+          var rows=[{label:'Условия получения',value:conditions.acquisition},{label:'Условия выполнения',value:conditions.completion}],hasRows=false;
+          rows.forEach(function(row){if(!String(row.value||'').trim())return;hasRows=true;var line=el('div','t2-quest-condition-row');line.appendChild(el('span','t2-quest-condition-label',row.label));var value=el('div','t2-quest-condition-value');value.appendChild(parseDescription(row.value,false));line.appendChild(value);conditionTip.appendChild(line);});
+          if(!hasRows)conditionTip.textContent='Условия в шаблоне Quest Card не заполнены.';
+        });
+      }
+      card.addEventListener('mouseenter',showQuestConditions);card.addEventListener('focusin',showQuestConditions);
+      questPanel.appendChild(card);
+    });
     if(!quests.length)questPanel.appendChild(el('div','t2-main-message','Активных заданий нет.'));
     var infoPanel=el('div','t2-main-message');infoPanel.style.display='none';center.appendChild(questPanel);center.appendChild(infoPanel);
     var deadInventoryPanel=el('section','t2-dead-inventory');
@@ -2867,8 +4153,26 @@ function init(root) {
       deadInventoryPanel.appendChild(el('div','t2-section-title t2-section-title--main','ЛИЧНЫЕ ВЕЩИ'));
       var inventoryGridWrap=el('div','t2-grid-wrap'),inventoryGrid=el('div','t2-grid');inventoryGridWrap.appendChild(inventoryGrid);deadInventoryPanel.appendChild(inventoryGridWrap);
       var validInventoryItems=[];
-      inventoryItems.forEach(function(entry){var itemId=String(entry&& (entry.itemId||entry.id)||'').trim();if(!itemId)return;var master=itemCatalog[itemId]||itemCatalog[itemId.toLowerCase()]||{};var item=Object.assign({},master,entry);item.id=item.id||item.itemId||itemId;item.name=item.name||item.title||itemId;item.image=item.icon_file||item.iconFile||item.icon||item.image||'';item._tradeCategory=String(master.category||item.category||'').toUpperCase();if(item._tradePrice===undefined&&item.base_price!==undefined)item._tradePrice=Number(item.base_price);validInventoryItems.push(item);});
-      validInventoryItems.forEach(function(item){var cell=el('div','t2-item');cell.tabIndex=0;cell.setAttribute('role','group');cell.setAttribute('aria-label',String(item.name));if(item.image){var im=el('img','');im.alt=String(item.name);setFile(im,item.image);cell.appendChild(im);}else cell.appendChild(el('span','','◇'));var qty=item.quantity!==undefined?item.quantity:(item.count!==undefined?item.count:null);if(qty!==null&&Number(qty)>1)cell.appendChild(el('span','t2-item-qty','×'+qty));cell.appendChild(el('span','t2-item-name',item.name));var price=item.base_price!==undefined?item.base_price:(item.basePrice!==undefined?item.basePrice:(item.price!==undefined?item.price:null));if(price!==null&&price!==''&&isFinite(Number(price)))cell.appendChild(el('span','t2-item-price',Number(price).toLocaleString('ru-RU')+' ₽'));cell.addEventListener('mouseenter',function(){showItemTooltip(item,cell);});cell.addEventListener('mouseleave',hideItemTooltip);cell.addEventListener('focus',function(){showItemTooltip(item,cell);});cell.addEventListener('blur',hideItemTooltip);inventoryGrid.appendChild(cell);});
+      inventoryItems.forEach(function(entry){var itemId=String(entry&& (entry.itemId||entry.id)||'').trim();if(!itemId)return;var master=findCanonicalItemRecord(itemId);var item=Object.assign({},entry,master);item.id=master.id||itemId;item.itemId=itemId;item.name=master.name||master.title||entry.name||itemId;item.image=master.icon_file||master.iconFile||master.icon||master.image||entry.image||'';item.description=master.description||entry.description||'';item._tradeCategory=String(master.category||master.itemCategory||'').toUpperCase();if(master.base_price!==undefined)item._tradePrice=Number(master.base_price);validInventoryItems.push(item);});
+      validInventoryItems.forEach(function(item){
+        var cell=el('button','t2-item');cell.type='button';cell.setAttribute('aria-pressed','false');cell.setAttribute('aria-label',String(item.name));
+        if(item.image){var im=el('img','');im.alt=String(item.name);setFile(im,item.image);cell.appendChild(im);}else cell.appendChild(el('span','','◇'));
+        var qty=item.quantity!==undefined?item.quantity:(item.count!==undefined?item.count:null);if(qty!==null&&Number(qty)>1)cell.appendChild(el('span','t2-item-qty','×'+qty));
+        cell.appendChild(el('span','t2-item-name',item.name));
+        cell.addEventListener('mouseenter',function(){xrmpePlaySound('itemHover');showItemTooltip(item,cell,true);});cell.addEventListener('mouseleave',hideItemTooltip);
+        cell.addEventListener('focus',function(){showItemTooltip(item,cell,true);});cell.addEventListener('blur',hideItemTooltip);
+        cell.addEventListener('click',function(e){
+          e.preventDefault();
+          xrmpePlaySound('select');
+          Array.prototype.forEach.call(inventoryGrid.children,function(other){
+            if(!other.classList||!other.classList.contains('t2-item')||other.classList.contains('t2-item--empty'))return;
+            other.classList.remove('is-selected');other.setAttribute('aria-pressed','false');
+          });
+          cell.classList.add('is-selected');cell.setAttribute('aria-pressed','true');
+          showItemTooltip(item,cell,true);
+        });
+        inventoryGrid.appendChild(cell);
+      });
       for(var slotIndex=validInventoryItems.length;slotIndex<9;slotIndex++){var emptySlot=el('div','t2-item t2-item--empty');emptySlot.setAttribute('aria-hidden','true');inventoryGrid.appendChild(emptySlot);}
     }
     center.appendChild(deadInventoryPanel);
@@ -2880,15 +4184,15 @@ function init(root) {
       questPanel.classList.toggle('is-visible',tasking);infoPanel.style.display=(!trading&&!deadInventory&&!tasking)?'grid':'none';
       if(!trading&&!deadInventory&&!tasking)infoPanel.textContent=sectionKey==='services'?'Услуги пока не настроены.':'Диалог пока не настроен.';
     }
-    navButtons.forEach(function(button){button.addEventListener('click',function(){showNavSection(button.getAttribute('data-section'));});});
+    navButtons.forEach(function(button){button.addEventListener('click',function(){var section=button.getAttribute('data-section');xrmpePlaySound(section==='inventory'?'inventory':'tab');showNavSection(section);});});
     function renderCategory(category){
       hideItemTooltip();gridWrap.scrollTop=0;stockLabel.textContent=category.label;stockCount.textContent=category.items.length+' предметов';grid.innerHTML='';
       category.items.forEach(function(item,index){var cell=el('button','t2-item');cell.type='button';cell.setAttribute('aria-pressed','false');var itemName=String(item.name||item.title||'Предмет');cell.setAttribute('aria-label',itemName+' — '+String(item._tradePrice!==undefined?item._tradePrice:item.price||'')+' рублей');if(item.image){var im=el('img','');im.alt=itemName;setFile(im,item.image);cell.appendChild(im);}else cell.appendChild(el('span','','◇'));if(item.quantity!==undefined)cell.appendChild(el('span','t2-item-qty','×'+item.quantity));cell.appendChild(el('span','t2-item-name',itemName));var price=item._tradePrice!==undefined?item._tradePrice:item.price;if(price!==undefined&&price!==null)cell.appendChild(el('span','t2-item-price',Number(price).toLocaleString('ru-RU')+' ₽'));
-        cell.addEventListener('mouseenter',function(){showItemTooltip(item,cell);});cell.addEventListener('mouseleave',hideItemTooltip);cell.addEventListener('focus',function(){showItemTooltip(item,cell);});cell.addEventListener('blur',hideItemTooltip);
-        cell.addEventListener('click',function(e){e.preventDefault();Array.prototype.forEach.call(grid.children,function(other){other.classList.remove('is-selected');other.setAttribute('aria-pressed','false');});cell.classList.add('is-selected');cell.setAttribute('aria-pressed','true');});grid.appendChild(cell);});
+        cell.addEventListener('mouseenter',function(){xrmpePlaySound('hover');showItemTooltip(item,cell);});cell.addEventListener('mouseleave',hideItemTooltip);cell.addEventListener('focus',function(){showItemTooltip(item,cell);});cell.addEventListener('blur',hideItemTooltip);
+        cell.addEventListener('click',function(e){e.preventDefault();xrmpePlaySound('select');Array.prototype.forEach.call(grid.children,function(other){other.classList.remove('is-selected');other.setAttribute('aria-pressed','false');});cell.classList.add('is-selected');cell.setAttribute('aria-pressed','true');});grid.appendChild(cell);});
       if(!category.items.length)grid.appendChild(el('div','t2-empty','В этой категории пока нет предметов.'));Array.prototype.forEach.call(tabs.children,function(tab){tab.classList.toggle('is-active',tab.getAttribute('data-category')===category.key);});
     }
-    categories.forEach(function(category){var tab=el('button','t2-tab'+(!category.items.length?' is-empty':''));tab.type='button';tab.setAttribute('data-category',category.key);tab.appendChild(el('span','t2-tab-icon',category.icon));tab.appendChild(el('span','',category.label));tab.appendChild(el('span','t2-tab-count',String(category.items.length)));tab.addEventListener('click',function(){renderCategory(category);});tabs.appendChild(tab);});
+    categories.forEach(function(category){var tab=el('button','t2-tab'+(!category.items.length?' is-empty':''));tab.type='button';tab.setAttribute('data-category',category.key);tab.appendChild(el('span','t2-tab-icon',category.icon));tab.appendChild(el('span','',category.label));tab.appendChild(el('span','t2-tab-count',String(category.items.length)));tab.addEventListener('click',function(){xrmpePlaySound('tab');renderCategory(category);});tabs.appendChild(tab);});
     left.appendChild(tabs);shell.appendChild(left);shell.appendChild(center);
     var footer=el('footer','t2-footer');
     var balance=p.balance!==undefined?p.balance:(n.balance!==undefined?n.balance:(p.money!==undefined?p.money:(n.money!==undefined?n.money:null)));
@@ -2903,9 +4207,105 @@ function init(root) {
     popupContent.appendChild(shell);renderCategory(categories[0]);showNavSection(navEntries[0].key);return true;
   }
 
+  /* Notes are stored inside the current map JSON (data.notes), next to markers.
+     A marker keeps only popup.noteId; no separate wiki page or network request is used. */
+  var xrmpeNotePopupToken=0;
+  function xrmpeFindNoteRecord(m){
+    var noteId=String(m&&m.popup&&m.popup.noteId||''),notes=Array.isArray(data.notes)?data.notes:[];
+    if(!noteId)return null;
+    for(var i=0;i<notes.length;i++)if(notes[i]&&String(notes[i].id)===noteId)return notes[i];
+    return null;
+  }
+  function ensureSimpleNoteStyles(){
+    if(document.getElementById('xrmpe-simple-note-styles'))return;
+    var style=document.createElement('style');style.id='xrmpe-simple-note-styles';
+    style.textContent=`
+.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-card{display:flex!important;flex-direction:column!important;width:min(760px,calc(100vw - 32px))!important;max-width:760px!important;height:auto!important;max-height:calc(100vh - 36px)!important;min-height:0!important;margin:auto!important;overflow:hidden!important;border:1px solid rgba(171,181,183,.30)!important;border-radius:3px!important;background:rgba(23,25,26,.96)!important;box-shadow:0 18px 55px rgba(0,0,0,.46)!important}
+.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-content--note-simple{display:flex!important;flex-direction:column!important;gap:0!important;width:100%!important;min-width:0!important;max-height:calc(100vh - 36px)!important;padding:22px 26px 15px!important;overflow:hidden!important;box-sizing:border-box!important;background:transparent!important;color:#d9ddda!important}
+.xrmpe-winter-map-v2 .xrmpe-note-simple{display:flex;flex-direction:column;gap:13px;min-height:0;max-height:calc(100vh - 82px);font-family:inherit}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-title{margin:0;color:#d6dad8;font-size:18px;font-weight:700;line-height:1.3;text-align:center}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-divider{height:1px;flex:0 0 1px;background:rgba(181,190,192,.18)}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-meta{display:flex;align-items:center;gap:12px;min-width:0;color:#aeb7b7;font-size:11px;line-height:1.45}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-sender-image{display:block;width:54px;height:54px;flex:0 0 54px;object-fit:cover;border:1px solid rgba(171,181,183,.24);background:rgba(0,0,0,.28)}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-lines{display:flex;flex-direction:column;gap:3px;min-width:0}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-line{overflow-wrap:anywhere}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-line strong{color:#d6dad8;font-weight:650}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-attachment{display:flex;align-items:center;justify-content:center;max-height:250px;min-height:0;overflow:hidden;background:rgba(0,0,0,.22)}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-attachment img{display:block;max-width:100%;max-height:250px;object-fit:contain;cursor:zoom-in}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-text{min-height:0;max-height:min(48vh,520px);overflow:auto;padding:2px 1px;color:#d5d9d7;font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:#697274 transparent}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-footer{display:flex;align-items:center;justify-content:center;gap:9px;padding-top:11px;border-top:1px solid rgba(181,190,192,.18)}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-ok{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:74px;padding:5px 12px;border:0;border-radius:2px;background:transparent;color:#d1d6d5;font-family:inherit;font-size:10px;font-weight:700;line-height:1.2;letter-spacing:.7px;cursor:pointer}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-ok kbd{display:inline-grid;place-items:center;min-width:23px;height:21px;padding:0 5px;border:1px solid rgba(171,181,183,.30);border-radius:2px;background:rgba(0,0,0,.28);color:#d1d6d5;font:700 10px/1 Consolas,monospace}
+.xrmpe-winter-map-v2 .xrmpe-note-simple-ok:hover{background:rgba(190,198,199,.08)}
+@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-card{width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px)!important}.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-content--note-simple{padding:16px 15px 12px!important;max-height:calc(100dvh - 20px)!important}.xrmpe-winter-map-v2 .xrmpe-note-simple-title{font-size:16px}.xrmpe-winter-map-v2 .xrmpe-note-simple-text{max-height:48dvh;font-size:13px}}
+`;
+    (document.head||document.documentElement).appendChild(style);
+  }
+  function openSimpleNotePopup(m){
+    ensureStashInventoryStyles();ensureSimpleNoteStyles();
+    var token=++xrmpeNotePopupToken;
+    popupClose.style.setProperty('display','none','important');
+    popup.classList.add('hcm-popup--stash-inventory','hcm-popup--note-simple');
+    popupContent.className='hcm-popup-content hcm-popup-content--note-simple';
+    popup.style.setProperty('background','rgba(0,0,0,.82)','important');
+    popup.style.setProperty('backdrop-filter','blur(7px)','important');
+    popup.style.setProperty('-webkit-backdrop-filter','blur(7px)','important');
+    popupCard.style.setProperty('background','rgba(23,25,26,.96)','important');
+    popupCard.style.setProperty('border','1px solid rgba(171,181,183,.30)','important');
+    popupCard.style.setProperty('border-radius','3px','important');
+    popupCard.style.setProperty('box-shadow','0 18px 55px rgba(0,0,0,.46)','important');
+    var shell=el('section','xrmpe-note-simple');
+    var heading=el('h2','xrmpe-note-simple-title',title(m));shell.appendChild(heading);
+    shell.appendChild(el('div','xrmpe-note-simple-divider'));
+    var meta=el('div','xrmpe-note-simple-meta');meta.hidden=true;
+    var senderImage=el('img','xrmpe-note-simple-sender-image');senderImage.alt='';senderImage.hidden=true;
+    var metaLines=el('div','xrmpe-note-simple-meta-lines');meta.appendChild(senderImage);meta.appendChild(metaLines);shell.appendChild(meta);
+    var attachment=el('div','xrmpe-note-simple-attachment');attachment.hidden=true;
+    var attachmentImage=el('img','');attachmentImage.alt='Изображение из записки';attachmentImage.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();if(attachmentImage.src)openImageLightbox(attachmentImage.currentSrc||attachmentImage.src,false);});attachment.appendChild(attachmentImage);shell.appendChild(attachment);
+    var noteText=el('div','xrmpe-note-simple-text','Загрузка записки…');shell.appendChild(noteText);
+    var footer=el('div','xrmpe-note-simple-footer');var ok=el('button','xrmpe-note-simple-ok');ok.type='button';var key=el('kbd','', 'E');ok.appendChild(key);ok.appendChild(document.createTextNode('OK'));ok.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();closePopup();});footer.appendChild(ok);shell.appendChild(footer);
+    popupContent.appendChild(shell);popup.hidden=false;popup.classList.remove('hcm-popup--below');
+    window.requestAnimationFrame(function(){positionMarkerPopup(m);});
+    function addMeta(label,value){value=String(value||'').trim();if(!value)return;var line=el('div','xrmpe-note-simple-meta-line');var strong=el('strong','',label+': ');line.appendChild(strong);line.appendChild(document.createTextNode(value));metaLines.appendChild(line);meta.hidden=false;}
+    function showRecord(note){
+      if(token!==xrmpeNotePopupToken||selected!==m||popup.hidden)return;
+      note=note||{};
+      heading.textContent=String(note.title||title(m)||'Записка');
+      var sender=note.sender&&typeof note.sender==='object'?note.sender:{};
+      var senderName=String(sender.name||note.senderName||'').trim();
+      var senderImg=String(sender.image||note.senderImage||'').trim();
+      if(senderName)addMeta('Отправитель',senderName);
+      if(note.recipient)addMeta('Кому',note.recipient);
+      var noteDate=String(note.date||'');if(/^\d{4}-\d{2}-\d{2}$/.test(noteDate))noteDate=noteDate.slice(8,10)+'.'+noteDate.slice(5,7)+'.'+noteDate.slice(0,4);var dateTime=[noteDate,note.time].filter(Boolean).join(' · ');if(dateTime)addMeta('Дата',dateTime);
+      if(note.location)addMeta('Место',note.location);
+      if(senderImg){meta.hidden=false;setPhotoFile(senderImage,senderImg,function(){senderImage.hidden=true;},function(){senderImage.hidden=false;});}
+      var imageValue=String(note.image||note.attachment||'').trim();
+      if(imageValue){setPhotoFile(attachmentImage,imageValue,function(){attachment.hidden=true;},function(){attachment.hidden=false;attachment.style.display='flex';});attachment.hidden=false;}
+      noteText.textContent=String(note.text!==undefined?note.text:(m.popup&&m.popup.description)||'');
+      if(!noteText.textContent.trim())noteText.textContent='Содержимое записки не заполнено.';
+    }
+    showRecord(xrmpeFindNoteRecord(m)||{title:title(m),text:m.popup&&m.popup.description||''});
+  }
+
+  function signalAudioFile(m){return String(m&&m.popup&&(m.popup.audio||m.popup.audioFile)||'').trim();}
+  function activateMarker(m){
+    var audioFile=isSignal(m)?signalAudioFile(m):'';
+    /* Always open the ordinary marker popup first. For signals this contains the
+       configured title and description; the audio is an additional click action. */
+    openMarker(m);
+    if(audioFile){
+      var playback=xrmpePlayAudioFile(audioFile);
+      if(playback&&typeof playback.catch==='function')playback.catch(function(error){if(window.console&&console.warn)console.warn('[XRMPE] Не удалось воспроизвести запись сигнала «'+title(m)+'».',error);});
+      return true;
+    }
+    return false;
+  }
   function openMarker(m){
+    /* A signal with its own recording should play that recording instead of the
+       short synthesized radio UI cue. Direct popup refreshes must stay silent. */
+    if(!(isSignal(m)&&signalAudioFile(m)))xrmpePlaySound(isSignal(m)?'radio':(isAnomaly(m)?'scan':(isInventoryPopup(m)||isSupplyCrate(m)?'mechanical':(isNote(m)?'paper':(isCharacter(m)||isQuestTooltip(m)?'pda':'open')))));
     popupClose.style.removeProperty('display');
-    selected=m;updateCampAreaSelection(m);renderPins();popup.classList.remove('hcm-popup--stash-inventory');popupContent.classList.remove('hcm-popup-content--stash-inventory');popupContent.innerHTML='';
+    selected=m;updateCampAreaSelection(m);renderPins();popup.classList.remove('hcm-popup--stash-inventory','hcm-popup--anomaly-inventory','hcm-popup--note-simple');popupContent.classList.remove('hcm-popup-content--stash-inventory','hcm-popup-content--anomaly-inventory');popupContent.innerHTML='';
     var npcProfileRendered=false,npcProfileError=null;
     try{npcProfileRendered=hcmRenderNpcProfile(m)===true;}catch(profileError){npcProfileError=profileError;try{console.error('[XRMPE] NPC profile render failed for marker '+String(m&&m.id||''),profileError);}catch(logError){}}
     if(npcProfileRendered){popup.hidden=false;window.requestAnimationFrame(positionTraderPopup);return;}
@@ -2916,11 +4316,12 @@ function init(root) {
     popupClose.style.cssText='';
     ['position','inset','display','place-items','width','height','padding','margin','left','top','right','bottom','background','backdrop-filter','-webkit-backdrop-filter','pointer-events','z-index'].forEach(function(prop){popup.style.removeProperty(prop);});
     ['position','width','max-width','height','max-height','min-height','overflow','overflow-y','overflow-x','box-sizing','border-radius','background','border','box-shadow','pointer-events'].forEach(function(prop){popupCard.style.removeProperty(prop);});
+    if(isNote(m)){openSimpleNotePopup(m);return;}
     if(npcProfileError&&window.console&&console.warn)console.warn('[XRMPE] NPC profile failed; regular marker card fallback used',npcProfileError);
     popupContent.classList.toggle('hcm-popup-content--quest',isQuestTooltip(m));
     popupContent.classList.toggle('hcm-popup-content--note',isNote(m));
     popupContent.classList.toggle('hcm-popup-content--signal',isSignal(m));
-    var c=category(m),hero=el('div','hcm-popup-hero');
+    var c=category(m),inventoryPhoto=markerHasInventory(m)&&!isQuestTooltip(m),hero=el('div','hcm-popup-hero'+(isQuestTooltip(m)?' hcm-popup-hero--task':'' )+(inventoryPhoto?' hcm-popup-hero--inventory-photo':''));
     var markerHeader=el('div','hcm-marker-header');
     var markerIcon=el('img','hcm-marker-header-icon');markerIcon.alt='';
     /* Quest popup uses the individual icon assigned to this task, not the category icon. */
@@ -2931,15 +4332,31 @@ function init(root) {
     markerTitles.appendChild(el('div','hcm-marker-header-category',c?c.name:'Объект'));
     var markerTitle=el('div','hcm-marker-header-title',title(m));
     var stashTitleRow=null;
-    if(isStash(m)){
+    if(isInventoryPopup(m)){
       stashTitleRow=el('div','hcm-stash-title-row');
       stashTitleRow.appendChild(markerTitle);
     }else markerTitles.appendChild(markerTitle);
     if(isQuestTooltip(m)){var popupTaskMeta=String((m.popup&&m.popup.taskMeta)||'').trim();if(popupTaskMeta)markerTitles.appendChild(el('div','hcm-marker-header-task-meta',popupTaskMeta));}
     markerHeader.appendChild(markerTitles);
     enablePanelDrag(markerHeader,popup,'marker-description');
-    if(m.popup&&m.popup.image){var im=el('img','hcm-popup-image');im.alt='';setFile(im,m.popup.image);im.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();openImageLightbox(im.currentSrc||im.src);});hero.appendChild(im);}
-    else hero.classList.add('hcm-popup-hero--empty');
+    var useWikiImagePlaceholder=usesWikiImagePlaceholder(m);
+    if((m.popup&&m.popup.image)||useWikiImagePlaceholder){
+      var im=el('img','hcm-popup-image');im.alt='';
+      if(m.popup&&m.popup.image){
+        hero.classList.add('hcm-photo-pending');
+        im.addEventListener('load',function(){hero.classList.remove('hcm-photo-pending','hcm-popup-hero--empty');});
+        setPhotoFile(im,m.popup.image,function(){
+          hero.classList.remove('hcm-photo-pending','hcm-popup-hero--empty');
+          if(useWikiImagePlaceholder)setPhotoFile(im,'Файл:No_image.png',function(){im.remove();});
+          else hero.classList.add('hcm-popup-hero--empty');
+        });
+      }else{
+        hero.classList.remove('hcm-popup-hero--empty');
+        setPhotoFile(im,'Файл:No_image.png',function(){im.remove();});
+      }
+      im.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();openImageLightbox(im.currentSrc||im.src,!inventoryPhoto);});
+      hero.appendChild(im);
+    }else hero.classList.add('hcm-popup-hero--empty');
     var toolbar=el('div','hcm-popup-toolbar');
     var copy=el('button','hcm-copy-icon hcm-popup-icon-action');copy.type='button';copy.title='Копировать ссылку на метку';copy.setAttribute('aria-label','Копировать ссылку на метку');copy.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>';
     copy.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var u=new URL(window.location.href);u.searchParams.set('marker',m.id);var value=u.toString();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(function(){copy.classList.add('is-copied');copy.title='Ссылка скопирована';}).catch(function(){window.prompt('Скопируйте ссылку на метку:',value);});}else{window.prompt('Скопируйте ссылку на метку:',value);}});
@@ -2966,22 +4383,51 @@ function init(root) {
       stashTitleRow.appendChild(toolbar);
       markerTitles.appendChild(stashTitleRow);
     }
-    if(isStash(m)){
+    if(isSupplyCrate(m)){
       popupClose.style.setProperty('display','none','important');
       ensureStashInventoryStyles();
       popup.classList.add('hcm-popup--stash-inventory');
       popupContent.classList.add('hcm-popup-content--stash-inventory');
       popup.querySelectorAll('.hcm-popup-hero,.hcm-popup-image,.hcm-stash-photo,.hcm-stash-photo-frame,.hcm-popup-image-wrap,.hcm-marker-photo').forEach(function(node){if(!node.closest('.hcm-stash-inventory'))node.remove();});
       popupContent.querySelectorAll('.hcm-popup-hero,.hcm-popup-image,.hcm-stash-photo,.hcm-stash-photo-frame,.hcm-popup-image-wrap,.hcm-marker-photo').forEach(function(node){node.remove();});
+      popupContent.appendChild(buildSupplyCrateInventory(m,c,toolbar));
+      popup.hidden=false;popup.classList.remove('hcm-popup--below');window.requestAnimationFrame(function(){positionMarkerPopup(m);});return;
+    }
+    if(isInventoryPopup(m)){
+      var anomalyPopup=isAnomaly(m);
+      popupClose.style.setProperty('display','none','important');
+      ensureStashInventoryStyles();
+      if(anomalyPopup)ensureAnomalyInventoryStyles();
+      popup.classList.add('hcm-popup--stash-inventory');
+      popupContent.classList.add('hcm-popup-content--stash-inventory');
+      if(anomalyPopup){popup.classList.add('hcm-popup--anomaly-inventory');popupContent.classList.add('hcm-popup-content--anomaly-inventory');}
+      popup.querySelectorAll('.hcm-popup-hero,.hcm-popup-image,.hcm-stash-photo,.hcm-stash-photo-frame,.hcm-popup-image-wrap,.hcm-marker-photo').forEach(function(node){if(!node.closest('.hcm-stash-inventory'))node.remove();});
+      popupContent.querySelectorAll('.hcm-popup-hero,.hcm-popup-image,.hcm-stash-photo,.hcm-stash-photo-frame,.hcm-popup-image-wrap,.hcm-marker-photo').forEach(function(node){node.remove();});
       var stashShell=el('section','hcm-stash-inventory');
       var photoColumn=el('div','hcm-stash-photo-column');
       var stashCode=codeLockValue(m);
-      if(stashCode){var codeLine=el('div','hcm-stash-code');codeLine.appendChild(el('span','','КОД ДОСТУПА'));codeLine.appendChild(el('strong','',stashCode));photoColumn.appendChild(codeLine);}
-      var photoFrame=el('div','hcm-stash-photo-frame');
-      photoFrame.innerHTML='';
-      if(m.popup&&m.popup.image){var stashPhoto=el('img','hcm-stash-photo');stashPhoto.alt='Место расположения тайника';setFile(stashPhoto,m.popup.image);stashPhoto.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();openImageLightbox(stashPhoto.currentSrc||stashPhoto.src);});photoFrame.appendChild(stashPhoto);}
-      else photoFrame.appendChild(el('span','hcm-stash-photo-empty','ИЗОБРАЖЕНИЕ НЕ ДОСТУПНО'));
-      photoColumn.appendChild(photoFrame);
+      var photoTopline=el('div','hcm-stash-photo-topline');
+      if(!isDedicatedCodeLockMarker(m))photoTopline.appendChild(el('div','hcm-stash-photo-label',containerPhotoCaption(m)));
+      if(stashCode){photoTopline.appendChild(makePlainAccessCodeBadge(stashCode));}
+      if(photoTopline.childNodes.length)photoColumn.appendChild(photoTopline);
+      var hasStashPhoto=!!(m.popup&&m.popup.image);
+      var photoFrame=el('div','hcm-stash-photo-frame hcm-stash-photo-frame--inventory'+(hasStashPhoto?' hcm-stash-photo-frame--loading':' hcm-stash-photo-frame--empty'));
+      var photoClip=el('div','hcm-stash-photo-clip');
+      var stashPhotoEmpty=createInventoryPhotoPlaceholder();
+      if(hasStashPhoto){
+        setStashPhotoPlaceholder(stashPhotoEmpty,photoFrame,false);
+        var stashPhoto=el('img','hcm-stash-photo');stashPhoto.alt='';
+        setPhotoFile(stashPhoto,m.popup.image,function(){photoFrame.classList.remove('hcm-stash-photo-frame--loading');setStashPhotoPlaceholder(stashPhotoEmpty,photoFrame,true);},function(){photoFrame.classList.remove('hcm-stash-photo-frame--loading');setStashPhotoPlaceholder(stashPhotoEmpty,photoFrame,false);});
+        stashPhoto.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();openImageLightbox(stashPhoto.currentSrc||stashPhoto.src,false);});
+        photoClip.appendChild(stashPhotoEmpty);photoClip.appendChild(stashPhoto);
+      }else{
+        setStashPhotoPlaceholder(stashPhotoEmpty,photoFrame,true);
+        photoClip.appendChild(stashPhotoEmpty);
+      }
+      photoFrame.appendChild(photoClip);photoColumn.appendChild(photoFrame);
+      /* Full description is independent from the short hover text and lives below the photo. */
+      var fullDescriptionPanel=buildFullDescriptionPanel(m);
+      if(fullDescriptionPanel)photoColumn.appendChild(fullDescriptionPanel);
       var inventoryColumn=el('div','hcm-stash-inventory-column');
       var inventoryHead=el('div','hcm-stash-inventory-head');
       var categoryIconBox=el('div','hcm-stash-category-icon');
@@ -2995,20 +4441,33 @@ function init(root) {
       stashTitles.appendChild(titleLine);inventoryHead.appendChild(stashTitles);
       inventoryColumn.appendChild(inventoryHead);
       var stashContentsLabel=el('div','hcm-stash-inventory-label');
-      stashContentsLabel.appendChild(el('span','','СОДЕРЖИМОЕ'));
+      stashContentsLabel.appendChild(el('span','',anomalyPopup?'Возможные артефакты':'Содержимое контейнера'));
       var stashItemsCount=el('span','hcm-stash-items-count','0 ПРЕДМЕТОВ');stashContentsLabel.appendChild(stashItemsCount);
       inventoryColumn.appendChild(stashContentsLabel);
       var itemsViewport=el('div','hcm-stash-items-viewport');
-      var markerInventory=m.popup&&Array.isArray(m.popup.inventory)?m.popup.inventory:null;
+      var markerInventory=null;
+      if(m.popup){var markerInventorySources=[m.popup.inventory,m.popup.inventoryItems,m.popup.items];for(var inventorySourceIndex=0;inventorySourceIndex<markerInventorySources.length;inventorySourceIndex++){if(Array.isArray(markerInventorySources[inventorySourceIndex])&&markerInventorySources[inventorySourceIndex].length){markerInventory=markerInventorySources[inventorySourceIndex];break;}}}
       var stashDescription;
       if(markerInventory&&markerInventory.length){
         stashDescription=el('div','hcm-description hcm-description--stash');
         var inventorySource=el('div','mw-parser-output');
-        markerInventory.forEach(function(entry){if(!entry||typeof entry!=='object')return;var ref=String(entry.itemId||entry.id||entry.name||'').trim();if(!ref)return;var node=el('div','item');node.setAttribute('data-item-id',ref);node.setAttribute('data-id',ref);node.setAttribute('data-name',String(entry.name||ref));var master=itemCatalog[ref]||itemCatalog[ref.toLowerCase()]||{};if(!Object.keys(master).length){var needle=String(entry.name||ref).toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”\"']/g,'').replace(/[\s\u00a0]+/g,' ').trim();Object.keys(itemCatalog).some(function(key){var rec=itemCatalog[key]||{},names=[key,rec.id,rec.name,rec.title,rec.link].concat(Array.isArray(rec.aliases)?rec.aliases:[]);if(names.some(function(v){return String(v||'').toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”\"']/g,'').replace(/[\s\u00a0]+/g,' ').trim()===needle;})){master=rec;return true;}return false;});}var image=entry.image||entry.icon||master.icon_file||master.iconFile||master.image||master.icon||master.img||'';if(image){var img=el('img','');img.alt=String(entry.name||master.name||ref);setFile(img,image);node.appendChild(img);}var qty=Number(entry.quantity!==undefined?entry.quantity:(entry.count!==undefined?entry.count:1));if(qty>1)node.appendChild(el('span','item__label','×'+qty));inventorySource.appendChild(node);});
+        markerInventory.forEach(function(entry){if(!entry||typeof entry!=='object')return;var ref=String(entry.itemId||entry.id||entry.name||'').trim();if(!ref)return;var master=findCanonicalItemRecord(ref);var node=el('div','item');node.setAttribute('data-item-id',ref);node.setAttribute('data-id',ref);node.setAttribute('data-name',String(master.name||entry.name||ref));var spawnChance=entry.spawnChance;if(spawnChance!==undefined&&spawnChance!==null&&spawnChance!==''&&isFinite(Number(spawnChance)))node.setAttribute('data-spawn-chance',String(Math.max(0,Math.min(1,Number(spawnChance)))));var image=master.icon_file||master.iconFile||master.image||master.icon||master.img||entry.image||entry.icon||'';if(image){var img=el('img','');img.alt=String(master.name||entry.name||ref);setFile(img,image);node.appendChild(img);}var qty=Number(entry.quantity!==undefined?entry.quantity:(entry.count!==undefined?entry.count:1));if(qty>1)node.appendChild(el('span','item__label','×'+qty));inventorySource.appendChild(node);});
         stashDescription.appendChild(inventorySource);arrangeStashItems(stashDescription,itemCatalog);
-      }else{stashDescription=parseDescription(m.popup&&m.popup.description,true,itemCatalog);}
+      }else{
+        var legacyInventoryText=String(m.popup&&m.popup.description||'');
+        if(/\{\{\s*item(?:\s*\|)[^}]+\}\}/i.test(legacyInventoryText)){
+          /* Old map records may still store inventory items as {{item}} markup in description. */
+          stashDescription=parseDescription(legacyInventoryText,true,itemCatalog);
+        }else{
+          /* Plain popup.description is short hover text, never an inventory-body fallback. */
+          stashDescription=el('div','hcm-description hcm-description--stash');
+          var emptyInventoryGrid=el('div','hcm-stash-grid');
+          for(var emptyInventoryIndex=0;emptyInventoryIndex<15;emptyInventoryIndex++)emptyInventoryGrid.appendChild(el('div','hcm-stash-grid-item t2-item hcm-stash-grid-item--empty'));
+          stashDescription.appendChild(emptyInventoryGrid);
+        }
+      }
       itemsViewport.appendChild(stashDescription);
-      function updateStashCount(){var grid=stashDescription.querySelector('.hcm-stash-grid');if(grid){var count=grid.querySelectorAll('.hcm-stash-grid-item:not(.hcm-stash-grid-item--empty)').length;stashItemsCount.textContent=count+' ПРЕДМЕТОВ';return true;}return false;}
+      function updateStashCount(){var grid=stashDescription.querySelector('.hcm-stash-grid');if(grid){var count=grid.querySelectorAll('.hcm-stash-grid-item:not(.hcm-stash-grid-item--empty)').length;if(anomalyPopup){var suffix=count%10===1&&count%100!==11?'АРТЕФАКТ':(count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'АРТЕФАКТА':'АРТЕФАКТОВ');stashItemsCount.textContent=count+' '+suffix;}else stashItemsCount.textContent=count+' ПРЕДМЕТОВ';return true;}return false;}
       if(!updateStashCount()&&window.MutationObserver){var stashCountObserver=new MutationObserver(function(){if(updateStashCount())stashCountObserver.disconnect();});stashCountObserver.observe(stashDescription,{childList:true,subtree:true});}
       inventoryColumn.appendChild(itemsViewport);
       stashShell.appendChild(photoColumn);stashShell.appendChild(inventoryColumn);
@@ -3019,9 +4478,23 @@ function init(root) {
     }
     popupContent.appendChild(markerHeader);
     var stashBody=el('div','hcm-stash-body');
+    var lockCode=codeLockValue(m);
+    if(m.popup&&m.popup.image&&isInventoryPhotoCategory(m)&&!isDedicatedCodeLockMarker(m)){
+      ensureRegularMarkerPhotoStyles();
+      var regularPhotoTopline=el('div','hcm-stash-photo-topline hcm-stash-photo-topline--regular');
+      regularPhotoTopline.appendChild(el('div','hcm-stash-photo-label',containerPhotoCaption(m)));
+      popupContent.appendChild(regularPhotoTopline);
+    }
     if(!stashTitleRow){var markerActions=el('div','hcm-marker-actions');markerActions.appendChild(toolbar);hero.appendChild(markerActions);}
     popupContent.appendChild(hero);
-    var lockCode=codeLockValue(m);
+    var markerShortDescription=plainMarkerDescription(m.popup&&m.popup.description||'');
+    if(markerShortDescription&&!isSignal(m)&&!isNote(m)){
+      var markerDescriptionBody=el('div','hcm-quest-popup-body');
+      markerDescriptionBody.appendChild(parseDescription(markerShortDescription,false,itemCatalog));
+      popupContent.appendChild(markerDescriptionBody);
+    }
+    var regularFullDescription=buildFullDescriptionPanel(m,true);
+    if(regularFullDescription)popupContent.appendChild(regularFullDescription);
     if(isCodeLock(m)&&lockCode){
       var codePanel=el('section','hcm-code-lock-panel');
       var codeTop=el('div','hcm-code-lock-top');
@@ -3040,44 +4513,11 @@ function init(root) {
     }
     if(isSignal(m)){
       popupContent.appendChild(buildRadioSignalPanel(String(m.popup&&m.popup.description||''),true));
-    }else if(isNote(m)){
-      var notePanel=el('article','hcm-note-popup');
-      var noteArchive=el('aside','hcm-note-archive-rail');
-      noteArchive.appendChild(el('div','hcm-note-archive-label','АРХИВ КПК'));
-      var noteArchiveGlyph=el('div','hcm-note-archive-glyph');
-      noteArchiveGlyph.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="4" width="28" height="40" rx="4"></rect><path d="M16 13h16M16 19h16M16 25h11M19 36h10"></path></svg>';
-      noteArchive.appendChild(noteArchiveGlyph);
-      noteArchive.appendChild(el('div','hcm-note-archive-meta-label','ID ЗАПИСИ'));
-      noteArchive.appendChild(el('div','hcm-note-archive-meta-value','№ '+String(m.id||'—')));
-      noteArchive.appendChild(el('div','hcm-note-archive-divider'));
-      noteArchive.appendChild(el('div','hcm-note-archive-meta-label','ИСТОЧНИК'));
-      noteArchive.appendChild(el('div','hcm-note-archive-meta-value','Запись сталкера'));
-      noteArchive.appendChild(el('div','hcm-note-archive-barcode'));
-      notePanel.appendChild(noteArchive);
-      var noteDocument=el('section','hcm-note-document');
-      var noteDocumentTop=el('div','hcm-note-document-top');
-      noteDocumentTop.appendChild(el('span','hcm-note-document-type','ЛИЧНАЯ ЗАПИСЬ'));
-      noteDocumentTop.appendChild(el('span','hcm-note-document-mark','RECOVERED DATA'));
-      noteDocument.appendChild(noteDocumentTop);
-      var notePaper=el('div','hcm-note-paper');
-      notePaper.appendChild(el('div','hcm-note-paper-title',title(m)));
-      var noteText=el('div','hcm-note-popup-text');
-      noteText.appendChild(parseDescription(m.popup&&m.popup.description));
-      notePaper.appendChild(noteText);
-      notePaper.appendChild(el('div','hcm-note-paper-signature','XRMPE // DEAD DROP ARCHIVE'));
-      noteDocument.appendChild(notePaper);
-      notePanel.appendChild(noteDocument);
-      popupContent.appendChild(notePanel);
-    }else if(isQuestTooltip(m)){
-      var questBody=el('div','hcm-quest-popup-body');
-      questBody.appendChild(el('div','hcm-quest-popup-section-label','ОПИСАНИЕ ЗАДАНИЯ'));
-      questBody.appendChild(parseDescription(m.popup&&m.popup.description));
-      popupContent.appendChild(questBody);
     }else if(isStash(m)){
       stashBody.appendChild(el('div','hcm-stash-heading','Содержимое тайника:'));
-      stashBody.appendChild(parseDescription(m.popup&&m.popup.description,true));
+      stashBody.appendChild(parseDescription(m.popup&&m.popup.fullDescription||'',true));
       popupContent.appendChild(stashBody);
-    }else if(!isQuestTooltip(m)&&!isSignal(m))popupContent.appendChild(parseDescription(m.popup&&m.popup.description));
+    }
     if(isQuestTooltip(m)){
       var taskLink=m.popup&&m.popup.link,taskHref=taskLink&&typeof taskLink==='object'?taskLink.url:taskLink;
       if(taskHref){
@@ -3092,12 +4532,210 @@ function init(root) {
     }
     popup.hidden=false;popup.classList.remove('hcm-popup--below');window.requestAnimationFrame(function(){positionMarkerPopup(m);});
   }
+  function ensureSupplyLoader(){
+    if(window.XRMPE_SupplyLoader&&window.XRMPE_SupplyLoader.load)return Promise.resolve(window.XRMPE_SupplyLoader);
+    if(window.__xrmpeSupplyLoaderPromise)return window.__xrmpeSupplyLoaderPromise;
+    if(!window.mw||!mw.util||!mw.util.getUrl)return Promise.reject(new Error('MediaWiki не смог определить адрес SupplyLoader.js'));
+    var url=mw.util.getUrl('MediaWiki:SupplyLoader.js',{action:'raw',ctype:'text/javascript'});
+    window.__xrmpeSupplyLoaderPromise=new Promise(function(resolve,reject){
+      var script=document.createElement('script');script.src=url;script.async=true;
+      script.onload=function(){if(window.XRMPE_SupplyLoader&&window.XRMPE_SupplyLoader.load)resolve(window.XRMPE_SupplyLoader);else reject(new Error('SupplyLoader.js загружен, но API XRMPE_SupplyLoader не найден'));};
+      script.onerror=function(){window.__xrmpeSupplyLoaderPromise=null;reject(new Error('Не удалось загрузить MediaWiki:SupplyLoader.js'));};
+      (document.head||document.documentElement).appendChild(script);
+    });
+    return window.__xrmpeSupplyLoaderPromise;
+  }
+  function supplyItemRecord(id){
+    var key=String(id||'').trim(),lower=key.toLowerCase(),record=itemCatalog[key]||itemCatalog[lower]||null;
+    var baseAliases={
+      'ammo_12x70_buck':'ammo_12х70_buck',
+      'ammo_9x18_pbp':'ammo_9х18_pbp',
+      'ammo_9x18_pmm':'ammo_9х18_pmm'
+    };
+    if(!record&&baseAliases[lower])record=itemCatalog[baseAliases[lower]]||itemCatalog[baseAliases[lower].toLowerCase()]||null;
+    if(!record&&/^mp_/i.test(key)){
+      var stripped=key.replace(/^mp_/i,'');
+      record=itemCatalog[stripped]||itemCatalog[stripped.toLowerCase()]||null;
+      if(!record&&baseAliases[stripped.toLowerCase()])record=itemCatalog[baseAliases[stripped.toLowerCase()]]||null;
+    }
+    if(!record){
+      var needle=lower.replace(/^mp_/,'');
+      Object.keys(itemCatalog).some(function(k){
+        var r=itemCatalog[k]||{},ids=[k,r.id,r.itemId,r.item_id,r.section,r.name,r.title,r.link].concat(Array.isArray(r.aliases)?r.aliases:[]);
+        if(ids.some(function(v){var value=String(v||'').toLowerCase();return value===lower||value===needle||value.replace(/х/g,'x')===lower.replace(/х/g,'x')||value.replace(/х/g,'x')===needle.replace(/х/g,'x');})){record=r;return true;}
+        return false;
+      });
+    }
+    return record||{};
+  }
+  function parseSupplyEntry(sourceEntry){
+    if(sourceEntry&&typeof sourceEntry==='object')return sourceEntry;
+    var raw=String(sourceEntry||''),parts=raw.split(':');
+    var entry={id:parts.shift()||raw,raw:raw};
+    if(parts.length>=2){entry.count=parts.shift();entry.parameterRaw=parts.join(':');}
+    else if(parts.length===1&&/^\d+$/.test(parts[0]))entry.count=parts[0];
+    else if(parts.length===1)entry.valueRaw=parts[0];
+    return entry;
+  }
+  function buildSupplyCrateInventory(marker,categoryData,toolbar){
+    var shell=el('section','hcm-stash-inventory hcm-supply-inventory');
+    var photoColumn=el('div','hcm-stash-photo-column');
+    var photoTopline=el('div','hcm-stash-photo-topline');
+    photoTopline.appendChild(el('div','hcm-stash-photo-label',containerPhotoCaption(marker)));
+    var supplyCode=codeLockValue(marker);
+    if(supplyCode){photoTopline.appendChild(makePlainAccessCodeBadge(supplyCode));}
+    photoColumn.appendChild(photoTopline);
+    var hasSupplyPhoto=!!(marker.popup&&marker.popup.image);
+    var photoFrame=el('div','hcm-stash-photo-frame hcm-stash-photo-frame--inventory'+(hasSupplyPhoto?' hcm-stash-photo-frame--loading':' hcm-stash-photo-frame--empty'));
+    var photoClip=el('div','hcm-stash-photo-clip');
+    var supplyPhotoEmpty=createInventoryPhotoPlaceholder();
+    if(hasSupplyPhoto){
+      setStashPhotoPlaceholder(supplyPhotoEmpty,photoFrame,false);
+      var photo=el('img','hcm-stash-photo');photo.alt='';
+      setPhotoFile(photo,marker.popup.image,function(){photoFrame.classList.remove('hcm-stash-photo-frame--loading');setStashPhotoPlaceholder(supplyPhotoEmpty,photoFrame,true);},function(){photoFrame.classList.remove('hcm-stash-photo-frame--loading');setStashPhotoPlaceholder(supplyPhotoEmpty,photoFrame,false);});
+      photo.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();openImageLightbox(photo.currentSrc||photo.src,false);});
+      photoClip.appendChild(supplyPhotoEmpty);photoClip.appendChild(photo);
+    }else{
+      setStashPhotoPlaceholder(supplyPhotoEmpty,photoFrame,true);
+      photoClip.appendChild(supplyPhotoEmpty);
+    }
+    photoFrame.appendChild(photoClip);photoColumn.appendChild(photoFrame);
+    var supplyFullDescription=buildFullDescriptionPanel(marker);
+    if(supplyFullDescription)photoColumn.appendChild(supplyFullDescription);
+
+    var inventoryColumn=el('div','hcm-stash-inventory-column');
+    var inventoryHead=el('div','hcm-stash-inventory-head');
+    var categoryIconBox=el('div','hcm-stash-category-icon');
+    if(categoryData&&categoryData.icon){var categoryIcon=el('img','');categoryIcon.alt='';setFile(categoryIcon,categoryData.icon);categoryIconBox.appendChild(categoryIcon);}
+    inventoryHead.appendChild(categoryIconBox);
+    var titles=el('div','hcm-stash-titles');
+    titles.appendChild(el('div','hcm-stash-category-name',categoryData?categoryData.name:'Ящик снабжения'));
+    var titleLine=el('div','hcm-stash-title-line');
+    titleLine.appendChild(el('div','hcm-stash-title',title(marker)));
+    titleLine.appendChild(toolbar);
+    titles.appendChild(titleLine);inventoryHead.appendChild(titles);inventoryColumn.appendChild(inventoryHead);
+
+    var contentsLabel=el('div','hcm-stash-inventory-label');
+    contentsLabel.appendChild(el('span','','КОМПЛЕКТЫ ПО ВОЛНАМ'));
+    var positionsCount=el('span','hcm-stash-items-count','0 ПОЗИЦИЙ');contentsLabel.appendChild(positionsCount);
+    inventoryColumn.appendChild(contentsLabel);
+
+    var selectors=el('div','hcm-stash-content hcm-supply-controls');
+    selectors.appendChild(el('div','hcm-stash-inventory-label hcm-supply-section-label','ВОЛНА'));
+    var waveList=el('div','hcm-supply-wave-buttons');selectors.appendChild(waveList);
+    selectors.appendChild(el('div','hcm-stash-inventory-label hcm-supply-section-label','ВАРИАНТ КОМПЛЕКТА'));
+    var variantList=el('div','hcm-supply-variant-buttons');selectors.appendChild(variantList);
+    var variantMeta=el('div','hcm-supply-variant-meta','');selectors.appendChild(variantMeta);
+    inventoryColumn.appendChild(selectors);
+
+    var itemsViewport=el('div','hcm-stash-items-viewport hcm-supply-items-viewport');
+    var loading=el('div','hcm-stash-inventory-label','ЗАГРУЗКА КОМПЛЕКТАЦИИ…');itemsViewport.appendChild(loading);
+    inventoryColumn.appendChild(itemsViewport);
+    shell.appendChild(photoColumn);shell.appendChild(inventoryColumn);
+
+    var footer=el('div','hcm-stash-footer');
+    var exit=el('button','hcm-stash-exit','ВЫХОД');exit.type='button';
+    exit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();closePopup();});
+    footer.appendChild(exit);shell.appendChild(footer);
+
+    var profileId=String(marker.popup&&marker.popup.supplyProfile||resolveMapSupplyProfile()||'').trim();
+    if(!profileId){loading.className='hcm-stash-inventory-label';loading.textContent='Для этой карты не определён профиль снабжения. Выбери профиль в редакторе метки или задай профиль карты.';return shell;}
+
+    function showItems(items){
+      itemsViewport.innerHTML='';
+      if(!Array.isArray(items)||!items.length){
+        itemsViewport.appendChild(el('div','hcm-stash-inventory-label','В выбранном варианте нет предметов.'));
+        positionsCount.textContent='0 ПОЗИЦИЙ';return;
+      }
+      var description=el('div','hcm-description hcm-description--stash');
+      var source=el('div','mw-parser-output');
+      items.forEach(function(sourceEntry){
+        var entry=parseSupplyEntry(sourceEntry);if(!entry||typeof entry!=='object')return;
+        var rawId=String(entry.id||entry.itemId||'').trim();if(!rawId)return;
+        var itemId=rawId;
+        var aliases={
+          mp_ammo_12x70_buck:'ammo_12x70_buck',
+          mp_ammo_9x18_pbp:'ammo_9x18_pbp',
+          mp_ammo_9x18_pmm:'ammo_9x18_pmm'
+        };
+        itemId=aliases[itemId]||itemId;
+        if(itemId==='svoboda_svoboda_scientific_outfit'||itemId==='wpn_addon_silencer_pbs1'||itemId==='mp_wpn_addon_silencer_pbs1')return;
+        var record=supplyItemRecord(itemId),name=String(record.name||record.title||record.displayName||itemId).trim();
+        var node=el('div','item');node.setAttribute('data-item-id',itemId);node.setAttribute('data-id',itemId);node.setAttribute('data-name',name);
+        var icon=record.icon_file||record.iconFile||record.image||record.icon||record.img||'';
+        if(icon){var image=el('img','');image.alt=name;setFile(image,icon);node.appendChild(image);}
+        var count=entry.count!==undefined?entry.count:(entry.quantity!==undefined?entry.quantity:null);
+        if(count!==null&&count!==undefined&&Number(count)>1)node.appendChild(el('span','item__label','×'+String(count)));
+        var param=entry.parameter!==undefined?entry.parameter:(entry.parameterRaw!==undefined?entry.parameterRaw:(entry.param!==undefined?entry.param:null));
+        if(param!==null&&param!==undefined&&String(param)!==''){
+          var chance=Number(param);
+          if(isFinite(chance)&&chance>=0&&chance<=1)node.setAttribute('data-spawn-chance',String(chance));
+          else node.setAttribute('data-supply-param',String(param));
+        }
+        source.appendChild(node);
+      });
+      description.appendChild(source);
+      if(!source.querySelector('.item')){
+        itemsViewport.appendChild(el('div','hcm-stash-inventory-label','В выбранном варианте нет отображаемых предметов.'));
+        positionsCount.textContent='0 ПОЗИЦИЙ';return;
+      }
+      var count=source.querySelectorAll('.item').length;
+      arrangeStashItems(description,itemCatalog);
+      itemsViewport.appendChild(description);
+      positionsCount.textContent=count+' ПОЗИЦИЙ';
+    }
+
+    function renderVariant(profile,waveIndex,variantIndex){
+      var wave=profile.waves[waveIndex];variantList.innerHTML='';itemsViewport.innerHTML='';
+      if(!wave||!Array.isArray(wave.variants)||!wave.variants.length){
+        variantMeta.textContent='В этой волне нет вариантов комплектации.';
+        itemsViewport.appendChild(el('div','hcm-stash-inventory-label','В этой волне нет подключённых вариантов.'));
+        positionsCount.textContent='0 ПОЗИЦИЙ';return;
+      }
+      variantIndex=Math.max(0,Math.min(variantIndex,wave.variants.length-1));
+      wave.variants.forEach(function(variant,index){
+        var button=el('button','hcm-supply-choice'+(index===variantIndex?' is-active':''),String(index+1));
+        button.type='button';button.title=variant.id||variant.label||('Вариант '+(index+1));
+        button.setAttribute('aria-pressed',index===variantIndex?'true':'false');
+        button.addEventListener('click',function(){renderVariant(profile,waveIndex,index);});
+        variantList.appendChild(button);
+      });
+      var variant=wave.variants[variantIndex]||wave.variants[0];
+      var variantItems=variant&&Array.isArray(variant.items)?variant.items:[];
+      variantMeta.textContent=(variant&&variant.label)||('Вариант '+(variantIndex+1));
+      if(variant&&variant.id)variantMeta.textContent+=' · '+variant.id;
+      variantMeta.textContent+=' · '+variantItems.length+' позиций';
+      showItems(variantItems);
+    }
+    function renderProfile(profile){
+      if(selected!==marker||popup.hidden||!shell.isConnected)return;
+      if(!profile||!Array.isArray(profile.waves)){loading.className='hcm-stash-inventory-label';loading.textContent='Профиль снабжения имеет неверный формат.';return;}
+      waveList.innerHTML='';
+      profile.waves.forEach(function(wave,index){
+        var button=el('button','hcm-supply-choice'+(index===0?' is-active':''),String(wave.label||wave.number||index+1));
+        button.type='button';button.title=wave.label||('Волна '+(index+1));
+        button.setAttribute('aria-pressed',index===0?'true':'false');
+        button.addEventListener('click',function(){
+          Array.prototype.forEach.call(waveList.children,function(child){child.classList.remove('is-active');child.setAttribute('aria-pressed','false');});
+          button.classList.add('is-active');button.setAttribute('aria-pressed','true');renderVariant(profile,index,0);
+        });
+        waveList.appendChild(button);
+      });
+      renderVariant(profile,0,0);
+    }
+    Promise.all([ensureSupplyLoader(),loadCanonicalItemCatalog()])
+      .then(function(values){return values[0].load(profileId);})
+      .then(renderProfile)
+      .catch(function(error){if(!shell.isConnected)return;itemsViewport.innerHTML='';itemsViewport.appendChild(el('div','hcm-stash-inventory-label','Не удалось загрузить пресет: '+String(error&&error.message||error))); if(window.console&&console.warn)console.warn('[XRMPE] Supply profile load failed',error);});
+    return shell;
+  }
+
   function classifyCategory(c){
     var id=String(c.id||''), n=String(c.name||'').toLowerCase();
+    if(['trader','mechanic','medic','guide','quest_nps','quest_nps2','quest_giver','questgiver','quest_npc','character'].indexOf(id)>=0||/торгов|техник|медик|проводник|квестодатель|нпс|персонаж/.test(n))return {group:'ПЕРСОНАЖИ'};
     if(id==='quest'||id==='signal'||/задан|квест|сигнал|событи/.test(n))return {group:'ЗАДАНИЯ И СОБЫТИЯ'};
-    if(['camp_1','camp_2'].indexOf(id)>=0||/лагер/.test(n))return {group:'ЛАГЕРЯ'};
-    if(['trader','mechanic','medic','guide','quest_nps','quest_nps2'].indexOf(id)>=0||/торгов|техник|медик|проводник|нпс|персонаж/.test(n))return {group:'ПЕРСОНАЖИ'};
-    if(['loot_drop','safes','gun','gun_unique','weapon_attachments','armour','night_vision'].indexOf(id)>=0||/тайник|сейф|оруж|брон|снаряж|модул|ночн.*виден/.test(n))return {group:'ТАЙНИКИ И СНАРЯЖЕНИЕ'};
+    if(['camp_1','camp_2','location','region'].indexOf(id)>=0||/лагер|локац|регион/.test(n))return {group:'ЛАГЕРЯ'};
+    if(['supply_crate','loot_drop','loot_chest','storage_crate','safes','gun','gun_unique','weapon_attachments','armour','night_vision'].indexOf(id)>=0||/тайник|сундук|ящик|сейф|оруж|брон|снаряж|модул|ночн.*виден/.test(n))return {group:'ТАЙНИКИ И СНАРЯЖЕНИЕ'};
     if(['arch_anomalies','anomaly','mutants','danger','toxis'].indexOf(id)>=0||/аномал|мутант|опасност|токсич/.test(n))return {group:'АНОМАЛИИ И ОПАСНОСТИ'};
     if(['artifact','key','blueprints','pda','notes'].indexOf(id)>=0||/артефакт|ключ|чертеж|схем|флеш|кпк|записк/.test(n))return {group:'ПРЕДМЕТЫ И ИНФОРМАЦИЯ'};
     return {group:'ОРИЕНТИРЫ И ОБЪЕКТЫ'};
@@ -3106,16 +4744,13 @@ function init(root) {
     categories.innerHTML='';
     var groups={}, order=['ЗАДАНИЯ И СОБЫТИЯ','ЛАГЕРЯ','ПЕРСОНАЖИ','ТАЙНИКИ И СНАРЯЖЕНИЕ','АНОМАЛИИ И ОПАСНОСТИ','ПРЕДМЕТЫ И ИНФОРМАЦИЯ','ОРИЕНТИРЫ И ОБЪЕКТЫ'];
     var groupDescriptions={'ЗАДАНИЯ И СОБЫТИЯ':'Задания, сигналы и события локации','ЛАГЕРЯ':'Ключевые и второстепенные лагеря','ПЕРСОНАЖИ':'Торговцы, специалисты и другие НПС','ТАЙНИКИ И СНАРЯЖЕНИЕ':'Тайники, контейнеры и экипировка','АНОМАЛИИ И ОПАСНОСТИ':'Аномальные зоны и угрозы Зоны','ПРЕДМЕТЫ И ИНФОРМАЦИЯ':'Предметы, документы и сведения','ОРИЕНТИРЫ И ОБЪЕКТЫ':'Географические и интерактивные объекты'};
-    cats.forEach(function(c){var meta=classifyCategory(c);var hasMatches=markers.some(function(m){return m.categoryId===c.id&&(!query||((title(m)+' '+((m.popup&&m.popup.description)||'')).toLowerCase().indexOf(query)>=0));});if(!query||hasMatches||String(c.name||'').toLowerCase().indexOf(query)>=0)(groups[meta.group]||(groups[meta.group]=[])).push({category:c,order:meta.order||0});});
+    cats.forEach(function(c){var meta=classifyCategory(c);var mapCount=markers.filter(function(m){return String(m.categoryId)===String(c.id);}).length;if(!mapCount)return;var hasMatches=markers.some(function(m){return String(m.categoryId)===String(c.id)&&(!query||((title(m)+' '+((m.popup&&m.popup.description)||'')).toLowerCase().indexOf(query)>=0));});if(!query||hasMatches||String(c.name||'').toLowerCase().indexOf(query)>=0)(groups[meta.group]||(groups[meta.group]=[])).push({category:c,order:meta.order||0});});
     Object.keys(groups).forEach(function(g){if(order.indexOf(g)<0)order.push(g);});
     order.forEach(function(groupName){var items=groups[groupName];if(!items||!items.length)return;
       items.sort(function(a,b){
         function categoryRank(item){
-          var name=String(item.label||item.category.name||'').trim().toLowerCase()
-            .replace(/ё/g,'е').replace(/\\s+/g,' ');
+          var name=String(item.label||item.category.name||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\\s+/g,' ');
           var id=String(item.category.id||'').trim().toLowerCase();
-          // Фиксированный порядок только для группы «ЗАДАНИЯ И СОБЫТИЯ».
-          if(/квестодатель/.test(name)||/quest.?giver|quest.?npc/.test(id))return 2;
           if(/сигнал/.test(name)||id==='signal'||/^signals?$/.test(id))return 1;
           if(/задан/.test(name)||id==='quest'||/^quests?$/.test(id))return 0;
           return 100;
@@ -3186,11 +4821,108 @@ function init(root) {
     }
     container.querySelectorAll('img').forEach(freeze);
   }
+  function markerInsideCampArea(marker,area){
+    if(!marker||!Array.isArray(marker.position)||!area)return false;
+    var px=Number(marker.position[0]),py=Number(marker.position[1]);
+    if(!isFinite(px)||!isFinite(py))return false;
+    var shape=String(area.shape||'circle').toLowerCase();
+    if(shape==='polygon'&&Array.isArray(area.points)&&area.points.length>=3){
+      var inside=false,points=area.points;
+      for(var i=0,j=points.length-1;i<points.length;j=i++){
+        var xi=Number(points[i][0]),yi=Number(points[i][1]),xj=Number(points[j][0]),yj=Number(points[j][1]);
+        if(((yi>py)!==(yj>py))&&(px<(xj-xi)*(py-yi)/((yj-yi)||0.000001)+xi))inside=!inside;
+      }
+      return inside;
+    }
+    var cx=Number(area.cx)||0,cy=Number(area.cy)||0;
+    if(shape==='rect'){
+      var w=Math.max(2,Number(area.width)||Number(area.radius)*2||68),h=Math.max(2,Number(area.height)||Number(area.radius)*2||68);
+      return Math.abs(px-cx)<=w/2&&Math.abs(py-cy)<=h/2;
+    }
+    if(shape==='ellipse'){
+      var rx=Math.max(1,Number(area.radiusX)||Number(area.radius)||34),ry=Math.max(1,Number(area.radiusY)||Number(area.radius)||34);
+      return Math.pow((px-cx)/rx,2)+Math.pow((py-cy)/ry,2)<=1;
+    }
+    var radius=Math.max(1,Number(area.radius)||34),dx=px-cx,dy=py-cy;
+    return dx*dx+dy*dy<=radius*radius;
+  }
+  function campAreaSize(area){
+    var shape=String(area&&area.shape||'circle').toLowerCase();
+    if(shape==='rect')return Math.max(1,Number(area.width)||68)*Math.max(1,Number(area.height)||68);
+    if(shape==='ellipse')return Math.PI*Math.max(1,Number(area.radiusX)||Number(area.radius)||34)*Math.max(1,Number(area.radiusY)||Number(area.radius)||34);
+    if(shape==='polygon'&&Array.isArray(area.points)&&area.points.length>=3){
+      var sum=0;for(var i=0,j=area.points.length-1;i<area.points.length;j=i++)sum+=Number(area.points[j][0])*Number(area.points[i][1])-Number(area.points[i][0])*Number(area.points[j][1]);
+      return Math.abs(sum/2)||Infinity;
+    }
+    var r=Math.max(1,Number(area&&area.radius)||34);return Math.PI*r*r;
+  }
+  function markerVisibilityRoles(m){
+    var p=m&&m.popup||{},n=p.npc||{},roles=[];
+    [p.roles,n.roles].forEach(function(source){
+      if(Array.isArray(source))source.forEach(function(role){roles.push(String(role||'').toLowerCase());});
+      else if(source)roles.push(String(source).toLowerCase());
+    });
+    return roles;
+  }
+  function markerVisibilityServiceNpc(m){
+    var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),name=String(c&&c.name||'').toLowerCase(),roles=markerVisibilityRoles(m);
+    return ['trader','mechanic','technician','medic'].indexOf(id)!==-1||/торгов|техник|медик/.test(name)||roles.some(function(role){return ['trader','mechanic','technician','medic'].indexOf(role)!==-1;});
+  }
+  function markerVisibilityBucket(m){
+    var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),name=String(c&&c.name||'').toLowerCase(),roles=markerVisibilityRoles(m);
+    if(['quest_nps','quest_np','quest_nps2','quest_giver','questgiver','quest_npc'].indexOf(id)!==-1||/квестодатель|квестов.*персонаж/.test(name)||roles.indexOf('quest_giver')!==-1)return 'QUEST_NPCS';
+    if(['character','characters','npc'].indexOf(id)!==-1||/^персонаж(и)?$/.test(name)||roles.indexOf('ordinary_npc')!==-1)return 'ORDINARY_NPCS';
+    if(id==='quest'||id==='signal'||/^quest[_-]/.test(id)||/задан|квест|сигнал|событи/.test(name))return 'QUESTS';
+    if(['camp_1','camp_2','location','region'].indexOf(id)!==-1||/лагер|локац|регион/.test(name))return 'CAMPS';
+    if(['armour','armor','outfit','suit'].indexOf(id)!==-1||/брон|костюм|экипировк/.test(name))return 'ARMOUR';
+    if(['weapon_attachments','addon','addons','attachment'].indexOf(id)!==-1||/аттач|обвес|модул|прицел|глушител/.test(name))return 'ATTACHMENTS';
+    if(['supply_crate','loot_drop','loot_chest','storage_crate','safes','stash','container'].indexOf(id)!==-1||/тайник|сундук|ящик|сейф|контейнер/.test(name))return 'STASHES';
+    if(id==='weapon'||id==='gun'||id==='gun_unique'||/оруж/.test(name))return 'WEAPONS';
+    return 'CATEGORY:'+id;
+  }
+  function buildMarkerVisibilityPlan(list){
+    var plan={},editorMode=!!(root.__hcmEditor&&root.__hcmEditor.enabled);
+    /* At zoom above 85%, and in search/editor mode, every filtered marker is visible. */
+    if(editorMode||query||focusedMarker||scale>0.85){list.forEach(function(m){plan[String(m.id)]={rank:0,total:1};});return plan;}
+    var areas=Array.isArray(data.campAreas)?data.campAreas:[],groups={},outside=[];
+    list.forEach(function(m,index){
+      /* Service NPCs are never suppressed by camp-area representatives. */
+      if(markerVisibilityServiceNpc(m)){plan[String(m.id)]={rank:0,total:1};return;}
+      var matching=areas.filter(function(area){return markerInsideCampArea(m,area);});
+      if(!matching.length){outside.push(m);return;}
+      /* If territories overlap, use the smallest containing camp area. A camp marker
+         always belongs to its own territory, preventing neighboring camps from stealing it. */
+      matching.sort(function(a,b){
+        var aid=String(a.markerId||''),bid=String(b.markerId||''),mid=String(m.id);
+        if(aid===mid&&bid!==mid)return -1;if(bid===mid&&aid!==mid)return 1;
+        return campAreaSize(a)-campAreaSize(b);
+      });
+      var area=matching[0],key=String(area.id||area.markerId||'camp')+'|'+markerVisibilityBucket(m);
+      (groups[key]||(groups[key]=[])).push({marker:m,index:index});
+    });
+    /* Objects outside every camp territory are independent points and are never hidden. */
+    outside.forEach(function(m){plan[String(m.id)]={rank:0,total:1};});
+    Object.keys(groups).forEach(function(key){
+      var members=groups[key];
+      members.sort(function(a,b){
+        var aSelected=selected&&String(selected.id)===String(a.marker.id)?1:0;
+        var bSelected=selected&&String(selected.id)===String(b.marker.id)?1:0;
+        if(aSelected!==bSelected)return bSelected-aSelected;
+        var aFound=found[a.marker.id]?1:0,bFound=found[b.marker.id]?1:0;
+        if(aFound!==bFound)return bFound-aFound;
+        var priorityDiff=markerPriority(b.marker)-markerPriority(a.marker);
+        return priorityDiff||a.index-b.index;
+      });
+      members.forEach(function(entry,rank){plan[String(entry.marker.id)]={rank:rank,total:members.length};});
+    });
+    return plan;
+  }
   function renderPins(){
     pinLayer.innerHTML='';
     pinNodes=[];
     updateMarkerScale();
     var visibleMarkers=markers.filter(matches).slice().sort(function(a,b){return markerPriority(a)-markerPriority(b);});
+    var visibilityPlan=buildMarkerVisibilityPlan(visibleMarkers);
     visibleMarkers.forEach(function(m){
       var c=category(m),priority=markerPriority(m),pin=el('button','hcm-pin'+(found[m.id]?' is-found':'')+(selected&&String(selected.id)===String(m.id)?' is-selected':''));pin.type='button';pin.dataset.markerId=String(m.id);pin.__hcmMarker=m;pin.dataset.priority=String(priority);pin.style.zIndex=String(priority);pin.setAttribute('aria-label',title(m));
       var pinTooltip=el('span','hcm-pin-tooltip hcm-pin-tooltip--graphite',title(m));pin.appendChild(pinTooltip);pin.style.overflow='visible';
@@ -3200,8 +4932,8 @@ function init(root) {
       if(isCharacter(m))pinTooltip.classList.add('hcm-pin-tooltip--character');
       if(isSignal(m))pinTooltip.classList.add('hcm-pin-tooltip--signal');
       if(isCodeLock(m))pinTooltip.classList.add('hcm-pin-tooltip--code-lock');
-      if(isNote(m))pinTooltip.classList.add('hcm-pin-tooltip--note');
       pin.addEventListener('mouseenter',function(){
+        xrmpePlaySound('radar');
         if(hoverLoaded)return;hoverLoaded=true;
         pinTooltip.innerHTML='';
         var tooltipHead=el('div','hcm-tooltip-head');
@@ -3227,20 +4959,10 @@ function init(root) {
         if(isSignal(m)){
           hoverBody.classList.add('hcm-radio-hover-body');
           hoverBody.appendChild(buildRadioSignalPanel(rawDescription,false));
-        }else if(isNote(m)){
-          hoverBody.classList.add('hcm-note-hover-body');
-          var noteSheet=el('div','hcm-note-hover-sheet');
-          var noteSheetTop=el('div','hcm-note-hover-sheet-top');
-          noteSheetTop.appendChild(el('span','hcm-note-hover-stamp','НАЙДЕННЫЙ ДОКУМЕНТ'));
-          noteSheetTop.appendChild(el('span','hcm-note-hover-record','DOC / '+String(m.id||'—')));
-          noteSheet.appendChild(noteSheetTop);
-          var noteExcerpt=el('div','hcm-note-hover-excerpt');
-          noteExcerpt.appendChild(parseDescription(rawDescription,false));
-          noteSheet.appendChild(noteExcerpt);
-          noteSheet.appendChild(el('div','hcm-note-hover-footer','XRMPE FIELD ARCHIVE'));
-          hoverBody.appendChild(noteSheet);
         }else if(isCodeLock(m)){
-          if(rawDescription)hoverBody.appendChild(parseDescription(rawDescription,false));
+          var codeLockHasInventory=appendHoverInventorySection(hoverBody,m,rawDescription);
+          if(codeLockHasInventory)pinTooltip.classList.add('hcm-pin-tooltip--inventory');
+          if(!codeLockHasInventory&&rawDescription)hoverBody.appendChild(parseDescription(rawDescription,false));
           var lockCode=codeLockValue(m);
           if(lockCode){
             var codePanel=el('div','hcm-tooltip-lock-code');
@@ -3250,12 +4972,16 @@ function init(root) {
             codePanel.appendChild(codeDigits);hoverBody.appendChild(codePanel);
           }
         }else{
-          var itemGrid=tooltipItemGrid(rawDescription);
-          if(itemGrid){hoverBody.appendChild(itemGrid);}
-          else{
-            var descText=rawDescription;
-            if(isCharacter(m)){descText=String(m.popup&&(m.popup.shortDescription||m.popup.summary)||rawDescription).replace(/\{\{(?:quest|задание)[^}]*\}\}/gi,'');descText=descText.split(/(?:^|\n)\s*(?:==+\s*)?(?:Квесты|Задания)\b/i)[0];}
-            hoverBody.appendChild(parseDescription(descText,isStash(m)));
+          var inventoryHover=appendHoverInventorySection(hoverBody,m,rawDescription);
+          if(inventoryHover)pinTooltip.classList.add('hcm-pin-tooltip--inventory');
+          if(!inventoryHover){
+            var itemGrid=tooltipItemGrid(rawDescription,false,false,m);
+            if(itemGrid){hoverBody.appendChild(itemGrid);}
+            else{
+              var descText=rawDescription;
+              if(isCharacter(m)){descText=String(m.popup&&(m.popup.shortDescription||m.popup.summary)||rawDescription).replace(/\{\{(?:quest|задание)[^}]*\}\}/gi,'');descText=descText.split(/(?:^|\n)\s*(?:==+\s*)?(?:Квесты|Задания)\b/i)[0];}
+              hoverBody.appendChild(parseDescription(descText,isStash(m),itemCatalog));
+            }
           }
         }
         pinTooltip.appendChild(hoverBody);
@@ -3268,13 +4994,15 @@ function init(root) {
       });
       var categoryIconSize=c&&Number(c.iconSize);if(!isFinite(categoryIconSize)||categoryIconSize<20||categoryIconSize>80)categoryIconSize=35;categoryIconSize=Math.round(categoryIconSize);pin.style.setProperty('--hcm-pin-size',categoryIconSize+'px');pin.style.setProperty('width',categoryIconSize+'px','important');pin.style.setProperty('height',categoryIconSize+'px','important');
       pin.dataset.mapX=String(m.position[0]);pin.dataset.mapY=String(m.position[1]);
+      var visibility=visibilityPlan[String(m.id)]||{rank:0,total:1};
+      pin.dataset.hcmVisibilityRank=String(visibility.rank);pin.dataset.hcmVisibilityTotal=String(visibility.total);
       if(c&&c.icon){var im=el('img','');im.alt='';im.style.setProperty('width',Math.max(1,categoryIconSize-4)+'px','important');im.style.setProperty('height',Math.max(1,categoryIconSize-4)+'px','important');im.style.setProperty('max-width','none','important');im.style.setProperty('max-height','none','important');im.style.setProperty('object-fit','contain','important');setFile(im,c.icon,function(){pin.classList.add('hcm-pin-fallback');pin.textContent=(c.name||'?').slice(0,1);});pin.appendChild(im);}else{pin.classList.add('hcm-pin-fallback');pin.textContent='?';}
-      pin.addEventListener('click',function(e){e.stopPropagation();if(root.__hcmEditor&&root.__hcmEditor.enabled){root.__hcmEditor.openMarkerEditor(m);return;}openMarker(m);});pin.style.left='0';pin.style.top='0';pinLayer.appendChild(pin);pinNodes.push(pin);
+      pin.addEventListener('click',function(e){e.stopPropagation();if(root.__hcmEditor&&root.__hcmEditor.enabled){xrmpePlaySound('click');root.__hcmEditor.openMarkerEditor(m);return;}activateMarker(m);});pin.style.left='0';pin.style.top='0';pinLayer.appendChild(pin);pinNodes.push(pin);
     });
     updateMarkerScale();updateMarkerPositions();
   }
   function center(m){cancelZoomAnimation();var w=world.getBoundingClientRect();var px=(m.position[0]/data.mapBounds[1][0]-.5)*w.width;var py=(.5-m.position[1]/data.mapBounds[1][1])*w.height;scale=Math.max(scale,1.6);tx=-px*scale;ty=-py*scale;applyTransform();}
-  function renderFavorites(){favoritesList.innerHTML='';var items=markers.filter(function(m){var c=category(m);var haystack=title(m)+' '+((m.popup&&m.popup.description)||'')+' '+(c&&c.name||'')+' '+(c&&c.id||'');return !!favorites[m.id]&&(!query||haystack.toLowerCase().indexOf(query)>=0);});favoritesCount.textContent=String(items.length);if(!items.length){favoritesList.appendChild(el('div','hcm-favorite-empty','Добавляйте важные объекты в избранное — они появятся здесь.'));return;}items.forEach(function(m){var b=el('button','hcm-check-item hcm-favorite-item');b.type='button';var info=el('span','hcm-check-info');info.appendChild(el('strong','',title(m)));var c=category(m);info.appendChild(el('small','',c?c.name:''));b.appendChild(info);b.addEventListener('click',function(){focusedMarker=null;openMarker(m);center(m);});favoritesList.appendChild(b);});}
+  function renderFavorites(){favoritesList.innerHTML='';var items=markers.filter(function(m){var c=category(m);var haystack=title(m)+' '+((m.popup&&m.popup.description)||'')+' '+(c&&c.name||'')+' '+(c&&c.id||'');return !!favorites[m.id]&&(!query||haystack.toLowerCase().indexOf(query)>=0);});favoritesCount.textContent=String(items.length);if(!items.length){favoritesList.appendChild(el('div','hcm-favorite-empty','Добавляйте важные объекты в избранное — они появятся здесь.'));return;}items.forEach(function(m){var b=el('button','hcm-check-item hcm-favorite-item');b.type='button';var info=el('span','hcm-check-info');info.appendChild(el('strong','',title(m)));var c=category(m);info.appendChild(el('small','',c?c.name:''));b.appendChild(info);b.addEventListener('click',function(){focusedMarker=null;activateMarker(m);center(m);});favoritesList.appendChild(b);});}
   function render(){data.markers=markers;renderPins();renderFavorites();updateProgress();}
   showAll.addEventListener('click',function(e){
     e.preventDefault();e.stopPropagation();
@@ -3312,6 +5040,7 @@ function init(root) {
       if(!popup.hidden){e.preventDefault();closePopup();return;}
       if(isExpanded){e.preventDefault();collapseMap();return;}
     }
+    if((e.key==='e'||e.key==='E')&&!popup.hidden&&popupContent.classList.contains('hcm-popup-content--note-simple')){e.preventDefault();closePopup();return;}
     if(e.key==='f'||e.key==='F'){e.preventDefault();toggleMap();}
     if(e.key==='l'||e.key==='L'){e.preventDefault();toggleSidebar();}
   });
@@ -3321,6 +5050,8 @@ function init(root) {
   sidebarToggle.textContent='‹';sidebarToggle.setAttribute('aria-expanded','true');
   if(savedPanels.leftCollapsed)setSidebarCollapsed(true);
   renderCategories();render();applyTransform();
+  /* Keep the startup screen until the map image and initial UI images have settled. */
+  waitForStartupImages(app,function(){hideStartupLoader();try{if(navigator.userActivation&&navigator.userActivation.hasBeenActive)xrmpePlaySound('ready');}catch(readySoundError){}});
 }
 function loadEditorModuleIfRequested(){
   /* Editor module is loaded on the map page itself; no extra wrapper/config markup is required. */
@@ -3335,10 +5066,306 @@ function loadEditorModuleIfRequested(){
     script.async=true;(document.head||document.documentElement).appendChild(script);
   }
 }
+function ensureSharedPhotoFrameStyles(){
+  if(document.getElementById('xrmpe-shared-photo-frame-styles'))return;
+  var style=document.createElement('style');style.id='xrmpe-shared-photo-frame-styles';
+  style.textContent=`
+/* XRMPE PHOTO SCOPE 1.1.9 — decoration is restricted to photos belonging to inventory markers. */
+.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important;overflow:hidden!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;isolation:isolate!important}
+.xrmpe-winter-map-v2 .hcm-popup-hero:before,.xrmpe-winter-map-v2 .hcm-popup-hero:after{content:none!important;display:none!important;background:none!important;box-shadow:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image{display:block!important;width:100%!important;height:100%!important;border:0!important;border-radius:0!important;clip-path:none!important;filter:saturate(.94) contrast(1.035)!important}
+.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo{border:1px solid rgba(255,255,255,.16)!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:0 12px 30px rgba(0,0,0,.32)!important}
+.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:6!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
+.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:3!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.18))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.13)!important}
+.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo .hcm-popup-image{border-radius:0!important;clip-path:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task,.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image{border-radius:0!important;clip-path:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:before,.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:after{content:none!important;display:none!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-image{filter:saturate(.72) sepia(.12) contrast(1.08)!important}
+
+/* Inventory photo frame: the inner clip wrapper is what physically clips the local/CDN image. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important;flex:0 0 auto!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-label{min-width:0!important;color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;line-height:1.35!important;text-transform:uppercase!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline span{font-size:8px!important;letter-spacing:.7px!important;color:#aaa99f!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline strong{font-size:12px!important;letter-spacing:1.7px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory{position:relative!important;flex:0 0 auto!important;width:100%!important;min-height:0!important;aspect-ratio:16/9!important;height:auto!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important;box-shadow:0 14px 30px rgba(0,0,0,.28)!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip{position:absolute!important;inset:0!important;z-index:0!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;object-fit:cover!important;object-position:center!important;border:0!important;border-radius:0!important;clip-path:none!important;opacity:.94!important;filter:saturate(.92) contrast(1.035)!important;cursor:zoom-in!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory:after{content:""!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{position:relative!important;z-index:1!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description{flex:0 0 auto!important;min-width:0!important;max-height:190px!important;overflow:auto!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important;scrollbar-width:thin!important;scrollbar-color:rgba(150,155,150,.45) transparent!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 8px!important}
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline span{font-size:8px!important;letter-spacing:.7px!important;color:#aaa99f!important}
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline strong{font-size:12px!important;letter-spacing:1.7px!important;color:#e2c18e!important}
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular{margin-top:10px!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important}
+
+/* Lightbox is square by default. Inventory photos retain their copper frame; tasks/ordinary photos stay plain. */
+.xrmpe-hcm-image-lightbox-frame{position:relative!important;display:grid!important;place-items:center!important;width:max-content!important;height:max-content!important;max-width:min(94vw,1800px)!important;max-height:calc(100dvh - 84px)!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:0!important;background:#101214!important;box-shadow:0 18px 70px rgba(0,0,0,.72)!important}
+.xrmpe-hcm-image-lightbox-frame:before,.xrmpe-hcm-image-lightbox-frame:after{content:none!important;display:none!important}
+.xrmpe-hcm-image-lightbox .xrmpe-hcm-image-lightbox-frame img{display:block!important;width:auto!important;height:auto!important;max-width:min(94vw,1800px)!important;max-height:calc(100dvh - 84px)!important;object-fit:contain!important;position:relative!important;z-index:0!important;border:0!important;background:transparent!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;transform:scale(.94)!important;opacity:0!important;transition:transform .24s cubic-bezier(.2,.75,.25,1),opacity .24s ease!important;cursor:default!important}
+.xrmpe-hcm-image-lightbox.is-open .xrmpe-hcm-image-lightbox-frame img{transform:scale(1)!important;opacity:1!important}
+.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame{border:1px solid rgba(255,255,255,.20)!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
+.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:4!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
+.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
+.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame img{border-radius:0!important;clip-path:none!important}
+@media(max-width:600px){.xrmpe-hcm-image-lightbox-frame{max-width:96vw!important;max-height:calc(100dvh - 36px)!important}.xrmpe-hcm-image-lightbox .xrmpe-hcm-image-lightbox-frame img{max-width:96vw!important;max-height:calc(100dvh - 36px)!important}}
+
+/* NPC portraits: framed only when the NPC actually has a personal inventory. */
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{display:flex!important;flex:0 0 160px!important;flex-direction:column!important;gap:4px!important;width:160px!important;min-width:160px!important;max-width:160px!important;align-self:center!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-photo-label{color:#c39b72!important;font-size:8px!important;font-weight:750!important;letter-spacing:1px!important;line-height:1.2!important;text-transform:uppercase!important;white-space:nowrap!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame{position:relative!important;display:block!important;flex:0 0 108px!important;width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;overflow:visible!important;border:0!important;border-radius:0!important;background:#090b0b!important;box-shadow:none!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame[hidden],.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap[hidden]{display:none!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:before,.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:after{content:none!important;display:none!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{overflow:hidden!important;isolation:isolate!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:0 8px 22px rgba(0,0,0,.42)!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{position:absolute!important;inset:0!important;z-index:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;background:transparent!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important}
+@media(max-width:640px){.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{flex-basis:160px!important;width:160px!important}}
+`;
+  (document.head||document.documentElement).appendChild(style);
+}
+
+function installXRMPEv120Styles(){
+  if(document.getElementById('xrmpe-v120-targeted-styles'))return;
+  var style=document.createElement('style');style.id='xrmpe-v120-targeted-styles';
+  style.textContent=`
+/* v1.2.1 targeted visual fixes — image loading, storage-crate inventory, service counts and signal hint. */
+/* Signal tooltip is styled like the inventory hover-card, not the browser title tooltip. */
+.xrmpe-winter-map-v2 .hcm-signal-area-hint{
+  max-width:min(366px,calc(100% - 24px))!important;padding:13px 16px 13px 17px!important;
+  border:1px solid rgba(142,151,148,.42)!important;border-radius:5px!important;
+  background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99))!important;
+  box-shadow:0 12px 34px rgba(0,0,0,.62)!important;color:#d8d3c7!important;
+  font:12px/1.5 var(--body-font-family,Arial,sans-serif)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
+}
+.xrmpe-winter-map-v2 .hcm-signal-area-hint:before{
+  content:""!important;position:absolute!important;left:0!important;top:10px!important;bottom:10px!important;width:2px!important;
+  background:linear-gradient(180deg,rgba(196,154,112,.9),rgba(196,154,112,.18))!important;pointer-events:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-custom-area--signal,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:hover,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:active,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal.is-selected{
+  outline:none!important;filter:none!important;-webkit-tap-highlight-color:transparent!important;
+}
+/* The signal area still keeps its configured fill and stroke; only the accidental selection glow is removed. */
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible{stroke-opacity:inherit!important;}
+/* Task marker clicks must not leave the generic selected outline/glow on the pin. */
+.xrmpe-winter-map-v2 .hcm-pin:has(.hcm-pin-tooltip--quest):focus,
+.xrmpe-winter-map-v2 .hcm-pin:has(.hcm-pin-tooltip--quest):focus-visible{outline:none!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent!important;}
+.xrmpe-winter-map-v2 .hcm-pin.is-selected:has(.hcm-pin-tooltip--quest){animation:none!important;filter:none!important;}
+.xrmpe-winter-map-v2 .hcm-pin.is-selected:has(.hcm-pin-tooltip--quest) img{filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task,
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:focus,
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:focus-visible,
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image:focus,
+.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image:focus-visible{
+  outline:none!important;box-shadow:none!important;border-radius:0!important;clip-path:none!important;
+}
+/* Old graphite placeholder treatment is restored for images that are absent or still preloading. */
+.xrmpe-winter-map-v2 .hcm-popup-hero--empty,
+.xrmpe-winter-map-v2 .hcm-popup-hero.hcm-photo-pending,
+.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image.hcm-photo-loading{
+  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
+    radial-gradient(ellipse at center,rgba(189,150,108,.075),transparent 58%),linear-gradient(145deg,#16191a,#0b0d0e)!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-hero--empty:after{display:none!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content:not(.hcm-popup-content--quest):not(.hcm-popup-content--signal):not(.hcm-popup-content--note)>.hcm-popup-hero--empty{
+  display:flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;
+  width:100%!important;min-height:170px!important;aspect-ratio:16/9!important;height:auto!important;max-height:300px!important;
+  border:1px solid rgba(255,255,255,.09)!important;border-radius:0!important;clip-path:none!important;overflow:hidden!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content:not(.hcm-popup-content--quest):not(.hcm-popup-content--signal):not(.hcm-popup-content--note)>.hcm-popup-hero--empty:before{
+  content:'NO IMAGE'!important;display:block!important;position:relative!important;z-index:1!important;
+  color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1.15px!important;text-align:center!important;
+}
+.xrmpe-winter-map-v2 .hcm-stash-photo-frame--inventory,
+.xrmpe-winter-map-v2 .hcm-stash-photo-clip{
+  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
+    radial-gradient(ellipse at center,rgba(189,150,108,.055),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.025),rgba(0,0,0,.12))!important;
+}
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty{
+  display:grid!important;place-items:center!important;width:100%!important;height:100%!important;min-height:80px!important;
+  color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1px!important;text-align:center!important;
+  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
+    radial-gradient(ellipse at center,rgba(189,150,108,.055),transparent 58%),linear-gradient(145deg,#16191a,#0b0d0e)!important;
+}
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty[hidden]{display:none!important;}
+.xrmpe-winter-map-v2 .hcm-photo-loading{visibility:hidden!important;opacity:0!important;}
+.xrmpe-winter-map-v2 .hcm-photo-loaded{visibility:visible!important;opacity:1!important;transition:opacity .12s ease!important;}
+/* Equal gaps between WAVE / KIT VARIANT labels and their own option rows. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls{display:flex!important;flex-direction:column!important;gap:0!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:first-child,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:nth-child(3){
+  margin:2px 0 6px!important;padding:3px 0 4px!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-wave-buttons,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-variant-buttons{margin:0 0 10px!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-variant-meta{margin:0 0 8px!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport{margin-top:0!important;}
+/* v1.2.1 — final narrow overrides */
+/* Keep the missing-image surface transparent as in the older inventory popup. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{
+  background:transparent!important;background-image:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{content:none!important;display:none!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip{background:transparent!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{display:grid!important;place-items:center!important;color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1px!important;text-align:center!important;}
+/* The access code is text, not a badge/panel. Keep it aligned to the right of the photo title. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline,
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{
+  min-height:0!important;padding:0!important;margin-left:auto!important;border:0!important;border-radius:0!important;
+  background:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline span,
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline span{color:#aaa99f!important;}
+/* Ensure delayed/failed images never expose a broken-image glyph or alt text. */
+.xrmpe-winter-map-v2 img.hcm-photo-loading,
+.xrmpe-winter-map-v2 img.hcm-photo-loading[hidden],
+.xrmpe-winter-map-v2 img.hcm-stash-photo[hidden],
+.xrmpe-winter-map-v2 img.t2-portrait[hidden],
+.xrmpe-winter-map-v2 img.hcm-popup-image[hidden]{display:none!important;}
+/* Signal tooltip follows the inventory item hover card language. */
+.xrmpe-winter-map-v2 .hcm-signal-area-hint{
+  position:absolute!important;z-index:100!important;max-width:min(340px,calc(100% - 24px))!important;
+  padding:10px 12px!important;border:1px solid rgba(189,150,108,.38)!important;border-radius:5px!important;
+  background:linear-gradient(145deg,rgba(19,22,23,.985),rgba(8,10,11,.99))!important;
+  box-shadow:0 12px 30px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.045)!important;
+  color:#e5e1d8!important;font:11px/1.5 var(--body-font-family,Arial,sans-serif)!important;
+  backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;
+}
+.xrmpe-winter-map-v2 .hcm-signal-area-hint:before{left:0!important;top:8px!important;bottom:8px!important;width:2px!important;background:linear-gradient(180deg,#c49a68,rgba(196,154,104,.14))!important;}
+.xrmpe-winter-map-v2 .hcm-custom-area--signal,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:hover,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:active,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible,
+.xrmpe-winter-map-v2 .hcm-custom-area--signal.is-selected{
+  outline:0!important;filter:none!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent!important;
+}
+.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible{stroke-opacity:inherit!important;}
+/* Task / non-inventory photographs remain square in their detail view. */
+.xrmpe-hcm-image-lightbox.is-plain-photo .xrmpe-hcm-image-lightbox-frame,
+.xrmpe-hcm-image-lightbox.is-plain-photo .xrmpe-hcm-image-lightbox-frame img{border-radius:0!important;clip-path:none!important;}
+/* New version should not inherit the obsolete portrait label if stale markup remains. */
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-photo-label{display:none!important;}
+
+
+/* XRMPE v1.2.3 — state-driven photo and portrait surfaces */
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap,
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame,
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;
+}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{background:transparent!important;background-image:none!important;}
+/* The placeholder is hidden by default. It becomes visible only after a real image failure or when no image is configured. */
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty{display:none!important;background:transparent!important;background-image:none!important;}
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty.is-visible{display:grid!important;place-items:center!important;}
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty.is-hidden,
+.xrmpe-winter-map-v2 .hcm-stash-photo-empty[hidden]{display:none!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-empty{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{display:none!important;content:none!important;}
+/* v1.2.5 — final access-code override: no outline, border, pill or background. */
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-code--inline,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline .hcm-stash-code--inline,
+.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{
+  border:0!important;border-width:0!important;border-style:none!important;border-color:transparent!important;
+  border-radius:0!important;outline:0!important;background:transparent!important;background-color:transparent!important;
+  background-image:none!important;box-shadow:none!important;padding:0!important;min-height:0!important;
+}
+/* Generic access code is unboxed text, aligned to the right of its caption. */
+.xrmpe-winter-map-v2 .hcm-stash-code,
+.xrmpe-winter-map-v2 .hcm-stash-code--inline{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;
+}
+.xrmpe-winter-map-v2 .hcm-stash-photo-topline .hcm-stash-code{margin-left:auto!important;}
+/* Preserve the classic dedicated code-lock panel restored in v1.0.x. */
+.xrmpe-winter-map-v2 .hcm-code-lock-panel{display:block!important;background:#111211!important;border-top:1px solid rgba(255,255,255,.09)!important;border-bottom:1px solid rgba(255,255,255,.09)!important;}
+
+/* Optional PNGs for NPC inventory navigation; glyphs are the fallback until uploaded. */
+/* v1.2.3 portrait frame rules are defined in the final authoritative state block below. */
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon-image{display:block!important;width:21px!important;height:21px!important;max-width:21px!important;max-height:21px!important;object-fit:contain!important;flex:0 0 21px!important;border:0!important;border-radius:0!important;clip-path:none!important;background:transparent!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon-fallback{display:inline-block!important;line-height:1!important;}
+
+/* v1.2.3 — final, state-driven photo and NPC portrait surfaces. */
+/* While the image is loading, show only the transparent surface and copper corners; no dark plate or image overlay. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading:after{
+  content:none!important;display:none!important;background:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading .hcm-stash-photo-clip{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading .hcm-stash-photo-empty{display:none!important;}
+/* A missing/failed photo keeps the same see-through panel; only its message becomes visible. */
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip{
+  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{content:none!important;display:none!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty.is-visible{display:grid!important;place-items:center!important;background:transparent!important;}
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty.is-hidden,
+.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty[hidden]{display:none!important;}
+
+/* NPC portraits: translucent graphite glass with copper corner ticks in every state. */
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{background:transparent!important;background-color:transparent!important;background-image:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame{
+  position:relative!important;display:block!important;overflow:hidden!important;isolation:isolate!important;
+  background:linear-gradient(145deg,rgba(255,255,255,.018),rgba(0,0,0,.035))!important;
+  background-color:rgba(12,15,16,.035)!important;background-image:none!important;
+  border:0!important;border-radius:4px!important;box-shadow:none!important;
+}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:before{
+  content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;
+  border-radius:1px!important;
+  background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,
+    linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat!important;
+  opacity:.46!important;
+}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:after{content:none!important;display:none!important;background:none!important;box-shadow:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:before{border-radius:1px!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{position:absolute!important;inset:0!important;z-index:1!important;display:block!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important;background:transparent!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-empty{
+  position:absolute!important;inset:0!important;z-index:2!important;display:grid!important;place-items:center!important;
+  padding:8px!important;color:#777f7b!important;background:transparent!important;font-size:9px!important;font-weight:650!important;
+  letter-spacing:.9px!important;text-align:center!important;pointer-events:none!important;
+}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-empty[hidden]{display:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame.is-loading .t2-portrait-empty{display:none!important;}
+.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame.is-empty .t2-portrait-empty:not([hidden]){display:grid!important;}
+`;
+  (document.head||document.documentElement).appendChild(style);
+}
+
 function boot(){
   installHybridStyles();
   installGraphiteHoverStyles();
+  ensureSharedPhotoFrameStyles();
   document.querySelectorAll(ROOT).forEach(function(root){try{init(root);}catch(err){if(window.console)console.error('XRMPE HYBRID COMMAND MAP:',err);root.innerHTML='<div class="hcm-load-error">Не удалось запустить интерактивную карту.<br><small>'+String(err&&err.message||err)+'</small></div>';}});
+  installXRMPEv120Styles();
   loadEditorModuleIfRequested();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();

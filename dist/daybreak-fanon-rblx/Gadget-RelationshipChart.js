@@ -16,10 +16,10 @@ mw.hook('wikipage.content').add(function ($content) {
     var R = 16;      // how round the corners are
 
     // how many people the chart needs before each button shows up
-    // (below that only Lock and Fit are shown; the rest is behind the "More" menu)
-    var SHOW_AT = { zoom: 8, legend: 8, collapse: 8, search: 16, relate: 30, map: 30 };
-    // what is open when the page loads
-    var START_OPEN = { legend: false, map: false };
+    // (below that only Lock and Fit are shown; the rest is behind the "more" menu)
+    var SHOW_AT = { describe: 8, zoom: 8, legend: 8, collapse: 8, search: 16, relate: 30, map: 30 };
+    // what is on when the page loads
+    var START_OPEN = { legend: false, map: false, describe: true };
 
     // how different two surname colors must be (bigger = more different)
     var MIN_DIST = 100;
@@ -51,6 +51,30 @@ mw.hook('wikipage.content').add(function ($content) {
       return b;
     }
     function typeOf(p) { return attr(p, 'data-type').toLowerCase(); }
+
+    // ---------- icons ----------
+    var ICON = {
+      lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+      unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
+      fit: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>',
+      info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6h.01"/>',
+      infoOff: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6h.01"/><path d="M4.5 4.5l15 15"/>',
+      more: '<path style="stroke-width:3.6" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+      search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+      relate: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h5.5"/>',
+      legend: '<path d="M4 6h16"/><path d="M4 12h3.5M10.2 12h3.6M16.5 12h3.5"/><path d="M4 18h.01M8 18h.01M12 18h.01M16 18h.01M20 18h.01"/>',
+      map: '<path d="M9 4L3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7 9 4z"/><path d="M9 4v13M15 7v13"/>',
+      collapse: '<path d="M7 4l5 5 5-5"/><path d="M7 20l5-5 5 5"/>',
+      expand: '<path d="M7 9l5-5 5 5"/><path d="M7 15l5 5 5-5"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>',
+      minus: '<path d="M5 12h14"/>',
+      full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+      fullExit: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+      close: '<path d="M6 6l12 12M18 6L6 18"/>'
+    };
+    function icon(name) {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICON[name] + '</svg>';
+    }
 
     // ---------- colors by surname ----------
     var colorOf = {};
@@ -181,13 +205,15 @@ mw.hook('wikipage.content').add(function ($content) {
     var hangDeps = {};      // parent id -> married-in people they are the parent of
     var collapsed = {};
     var pos = {};
-    var legend = null;
-    var tip = null;
-    var mini = null, miniGeo = null, miniDrag = false;
-    var pinned = null, lastFocus = '';
+    var legend = null, tip = null, mini = null, miniGeo = null, miniDrag = false, miniDots = [];
+    var pinned = null, lastFocus = '', focusSet = null, hoverId = null, goToken = 0;
+    var descOn = START_OPEN.describe;
+    var curPerson = people[0] || null;
+    var lockBtn = null, descBtn = null, moreBtn = null, fsBtn = null;
     var s = 1, tx = 0, ty = 0;
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var locked = coarse;
+    var uid = 'rel' + Math.random().toString(36).slice(2, 7);
 
     people.forEach(function (p) {
       var id = idOf(p);
@@ -329,6 +355,7 @@ mw.hook('wikipage.content').add(function ($content) {
       if (old) old.parentNode.removeChild(old);
       var svg = document.createElementNS(NS, 'svg');
       svg.setAttribute('class', 'rel-lines');
+      svg.setAttribute('aria-hidden', 'true');
       svg.setAttribute('width', W);
       svg.setAttribute('height', H);
 
@@ -451,7 +478,7 @@ mw.hook('wikipage.content').add(function ($content) {
         half: '<line class="rel-half" x1="0" y1="5" x2="44" y2="5"/>',
         double: '<line x1="0" y1="2" x2="44" y2="2"/><line x1="0" y1="8" x2="44" y2="8"/>'
       }[kind];
-      return '<svg width="44" height="10" viewBox="0 0 44 10">' + inner + '</svg>';
+      return '<svg width="44" height="10" viewBox="0 0 44 10" aria-hidden="true">' + inner + '</svg>';
     }
 
     function updateLegend(u) {
@@ -658,7 +685,7 @@ mw.hook('wikipage.content').add(function ($content) {
       return lines;
     }
 
-    // ---------- focus (always on): fade everyone who is not a close relative ----------
+    // ---------- focus (fades everyone who is not a close relative, on the chart and on the map) ----------
     function relativesOf(id) {
       var set = {};
       set[id] = true;
@@ -673,13 +700,17 @@ mw.hook('wikipage.content').add(function ($content) {
       var key = ids ? ids.join(',') : '';
       if (key === lastFocus) return;
       lastFocus = key;
-      var set = null;
-      if (ids) { set = {}; ids.forEach(function (x) { set[x] = true; }); }
-      people.forEach(function (p) { p.classList.toggle('rel-dim', !!set && !set[idOf(p)]); });
-      if (view) view.classList.toggle('rel-focusing', !!set);
+      focusSet = null;
+      if (ids) {
+        focusSet = {};
+        ids.forEach(function (x) { focusSet[x] = true; });
+      }
+      people.forEach(function (p) { p.classList.toggle('rel-dim', !!focusSet && !focusSet[idOf(p)]); });
+      if (view) view.classList.toggle('rel-focusing', !!focusSet);
+      drawMini();
     }
 
-    function showTip(p) {
+    function showCard(p) {
       if (!tip) return;
       var id = idOf(p);
       var html = '<div class="rel-tip-h"><span class="rel-tip-dot" style="background:' + esc(colorOf[id] || '#888') + '"></span>' + esc(NAME[id]) + '</div>';
@@ -696,10 +727,18 @@ mw.hook('wikipage.content').add(function ($content) {
       var y = Math.max(8, Math.min(pr.top - vr.top, vr.height - th - 8));
       tip.style.left = x + 'px';
       tip.style.top = y + 'px';
-      refreshFocus(relativesOf(id));
     }
-    function hideTip() {
-      if (tip) tip.style.display = 'none';
+    function hideCard() { if (tip) tip.style.display = 'none'; }
+
+    // hover, keyboard focus or long-press on a person: focus fade always, description card if it is on
+    function hoverOn(p) {
+      hoverId = idOf(p);
+      refreshFocus(relativesOf(hoverId));
+      if (descOn) showCard(p); else hideCard();
+    }
+    function hoverOff() {
+      hoverId = null;
+      hideCard();
       refreshFocus(null);
     }
 
@@ -839,7 +878,7 @@ mw.hook('wikipage.content').add(function ($content) {
     }
 
     function update() {
-      hideTip();
+      hoverOff();
       var hiddenNow = computeHidden(collapsed);
       people.forEach(function (p) {
         var id = idOf(p);
@@ -857,27 +896,33 @@ mw.hook('wikipage.content').add(function ($content) {
           box.removeAttribute('data-count');
         }
       });
+      if (curPerson && !vis(curPerson)) {
+        var firstVisible = people.filter(vis)[0];
+        if (firstVisible) setCurrent(firstVisible);
+      }
       layout();
     }
 
-    people.forEach(function (p) {
-      var id = idOf(p);
-      p.querySelector('.rel-box').addEventListener('click', function () {
-        if (locked || !p.classList.contains('rel-has-kids')) return;
-        collapsed[id] = !collapsed[id];
-        update();
-      });
-    });
+    function toggleCollapse(id) {
+      collapsed[id] = !collapsed[id];
+      update();
+      var count = collapsed[id] ? byId[id].querySelector('.rel-box').getAttribute('data-count') : 0;
+      say(collapsed[id] ? NAME[id] + ' collapsed, ' + count + ' hidden' : NAME[id] + ' expanded', true);
+    }
 
-    // ---------- zoomable view ----------
+    // ---------- the zoomable view ----------
     var view = document.createElement('div');
     view.className = 'rel-view';
     view.tabIndex = 0;
+    view.setAttribute('role', 'group');
+    view.setAttribute('aria-label', 'Family tree with ' + N + ' people. Press Tab to reach the people, use the arrow keys to move between relatives and Enter to collapse or expand a branch.');
     chart.parentNode.insertBefore(view, chart);
     view.appendChild(chart);
 
+    var UI = '.rel-dock, .rel-legend, .rel-mini, .rel-panel, .rel-menu';
+
     function apply() {
-      hideTip();
+      hideCard();
       chart.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + s + ')';
       drawMini();
     }
@@ -900,6 +945,43 @@ mw.hook('wikipage.content').add(function ($content) {
       if (document.fullscreenElement) document.exitFullscreen();
       else if (view.requestFullscreen) view.requestFullscreen();
     }
+    function ensureVisible(p) {
+      var q = pos[idOf(p)];
+      if (!q) return;
+      var x = tx + q.x * s, y = ty + (q.y + BOX / 2) * s, m = 70;
+      if (x < m || x > view.clientWidth - m || y < m || y > view.clientHeight - m * 1.6) {
+        tx = view.clientWidth / 2 - q.x * s;
+        ty = view.clientHeight / 2 - (q.y + BOX / 2) * s;
+        apply();
+      }
+    }
+
+    // ---------- feedback: message, screen reader, vibration ----------
+    var sr = document.createElement('div');
+    sr.className = 'rel-sr';
+    sr.setAttribute('aria-live', 'polite');
+    sr.setAttribute('aria-atomic', 'true');
+    var toast = document.createElement('div');
+    toast.className = 'rel-toast';
+    toast.setAttribute('aria-hidden', 'true');
+    var toastTimer = null, srTimer = null;
+
+    // say(text) shows a short message and reads it out; say(text, true) only reads it out
+    function say(msg, quiet) {
+      clearTimeout(srTimer);
+      sr.textContent = '';
+      srTimer = setTimeout(function () { sr.textContent = msg; }, 40);
+      if (quiet) return;
+      toast.textContent = msg;
+      toast.classList.add('rel-show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toast.classList.remove('rel-show'); }, 2400);
+    }
+    function buzz(ms) {
+      if (coarse && navigator.vibrate) {
+        try { navigator.vibrate(ms || 10); } catch (err) { /* not allowed, ignore */ }
+      }
+    }
 
     // jump to a person: opens collapsed branches, centers them and shows their card
     function goTo(id) {
@@ -915,71 +997,130 @@ mw.hook('wikipage.content').add(function ($content) {
       tx = view.clientWidth / 2 - q.x * s;
       ty = view.clientHeight / 2 - (q.y + BOX / 2) * s;
       apply();
+      setCurrent(p);
       p.classList.remove('rel-pulse');
       void p.offsetWidth;
       p.classList.add('rel-pulse');
       setTimeout(function () { p.classList.remove('rel-pulse'); }, 3200);
-      showTip(p);
+      hoverOn(p);
+      var token = ++goToken;
+      setTimeout(function () {
+        if (token === goToken && hoverId === id && document.activeElement !== p) hoverOff();
+      }, 3500);
+      say(NAME[id] + ' found', true);
     }
 
-    // ---------- buttons: Lock and Fit, everything else behind "More" ----------
-    var top = document.createElement('div');
-    top.className = 'rel-top';
-    var tools = document.createElement('div');
-    tools.className = 'rel-tools';
-    var panel = document.createElement('div');
-    panel.className = 'rel-panel';
-    top.appendChild(tools);
-    top.appendChild(panel);
-
-    function makeBtn(label, fn, extraClass) {
+    // ---------- buttons ----------
+    function makeBtn(iconName, label, fn, cls, title) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'rel-btn' + (extraClass ? ' ' + extraClass : '');
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      return b;
-    }
-    function addTool(label, fn, extraClass) {
-      var b = makeBtn(label, fn, extraClass);
-      tools.appendChild(b);
+      b.className = 'rel-btn' + (cls ? ' ' + cls : '');
+      b.innerHTML = icon(iconName);
+      b.setAttribute('aria-label', label);
+      b.title = title || label;
+      b.addEventListener('click', function (e) { buzz(); fn(e, b); });
       return b;
     }
 
-    var pan = null, pinch = null, justDragged = false;
-    var lockBtn = addTool('Lock', function () { setLock(!locked); }, 'rel-lock');
+    var pan = null, pinch = null, justDragged = false, drag = null;
 
-    function setLock(v) {
+    function setLock(v, announce) {
       locked = v;
       pan = null;
       pinch = null;
       view.classList.remove('rel-drag');
       view.classList.toggle('rel-locked', locked);
-      lockBtn.classList.toggle('rel-on', locked);
-      lockBtn.textContent = locked ? 'Unlock' : 'Lock';
+      lockBtn.innerHTML = icon(locked ? 'lock' : 'unlock');
+      lockBtn.setAttribute('aria-pressed', locked ? 'true' : 'false');
+      if (announce) say(locked ? 'Chart locked. The page scrolls normally. The buttons still work.' : 'Chart unlocked. Drag to move, pinch or scroll to zoom.');
+    }
+    function setDesc(v, announce) {
+      descOn = v;
+      if (descBtn) {
+        descBtn.innerHTML = icon(v ? 'info' : 'infoOff');
+        descBtn.setAttribute('aria-pressed', v ? 'true' : 'false');
+      }
+      if (!v) hideCard();
+      if (announce) say(v ? 'Descriptions on' : 'Descriptions off');
     }
 
-    addTool('Fit', fit, 'rel-act');
+    // the bar at the bottom: Lock, Fullscreen (center hero), Fit, Descriptions, More
+    var dock = document.createElement('div');
+    dock.className = 'rel-dock';
+    dock.setAttribute('role', 'toolbar');
+    dock.setAttribute('aria-label', 'Chart controls');
 
-    // search and relation panels
-    var panelMode = '';
-    function closePanel() {
+    var dLeft = document.createElement('div');
+    dLeft.className = 'rel-dock-left';
+    var dCenter = document.createElement('div');
+    dCenter.className = 'rel-dock-center';
+    var dRight = document.createElement('div');
+    dRight.className = 'rel-dock-right';
+
+    dock.appendChild(dLeft);
+    dock.appendChild(dCenter);
+    dock.appendChild(dRight);
+
+    lockBtn = makeBtn('unlock', 'Lock chart', function () { setLock(!locked, true); }, '', 'Lock chart (L)');
+    dLeft.appendChild(lockBtn);
+
+    if (has('describe')) {
+      dLeft.appendChild(makeBtn('fit', 'Fit chart to screen', function () { fit(); say('Chart fitted to the screen'); }, '', 'Fit chart to screen (0)'));
+    }
+
+    fsBtn = makeBtn('full', 'Full screen', toggleFullscreen, 'rel-btn-hero', 'Full screen (F)');
+    dCenter.appendChild(fsBtn);
+
+    if (has('describe')) {
+      descBtn = makeBtn('info', 'Show descriptions', function () { setDesc(!descOn, true); }, '', 'Show descriptions (D)');
+      dRight.appendChild(descBtn);
+    } else {
+      dRight.appendChild(makeBtn('fit', 'Fit chart to screen', function () { fit(); say('Chart fitted to the screen'); }, '', 'Fit chart to screen (0)'));
+    }
+
+    // search and relation panels (top)
+    var panel = document.createElement('div');
+    panel.className = 'rel-panel';
+    panel.setAttribute('role', 'dialog');
+    var panelMode = '', panelOpener = null;
+
+    function closePanel(refocus) {
       panelMode = '';
       panel.style.display = 'none';
       panel.innerHTML = '';
       clearPinned();
+      if (refocus && panelOpener && panelOpener.focus) panelOpener.focus();
     }
-    function openPanel(mode, force) {
-      if (panelMode === mode && !force) { closePanel(); return; }
-      closePanel();
+    function panelHeader(title) {
+      var h = document.createElement('div');
+      h.className = 'rel-panel-h';
+      var t = document.createElement('span');
+      t.textContent = title;
+      h.appendChild(t);
+      h.appendChild(makeBtn('close', 'Close', function () { closePanel(true); }, 'rel-ghost'));
+      panel.appendChild(h);
+    }
+    function openPanel(mode, opener) {
+      if (panelMode === mode) { closePanel(true); return; }
+      closePanel(false);
       panelMode = mode;
+      panelOpener = opener || moreBtn;
       panel.style.display = 'block';
+      panel.setAttribute('aria-label', mode === 'search' ? 'Search people' : 'How are two people related');
       if (mode === 'search') buildSearch(); else buildRelate();
     }
 
     function buildSearch() {
-      panel.innerHTML = '<input type="text" placeholder="Search a person..." autocomplete="off"><div class="rel-results"></div>';
-      var inp = panel.querySelector('input'), res = panel.querySelector('.rel-results');
+      panelHeader('Search people');
+      var field = document.createElement('div');
+      field.className = 'rel-field';
+      var qid = uid + '-q';
+      field.innerHTML = '<label for="' + qid + '">Name or year</label><input id="' + qid + '" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="For example Steve or 1985">';
+      var res = document.createElement('div');
+      res.className = 'rel-results';
+      panel.appendChild(field);
+      panel.appendChild(res);
+      var inp = field.querySelector('input');
       function list() {
         var q = inp.value.trim().toLowerCase();
         var found = q ? people.filter(function (p) {
@@ -988,32 +1129,39 @@ mw.hook('wikipage.content').add(function ($content) {
         }).slice(0, 8) : [];
         res.innerHTML = found.map(function (p) {
           var id = idOf(p);
-          return '<button type="button" class="rel-res" data-id="' + esc(id) + '"><span class="rel-tip-dot" style="background:' + esc(colorOf[id] || '#888') + '"></span>' + esc(NAME[id]) + '<i>' + esc(YEARS[id]) + '</i></button>';
+          return '<button type="button" class="rel-res" data-id="' + esc(id) + '"><span class="rel-tip-dot" style="background:' + esc(colorOf[id] || '#888') + '"></span><span>' + esc(NAME[id]) + '</span><i>' + esc(YEARS[id]) + '</i></button>';
         }).join('') || (q ? '<div class="rel-none">No match</div>' : '');
+        if (q) say(found.length ? found.length + (found.length === 1 ? ' result' : ' results') : 'No match', true);
       }
       inp.addEventListener('input', list);
       inp.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') {
           var first = res.querySelector('.rel-res');
-          if (first) goTo(first.getAttribute('data-id'));
+          if (first) { goTo(first.getAttribute('data-id')); buzz(); }
         }
       });
       res.addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('.rel-res') : null;
-        if (btn) goTo(btn.getAttribute('data-id'));
+        if (btn) { buzz(); goTo(btn.getAttribute('data-id')); }
       });
       inp.focus();
     }
 
     function buildRelate() {
+      panelHeader('How are two people related?');
       var ids = people.map(idOf).sort(function (a, b) {
         return NAME[a].localeCompare(NAME[b]) || a.localeCompare(b);
       });
       var opts = '<option value="">Choose a person</option>' + ids.map(function (id) {
         return '<option value="' + esc(id) + '">' + esc(NAME[id] + (YEARS[id] ? ' \u00B7 ' + YEARS[id] : '')) + '</option>';
       }).join('');
-      panel.innerHTML = '<div class="rel-lab">How are these two related?</div><select>' + opts + '</select><select>' + opts + '</select><div class="rel-answer"></div>';
-      var sels = panel.querySelectorAll('select'), ans = panel.querySelector('.rel-answer');
+      var box = document.createElement('div');
+      box.innerHTML =
+        '<div class="rel-field"><label for="' + uid + '-a">First person</label><select id="' + uid + '-a">' + opts + '</select></div>' +
+        '<div class="rel-field"><label for="' + uid + '-b">Second person</label><select id="' + uid + '-b">' + opts + '</select></div>' +
+        '<div class="rel-answer" role="status"></div>';
+      panel.appendChild(box);
+      var sels = box.querySelectorAll('select'), ans = box.querySelector('.rel-answer');
       function run() {
         var a = sels[0].value, b = sels[1].value;
         if (!a || !b) { ans.innerHTML = ''; clearPinned(); return; }
@@ -1022,100 +1170,128 @@ mw.hook('wikipage.content').add(function ($content) {
         setPinned(r.ids);
       }
       Array.prototype.forEach.call(sels, function (sel) { sel.addEventListener('change', run); });
+      sels[0].focus();
     }
+    panel.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { closePanel(true); e.stopPropagation(); }
+    });
 
-    // the "More" menu: only the buttons this chart is big enough for
+    // the "more" menu: only the buttons this chart is big enough for
     var menu = document.createElement('div');
     menu.className = 'rel-menu';
-    var moreBtn = null, menuCount = 0, legendItem = null, mapItem = null;
+    menu.id = uid + '-menu';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'More controls');
+    var menuCount = 0, legendItem = null, mapItem = null;
 
-    function closeMenu() {
-      menu.style.display = 'none';
-      if (moreBtn) moreBtn.classList.remove('rel-open');
+    function closeMenu(refocus) {
+      menu.classList.remove('rel-open');
+      if (moreBtn) {
+        moreBtn.setAttribute('aria-expanded', 'false');
+        if (refocus) moreBtn.focus();
+      }
     }
-    function addItem(key, label, fn, act) {
+    function openMenu(focusFirst) {
+      menu.classList.add('rel-open');
+      moreBtn.setAttribute('aria-expanded', 'true');
+      if (focusFirst) {
+        var first = menu.querySelector('.rel-item');
+        if (first) first.focus();
+      }
+    }
+    function addItem(key, iconName, label, fn, toggle) {
       if (!has(key)) return null;
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'rel-item' + (act ? ' rel-act' : '');
-      b.textContent = label;
-      b.addEventListener('click', function () { closeMenu(); fn(b); });
+      b.className = 'rel-item';
+      b.innerHTML = icon(iconName) + '<span>' + label + '</span>';
+      if (toggle) b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', function (e) {
+        buzz();
+        closeMenu(e.detail === 0);   // keyboard users get their focus back on the menu button
+        fn(b);
+      });
       menu.appendChild(b);
       menuCount++;
       return b;
     }
 
-    addItem('search', 'Search', function () { openPanel('search'); });
-    addItem('relate', 'Relate', function () { openPanel('relate'); });
-    legendItem = addItem('legend', 'Legend', function (b) {
+    addItem('search', 'search', 'Search', function () { openPanel('search', moreBtn); });
+    addItem('relate', 'relate', 'Relate', function () { openPanel('relate', moreBtn); });
+    legendItem = addItem('legend', 'legend', 'Legend', function (b) {
       var on = legend.style.display === 'none';
       legend.style.display = on ? '' : 'none';
-      b.classList.toggle('rel-on', on);
-    });
-    mapItem = addItem('map', 'Map', function (b) {
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      say(on ? 'Legend shown' : 'Legend hidden');
+    }, true);
+    mapItem = addItem('map', 'map', 'Map', function (b) {
       var on = mini.style.display === 'none';
       mini.style.display = on ? '' : 'none';
-      b.classList.toggle('rel-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
       drawMini();
-    });
-    addItem('collapse', 'Collapse all', function () {
+      say(on ? 'Map shown' : 'Map hidden');
+    }, true);
+    addItem('collapse', 'collapse', 'Collapse all', function () {
       people.forEach(function (p) {
         if (p.classList.contains('rel-has-kids')) collapsed[idOf(p)] = true;
       });
       update();
-    }, true);
-    addItem('collapse', 'Expand all', function () { collapsed = {}; update(); }, true);
+      say('All branches collapsed');
+    });
+    addItem('collapse', 'expand', 'Expand all', function () {
+      collapsed = {};
+      update();
+      say('All branches expanded');
+    });
 
     if (menuCount) {
       var wrap = document.createElement('div');
       wrap.className = 'rel-more';
-      moreBtn = makeBtn('More \u25BE', function () {
-        if (menu.style.display === 'block') { closeMenu(); return; }
-        menu.style.display = 'block';
-        moreBtn.classList.add('rel-open');
-      }, 'rel-keep');
-      wrap.appendChild(moreBtn);
+      moreBtn = makeBtn('more', 'More controls', function (e) {
+        if (menu.classList.contains('rel-open')) closeMenu(false);
+        else openMenu(e.detail === 0);
+      }, '', 'More');
+      moreBtn.setAttribute('aria-haspopup', 'true');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      moreBtn.setAttribute('aria-controls', menu.id);
       wrap.appendChild(menu);
-      tools.appendChild(wrap);
+      wrap.appendChild(moreBtn);
+      dRight.appendChild(wrap);
     }
-    view.appendChild(top);
 
-    // a click anywhere else closes the menu
+    menu.addEventListener('keydown', function (e) {
+      var items = Array.prototype.slice.call(menu.querySelectorAll('.rel-item'));
+      var i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') items[(i + 1) % items.length].focus();
+      else if (e.key === 'ArrowUp') items[(i - 1 + items.length) % items.length].focus();
+      else if (e.key === 'Home') items[0].focus();
+      else if (e.key === 'End') items[items.length - 1].focus();
+      else if (e.key === 'Escape') { closeMenu(true); e.stopPropagation(); }
+      else if (e.key === 'Tab') { closeMenu(false); return; }
+      else return;
+      e.preventDefault();
+    });
+    // a tap anywhere else closes the menu
     view.addEventListener('pointerdown', function (e) {
-      if (!e.target.closest || !e.target.closest('.rel-more')) closeMenu();
+      if (!e.target.closest || !e.target.closest('.rel-more')) closeMenu(false);
     }, true);
 
-    // zoom buttons, bottom right (only on charts with enough people)
-    var zoom = document.createElement('div');
-    zoom.className = 'rel-zoom';
-    function addZoom(html, fn) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'rel-btn';
-      b.innerHTML = html;
-      b.addEventListener('click', fn);
-      zoom.appendChild(b);
-    }
-    if (has('zoom')) {
-      addZoom('+', function () { zoomAt(1.25, view.clientWidth / 2, view.clientHeight / 2); });
-      addZoom('\u2212', function () { zoomAt(1 / 1.25, view.clientWidth / 2, view.clientHeight / 2); });
-      addZoom('<svg viewBox="0 0 18 18" fill="none" stroke="#111" stroke-width="2.4"><path d="M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4"/></svg>', toggleFullscreen);
-      view.appendChild(zoom);
-    }
+    function sayZoom() { say('Zoom ' + Math.round(s * 100) + ' percent', true); }
 
-    // legend, bottom left
+    // legend (above the bar)
     legend = document.createElement('div');
     legend.className = 'rel-legend';
+    legend.setAttribute('role', 'group');
+    legend.setAttribute('aria-label', 'Legend');
     if (!has('legend') || !START_OPEN.legend) legend.style.display = 'none';
-    view.appendChild(legend);
 
     // description card
     tip = document.createElement('div');
     tip.className = 'rel-tip';
-    view.appendChild(tip);
+    tip.setAttribute('aria-hidden', 'true');   // screen readers get the same text through the status message
 
     // ---------- map (overview) ----------
-    var MW = 170, MH = 120, DPR = Math.min(2, window.devicePixelRatio || 1);
+    var MW = 150, MH = 105, DPR = Math.min(2, window.devicePixelRatio || 1);
 
     function drawMini() {
       if (!mini || mini.style.display === 'none') return;
@@ -1124,17 +1300,30 @@ mw.hook('wikipage.content').add(function ($content) {
       var k = Math.min(MW / cw, MH / ch);
       var ox = (MW - cw * k) / 2, oy = (MH - ch * k) / 2;
       miniGeo = { k: k, ox: ox, oy: oy };
+      miniDots = [];
       var ctx = mini.getContext('2d');
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
       ctx.clearRect(0, 0, MW, MH);
+      var radius = Math.max(2.2, BOX * k / 2);
       people.forEach(function (p) {
-        var q = pos[idOf(p)];
+        var id = idOf(p), q = pos[id];
         if (!q || !vis(p)) return;
-        ctx.fillStyle = colorOf[idOf(p)] || '#888';
+        var cx = ox + q.x * k, cy = oy + (q.y + BOX / 2) * k;
+        miniDots.push({ id: id, x: cx, y: cy, r: radius });
+        // same focus as the chart: people who are not close relatives fade
+        ctx.globalAlpha = focusSet && !focusSet[id] ? 0.18 : 1;
+        ctx.fillStyle = colorOf[id] || '#888';
         ctx.beginPath();
-        ctx.arc(ox + q.x * k, oy + (q.y + BOX / 2) * k, Math.max(1.6, BOX * k / 2), 0, Math.PI * 2);
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
+        if (pinned && pinned.indexOf(id) > -1) {
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#ff9f1c';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
       });
+      ctx.globalAlpha = 1;
       // the part of the chart you see right now
       ctx.strokeStyle = '#ff9f1c';
       ctx.lineWidth = 1.5;
@@ -1149,46 +1338,133 @@ mw.hook('wikipage.content').add(function ($content) {
       ty = view.clientHeight / 2 - cy * s;
       apply();
     }
+    function miniHit(e) {
+      var r = mini.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      var best = null, bestDist = 1e9;
+      miniDots.forEach(function (d) {
+        var dd = Math.sqrt((d.x - mx) * (d.x - mx) + (d.y - my) * (d.y - my));
+        if (dd < bestDist && dd <= Math.max(d.r + 5, 8)) { bestDist = dd; best = d.id; }
+      });
+      return best;
+    }
     if (has('map')) {
       mini = document.createElement('canvas');
       mini.className = 'rel-mini';
       mini.width = MW * DPR;
       mini.height = MH * DPR;
+      mini.setAttribute('aria-hidden', 'true');   // the keyboard has Search and the arrow keys instead
       if (!START_OPEN.map) mini.style.display = 'none';
-      view.appendChild(mini);
       mini.addEventListener('pointerdown', function (e) {
         e.preventDefault();
         e.stopPropagation();
         miniDrag = true;
+        refreshFocus(null);
         if (mini.setPointerCapture) mini.setPointerCapture(e.pointerId);
         miniGo(e);
       });
-      mini.addEventListener('pointermove', function (e) { if (miniDrag) miniGo(e); });
+      mini.addEventListener('pointermove', function (e) {
+        if (miniDrag) { miniGo(e); return; }
+        if (e.pointerType !== 'mouse') return;
+        var id = miniHit(e);
+        refreshFocus(id ? relativesOf(id) : null);   // hover a dot: focus that person, like on the chart
+      });
+      mini.addEventListener('pointerleave', function () { if (!miniDrag) refreshFocus(null); });
       mini.addEventListener('pointerup', function () { miniDrag = false; });
       mini.addEventListener('pointercancel', function () { miniDrag = false; });
     }
 
-    // menu items that are toggles show whether they are on
-    if (legendItem) legendItem.classList.toggle('rel-on', legend.style.display !== 'none');
-    if (mapItem && mini) mapItem.classList.toggle('rel-on', mini.style.display !== 'none');
+    // put everything in the view
+    view.appendChild(dock);
+    view.appendChild(legend);
+    if (mini) view.appendChild(mini);
+    view.appendChild(panel);
+    view.appendChild(tip);
+    view.appendChild(toast);
+    view.appendChild(sr);
+    if (legendItem) legendItem.setAttribute('aria-pressed', legend.style.display !== 'none' ? 'true' : 'false');
+    if (mapItem && mini) mapItem.setAttribute('aria-pressed', mini.style.display !== 'none' ? 'true' : 'false');
 
-    // show the description: mouse hover, or long-press on a touch screen
+    // ---------- people: keyboard, hover, long-press, tap ----------
+    function setCurrent(p) {
+      if (curPerson && curPerson !== p) curPerson.tabIndex = -1;
+      p.tabIndex = 0;
+      curPerson = p;
+    }
+    function firstVisible(ids) {
+      for (var i = 0; i < ids.length; i++) {
+        var q = byId[ids[i]];
+        if (q && vis(q) && pos[ids[i]]) return q;
+      }
+      return null;
+    }
+    function sideNeighbour(p, dir) {
+      var me = pos[idOf(p)];
+      if (!me) return null;
+      var row = people.filter(function (x) {
+        var r = pos[idOf(x)];
+        return r && vis(x) && r.g === me.g;
+      }).sort(function (a, b) { return pos[idOf(a)].x - pos[idOf(b)].x; });
+      return row[row.indexOf(p) + dir] || null;
+    }
+    function goFocus(p) {
+      setCurrent(p);
+      p.focus({ preventScroll: true });
+      ensureVisible(p);
+    }
+
     var lastTouch = 0, held = false, lpTimer = null, lpStart = null;
-    var drag = null;
-    people.forEach(function (p) {
+    people.forEach(function (p, i) {
+      var id = idOf(p);
+      p.tabIndex = p === curPerson ? 0 : -1;
+      p.setAttribute('role', 'group');
+      p.setAttribute('aria-label', NAME[id] + (YEARS[id] ? ', ' + YEARS[id] : ''));
+      var link = p.querySelector('.rel-name a');
+      if (link) link.tabIndex = -1;   // the arrow keys move between people; press O to open the page
+
+      // mouse
       p.addEventListener('mouseenter', function () {
         if (Date.now() - lastTouch < 800 || drag) return;   // ignore the fake mouse events after a touch
-        showTip(p);
+        hoverOn(p);
       });
-      p.addEventListener('mouseleave', hideTip);
+      p.addEventListener('mouseleave', hoverOff);
 
+      // keyboard
+      p.addEventListener('focus', function () {
+        setCurrent(p);
+        hoverOn(p);
+        say(describe(p).join('. '), true);
+      });
+      p.addEventListener('blur', hoverOff);
+      p.addEventListener('keydown', function (e) {
+        var k = e.key, nxt = null;
+        if (k === 'Enter' || k === ' ') {
+          if (e.shiftKey && link) link.click();
+          else if (p.classList.contains('rel-has-kids')) toggleCollapse(id);
+          else say('Nothing to collapse here', true);
+          if (document.activeElement === p) hoverOn(p);
+          e.preventDefault();
+          return;
+        }
+        if (k === 'o' || k === 'O') { if (link) link.click(); e.preventDefault(); return; }
+        if (k === 'ArrowLeft') nxt = sideNeighbour(p, -1);
+        else if (k === 'ArrowRight') nxt = sideNeighbour(p, 1);
+        else if (k === 'ArrowUp') nxt = firstVisible(parentIds(id));
+        else if (k === 'ArrowDown') nxt = firstVisible(childIds(id));
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (nxt) goFocus(nxt);
+        else say(k === 'ArrowUp' ? 'No parents shown' : k === 'ArrowDown' ? 'No children shown' : 'No one further this way', true);
+      });
+
+      // touch: long-press shows the focus and the description
       p.addEventListener('touchstart', function (e) {
         lastTouch = Date.now();
         held = false;
         if (e.touches.length !== 1) { clearTimeout(lpTimer); return; }
         lpStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
         clearTimeout(lpTimer);
-        lpTimer = setTimeout(function () { held = true; showTip(p); }, 450);
+        lpTimer = setTimeout(function () { held = true; buzz(15); hoverOn(p); }, 450);
       }, { passive: true });
       p.addEventListener('touchmove', function (e) {
         if (!lpStart || !e.touches.length) return;
@@ -1196,30 +1472,42 @@ mw.hook('wikipage.content').add(function ($content) {
       }, { passive: true });
       p.addEventListener('touchend', function () { clearTimeout(lpTimer); lastTouch = Date.now(); }, { passive: true });
       p.addEventListener('touchcancel', function () { clearTimeout(lpTimer); }, { passive: true });
+
+      // tap / click on the circle: collapse or expand
+      p.querySelector('.rel-box').addEventListener('click', function () {
+        if (!p.classList.contains('rel-has-kids')) return;
+        if (locked) {
+          buzz();
+          say('Chart is locked. Unlock it to collapse branches.');
+          return;
+        }
+        buzz();
+        toggleCollapse(id);
+      });
     });
     // touching anything else closes the card
     document.addEventListener('touchstart', function (e) {
-      if (!e.target.closest || !e.target.closest('.rel-person')) hideTip();
+      if (!e.target.closest || !e.target.closest('.rel-person')) hoverOff();
     }, { passive: true });
 
-    // keyboard (click the chart once first): + - zoom, arrows move, 0 fit, F fullscreen, / search, Esc close
+    // ---------- keyboard on the chart ----------
+    // + - zoom, arrows move, 0 fit, F full screen, L lock, D descriptions, / search, Esc close
     view.addEventListener('keydown', function (e) {
       var tgt = e.target;
-      if (tgt && tgt.matches && tgt.matches('input, select, textarea')) {
-        if (e.key === 'Escape') { closePanel(); view.focus(); }
-        return;
-      }
+      if (tgt && tgt.matches && tgt.matches('input, select, textarea')) return;
       var k = e.key, handled = true, cx = view.clientWidth / 2, cy = view.clientHeight / 2;
-      if (k === 'Escape') { closeMenu(); closePanel(); hideTip(); }
-      else if (k === '/' && has('search')) openPanel('search', true);
+      if (k === 'Escape') { closeMenu(false); closePanel(false); hoverOff(); }
+      else if (k === '/' && has('search')) openPanel('search', null);
       else if (k === 'f' || k === 'F') toggleFullscreen();
-      else if (!locked && (k === '+' || k === '=')) zoomAt(1.2, cx, cy);
-      else if (!locked && (k === '-' || k === '_')) zoomAt(1 / 1.2, cx, cy);
-      else if (!locked && k === '0') fit();
-      else if (!locked && k === 'ArrowLeft') { tx += 60; apply(); }
-      else if (!locked && k === 'ArrowRight') { tx -= 60; apply(); }
-      else if (!locked && k === 'ArrowUp') { ty += 60; apply(); }
-      else if (!locked && k === 'ArrowDown') { ty -= 60; apply(); }
+      else if (k === 'l' || k === 'L') setLock(!locked, true);
+      else if ((k === 'd' || k === 'D') && has('describe')) setDesc(!descOn, true);
+      else if (k === '+' || k === '=') { zoomAt(1.2, cx, cy); sayZoom(); }
+      else if (k === '-' || k === '_') { zoomAt(1 / 1.2, cx, cy); sayZoom(); }
+      else if (k === '0') { fit(); say('Chart fitted to the screen'); }
+      else if (tgt === view && k === 'ArrowLeft') { tx += 60; apply(); }
+      else if (tgt === view && k === 'ArrowRight') { tx -= 60; apply(); }
+      else if (tgt === view && k === 'ArrowUp') { ty += 60; apply(); }
+      else if (tgt === view && k === 'ArrowDown') { ty -= 60; apply(); }
       else handled = false;
       if (handled) e.preventDefault();
     });
@@ -1227,7 +1515,7 @@ mw.hook('wikipage.content').add(function ($content) {
     // mouse wheel zoom (only when unlocked, so a locked chart never blocks page scrolling)
     view.addEventListener('wheel', function (e) {
       if (locked) return;
-      if (e.target.closest && e.target.closest('.rel-top, .rel-mini')) return;
+      if (e.target.closest && e.target.closest(UI)) return;
       e.preventDefault();
       var r = view.getBoundingClientRect();
       zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
@@ -1236,7 +1524,7 @@ mw.hook('wikipage.content').add(function ($content) {
     // mouse: drag to pan
     view.addEventListener('pointerdown', function (e) {
       if (locked || e.pointerType === 'touch') return;
-      if (e.button !== 0 || e.target.closest('.rel-zoom, .rel-top, .rel-legend, .rel-mini')) return;
+      if (e.button !== 0 || e.target.closest(UI)) return;
       drag = { x: e.clientX, y: e.clientY, tx: tx, ty: ty, moved: false };
     });
     window.addEventListener('pointermove', function (e) {
@@ -1259,7 +1547,7 @@ mw.hook('wikipage.content').add(function ($content) {
       drag = null;
     });
 
-    // touch: one finger moves the chart, two fingers pinch to zoom
+    // touch: one finger moves the chart, two fingers pinch to zoom (only when unlocked)
     function pinchInfo(e) {
       var a = e.touches[0], b = e.touches[1], r = view.getBoundingClientRect();
       return {
@@ -1269,7 +1557,7 @@ mw.hook('wikipage.content').add(function ($content) {
       };
     }
     view.addEventListener('touchstart', function (e) {
-      if (locked || e.target.closest('.rel-zoom, .rel-top, .rel-legend, .rel-mini')) return;
+      if (locked || e.target.closest(UI)) return;
       if (e.touches.length === 2) {
         var t = pinchInfo(e);
         pan = null;
@@ -1323,10 +1611,21 @@ mw.hook('wikipage.content').add(function ($content) {
       }
     }, true);
 
-    document.addEventListener('fullscreenchange', function () { setTimeout(fit, 50); });
+    document.addEventListener('fullscreenchange', function () {
+      var on = !!document.fullscreenElement;
+      if (fsBtn) {
+        fsBtn.innerHTML = icon(on ? 'fullExit' : 'full');
+        fsBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+        fsBtn.title = on ? 'Exit full screen (F)' : 'Full screen (F)';
+      }
+      setTimeout(fit, 50);
+    });
 
-    setLock(locked);
+    // ---------- start ----------
+    setLock(locked, false);
+    setDesc(descOn, false);
     update();
     fit();
+    if (coarse) setTimeout(function () { say('Tap the lock to move and zoom the chart'); }, 700);
   });
 });

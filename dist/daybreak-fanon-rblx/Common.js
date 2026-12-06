@@ -5,6 +5,9 @@
 // See [[Special:Gadgets]] and [[MediaWiki:Gadgets-definition]].
 
 
+
+
+
 /* LockOldComments.js Config */
 window.lockOldComments = (window.lockOldComments || {});
 window.lockOldComments.limit = 150;

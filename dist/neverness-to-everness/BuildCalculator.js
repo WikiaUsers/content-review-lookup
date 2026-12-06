@@ -1,11 +1,13 @@
 (function($, mw) {
     'use strict';
-
-    mw.hook('wikipage.content').add(function($content) {    var $root = ($content || $(document)).find('#char-build-calculator');
+    mw.hook('wikipage.content').add(function($content) {
+    var $root = ($content || $(document)).find('#char-build-calculator');
     if (!$root.length || $root.data('nte-init')) return;
     $root.data('nte-init', true);
+
     var HiddenCharacters = {};
     var HiddenArcs = {};
+
     var CharNameMap = {
         "Female": "Esper Zero", "Sagiri": "Sakiri", "Nanally": "Nanally",
         "Mint": "Mint", "Adler": "Adler", "Lacrimosa": "Lacrimosa",
@@ -17,6 +19,16 @@
         "zankou": "Zankou", "Akane": "Akane Rin", "blackbird": "Blackbird",
         "Exe": "Exe", "elyms": "Elyms"
     };
+    var CharElementMap = {
+        "Female": "Cosmos", "Jin": "Cosmos", "Chiichan": "Cosmos", "elyms": "Cosmos",
+        "radio": "Anima", "Sagiri": "Anima", "Nanally": "Anima", "Kuhara": "Anima", "Fadia": "Anima",
+        "Lacrimosa": "Chaos", "daffodill": "Chaos", "blackbird": "Chaos", "zankou": "Chaos",
+        "chaos": "Lakshana", "shinku": "Lakshana", "Cang": "Lakshana", "Adler": "Lakshana",
+        "mitsuki": "Psyche", "oneiroi": "Psyche", "Haniel": "Psyche",
+        "Mint": "Incantation", "Skia": "Incantation", "Hathor": "Incantation", "Edgar": "Incantation",
+        "Akane": "Mental", "Exe": "Mental"
+    };
+
     var CharAwakenIdMap = {
         "Sagiri": "1003", "Lacrimosa": "1004", "Skia": "1008",
         "Nanally": "1010", "Mint": "1019", "Haniel": "1020",
@@ -28,17 +40,8 @@
         "Chiichan": "1073", "Exe": "1074", "oneiroi": "1075",
         "shinku": "1076", "elyms": "1090"
     };
-    var CharPlanIdMap = {
-        "Sagiri": "1003", "Lacrimosa": "1004", "Skia": "1008",
-        "Nanally": "1010", "Mint": "1019", "Haniel": "1020",
-        "Edgar": "1021", "Cang": "1023", "Hathor": "1025",
-        "Adler": "1033", "zankou": "1036", "Fadia": "1039",
-        "blackbird": "1042", "Female": "1051", "Jin": "1052",
-        "daffodill": "1054", "Kuhara": "1055", "Akane": "1057",
-        "mitsuki": "1070", "chaos": "1071", "radio": "1072",
-        "Chiichan": "1073", "Exe": "1074", "oneiroi": "1075",
-        "shinku": "1076", "elyms": "1090"
-    };
+
+    var CharPlanIdMap = $.extend({}, CharAwakenIdMap);
     var SlotsEffectMap = {
         "Female": { prop: "AtkUp", val: 0.10, label: "+10% ATK" },
         "Mint": { prop: "CritBase", val: 0.075, label: "+7.5% CRIT Rate" },
@@ -108,7 +111,9 @@
         "Fadia": ["Apostate", "Instinct", "Curser of Blessings", "Breaker of Taboos", "Survivor of Death", "Bringer of Love and Death"],
         "Haniel": ["New here! Genius transfer student reporting in!", "Legendary! The g'old back row window seat!", "Assemble! The hero team is formed!", "Seaside! Beach episode!", "Crisis! Shattering trust!", "Finale! For the coming dawn!"],
         "Hathor": ["Elite Courier", "Thorn Dominion", "Lost Wings", "Engine Resonance", "Regular Sandwich", "Daily Life Walkthrough"],
-        "Jin": ["Flourish", "Distant Memories", "Momentary Gaze", "Scattered Relics", "All-Seeing", "Time Takes Away"],
+        "Jin": ["Flourish", "Distant Memories", "Momentary Gaze", "Scattered Relics", "All-Seeing", "Time Takes Away"]
+    };
+    $.extend(AwakenNamesEN, {
         "Kuhara": ["To Know, To Balance", "Intel Turns Into Blades", "Advantage Established", "Strike to Kill", "Intel Superiority", "Know Every Secret"],
         "Lacrimosa": ["Morning Spell", "Rise and Shine", "Molten Ice Cream", "Almighty Lord of Tomatoes", "Tempered Glass Judgment", "Clock Out Clemency"],
         "radio": ["All Frequencies Live", "Friendly Haunting", "Across the Airwaves", "Starlit Whispers", "Love, Loud and Clear", "The World Answers"],
@@ -121,7 +126,7 @@
         "Skia": ["Process of Elimination", "Law and Order", "Solution", "Resolution", "Social Contract", "Unbothered Appearance"],
         "zankou": ["Eyes of Abyss", "Abyssal Kiss", "Kiss in a Nightmare", "Nightmare Bloom", "Bloom in Blood", "Blood Stained Eyes"],
         "elyms": ["404: Island Out of Reach", "200: Nodes Connected", "504: Gateway Timeout", "302: Wish Redirected", "304: Nothing Has Changed", "301: Moved Permanently"]
-    };
+    });
     var ResonanceNamesEN = {
         "Female":    { r1: "Discern (+1 Basic/Skill/Ult Lv)", r2: "Zero Display (Max Resonance Awakening)" },
         "Adler":     { r1: "Cleanse (+1 Basic/Skill/Ult Lv)", r2: "Enlightened Guardian (Max Resonance Awakening)" },
@@ -138,7 +143,7 @@
         "Jin":       { r1: "Eternity Shattered (+1 Basic/Skill/Ult Lv)", r2: "The Ultimate Treasure of Clear Understanding (Max Resonance Awakening)" },
         "Kuhara":    { r1: "The Moment Intel Lands (+1 Basic/Skill/Ult Lv)", r2: "Marked Prey (Max Resonance Awakening)" },
         "Lacrimosa": { r1: "The Heart's Drowsy Flames (+1 Basic/Skill/Ult Lv)", r2: "Lullaby (Max Resonance Awakening)" },
-        "radio":     { r1: "Shared Pulse (+1 Basic/Skill/Ult Lv)", r2: "Perfect Reception (Max Resonance Awakening)" },
+        "radio":     { r1: "Shared Pulse (+1 Skill/Ult/Support Lv)", r2: "Perfect Reception (Max Resonance Awakening)" },
         "Mint":      { r1: "Minty Bubble Tea (+1 Basic/Skill/Ult Lv)", r2: "Fluffy Mousse (Max Resonance Awakening)" },
         "mitsuki":   { r1: "Universal Harmony (+1 Basic/Skill/Ult Lv)", r2: "Shared Melody (Max Resonance Awakening)" },
         "Nanally":   { r1: "Colucci Secrets - Part 1 (+1 Basic/Skill/Ult Lv)", r2: "Colucci Secrets - Part 2 (Max Resonance Awakening)" },
@@ -173,7 +178,9 @@
         "Cang": {
             p1: { name: "Moderate Mischief", desc: "Re-applies Scorch on Power Word" },
             p2: { name: "Moderate Working", desc: "+20% ATK & ETD-4 Co-op attacks", stats: { AtkUp: 0.20 } }
-        },
+        }
+    };
+    $.extend(EsperPassivesMap, {
         "Fadia": {
             p1: { name: "Furnace of Guilt", desc: "Drains enemy Max HP & boosts team Max HP" },
             p2: { name: "Denial and Plunder", desc: "+10% Team Max HP", stats: { HPMaxUp: 0.10 } }
@@ -197,13 +204,13 @@
         "Chiichan": {
             p1: { name: "Hanahaki Disease", desc: "+4 Ultimate Energy gained on-field" },
             p2: { name: "Hoarding", desc: "+20% Charge Efficiency on-field", stats: { ChargeGetEfficiencyBase: 0.20 } }
-        }
-    };
-    $.extend(EsperPassivesMap, {
+        },
         "oneiroi": {
             p1: { name: "Mirror Image", desc: "Spawns Vita Bud Copy (20 Copied Pistils)" },
             p2: { name: "Sympathetic Nerves", desc: "+5% Team DEF Ignore after healing (20s)", defIgnore: 0.05, inCombat: true }
-        },
+        }
+    });
+    $.extend(EsperPassivesMap, {
         "shinku": {
             p1: { name: "Lone Stride", desc: "+5% ATK/stack (Max +50% ATK) & 400% AoE", stats: { AtkUp: 0.50 }, inCombat: true },
             p2: { name: "Wrathscale", desc: "+50% Ultimate DMG vs. non-Boss targets" }
@@ -302,6 +309,7 @@
         { id: "kaijia",  domId: "nte-furn-kaijia",  name: "Empty Shell",    prop: "DefAdd",         step: 3.0,   isPct: false },
         { id: "quantao", domId: "nte-furn-quantao", name: "Resting Boxer",  prop: "CritDamageBase", step: 0.004, isPct: true  }
     ];
+
     var PukaBootCampSteps = [
         { atk: 0, def: 0, hp: 0,  cr: 0,      cd: 0,     mag: 0, unbal: 0 },
         { atk: 2, def: 0, hp: 0,  cr: 0.001,  cd: 0,     mag: 0, unbal: 0 },
@@ -339,6 +347,7 @@
         "EquipmentGeometry_Z3": "4-Tile Z-Block (Horiz)",
         "EquipmentGeometry_Z4": "4-Tile Z-Block (Vert)"
     };
+
     var StyleToGeometry = {
         "cell2_style1": "EquipmentGeometry_Hen2", "cell2_style2": "EquipmentGeometry_Shu2",
         "cell3_style1": "EquipmentGeometry_Hen3", "cell3_style2": "EquipmentGeometry_Shu3",
@@ -348,11 +357,13 @@
         "cell4_style3": "EquipmentGeometry_Z3", "cell4_style4": "EquipmentGeometry_Z4",
         "cell4_style5": "EquipmentGeometry_Z3", "cell4_style6": "EquipmentGeometry_Z4"
     };
+
     var QualityInfo = {
         "ORANGE": { label: "Orange (5★)", color: "#f59e0b", mult: 1.0 },
         "PURPLE": { label: "Purple (4★)", color: "#a855f7", mult: 0.8 },
         "BLUE":   { label: "Blue (3★)",   color: "#3b82f6", mult: 0.6 }
     };
+
     var ShapeOrder = [
         "EquipmentGeometry_Hen2", "EquipmentGeometry_Shu2",
         "EquipmentGeometry_Hen3", "EquipmentGeometry_Shu3",
@@ -361,19 +372,23 @@
         "EquipmentGeometry_Hen4", "EquipmentGeometry_Shu4",
         "EquipmentGeometry_Z3", "EquipmentGeometry_Z4"
     ];
+
     var PieceColors = ["#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#f97316", "#6366f1"];
     function getProp(obj, key) {
         if (!obj || !key) return undefined;
         var desc = Object.getOwnPropertyDescriptor(obj, key);
         return desc ? desc.value : undefined;
     }
+
     function setProp(obj, key, val) {
         if (!obj || !key) return;
         Object.defineProperty(obj, key, { value: val, writable: true, enumerable: true, configurable: true });
     }
+
     function atIndex(arr, idx) {
         return $.isArray(arr) ? arr.slice(idx, idx + 1).pop() : undefined;
     }
+
     function mergeDataSources(d1, d2, d3) {
         var combined = $.extend({}, d1 || {}, d2 || {});
         if (d3 && typeof d3 === 'object') {
@@ -394,8 +409,10 @@
     }
     var url1 = mw.util.getUrl('Template:CalcData.json', { action: 'raw', ctype: 'application/json' });
     var url2 = mw.util.getUrl('Template:CalcData2.json', { action: 'raw', ctype: 'application/json' });
-    var url3 = mw.util.getUrl('Template:CalcData3.json', { action: 'raw', ctype: 'application/json' });    var req3 = $.Deferred();
+    var url3 = mw.util.getUrl('Template:CalcData3.json', { action: 'raw', ctype: 'application/json' });
+    var req3 = $.Deferred();
     $.getJSON(url3).done(function(d3) { req3.resolve(d3); }).fail(function() { req3.resolve({}); });
+
     $.when($.getJSON(url1), $.getJSON(url2), req3)
         .done(function(res1, res2, res3) {
             var d1 = $.isArray(res1) ? atIndex(res1, 0) : res1;
@@ -419,6 +436,7 @@
         });
         return found;
     }
+
     function extractRows(tableWrapper) {
         if (!tableWrapper) return {};
         if ($.isArray(tableWrapper)) {
@@ -427,11 +445,25 @@
         }
         return tableWrapper.Rows || tableWrapper;
     }
+
+    // Index only data tables after the JSON merge is complete; preserve exact-key priority.
+    var rowIndexes = new WeakMap();
+    function indexRows(tableObj) {
+        if (!tableObj || typeof tableObj !== 'object' || rowIndexes.has(tableObj)) return;
+        var index = new Map();
+        Object.keys(tableObj).forEach(function(k) {
+            var lower = k.toLowerCase();
+            if (!index.has(lower)) index.set(lower, k);
+        });
+        rowIndexes.set(tableObj, index);
+    }
     function getRowCI(tableObj, targetKey) {
         if (!tableObj || !targetKey) return null;
         var direct = getProp(tableObj, targetKey);
         if (direct !== undefined) return direct;
         var lower = targetKey.toLowerCase();
+        var index = rowIndexes.get(tableObj);
+        if (index) return index.has(lower) ? getProp(tableObj, index.get(lower)) : null;
         var keys = Object.keys(tableObj);
         for (var idx = 0; idx < keys.length; idx++) {
             var k = atIndex(keys, idx);
@@ -448,6 +480,7 @@
         });
         return out;
     }
+
     function evalCurve(curveRow, level) {
         if (!curveRow || !$.isArray(curveRow.Keys) || !curveRow.Keys.length) return 0;
         var keys = curveRow.Keys;
@@ -483,6 +516,7 @@
         var equipSuitRows   = extractRows(findSection(raw, 'EquipSuit'));
         var equipPlanRows   = extractRows(findSection(raw, 'EquipPlans'));
         var specFurnRows    = extractRows(findSection(raw, 'SpecialFurnitureModify') || findSection(raw, 'DT_SpecialFurnitureModifyData'));
+
         var characters = {};
         Object.keys(playerBaseRows).forEach(function(rowKey) {
             if (rowKey.slice(-5) !== '_base') return;
@@ -511,6 +545,7 @@
             "fork_rose": "fork_luotuomeigui",
             "fork_time": "fork_shijian"
         };
+
         Object.keys(forkItemRows).forEach(function(forkKey) {
             var item = getProp(forkItemRows, forkKey);
             if (!item || typeof item !== 'object') return;
@@ -556,6 +591,7 @@
                 setProp(awakenByCharNum, numId, charRow);
             }
         });
+
         return {
             characters: characters, playerMod: playerModRows, arcs: arcs,
             forkUpgrade: forkUpgradeRows, forkMod: forkModRows, forkStar: forkStarRows,
@@ -566,11 +602,14 @@
         };
     }
     function renderCalculator($container, db) {
+        Object.keys(db).forEach(function(k) { indexRows(getProp(db, k)); });
+        var charSkillCache = new Map();
         var charKeys = Object.keys(db.characters).filter(function(k) {
             return !getRowCI(HiddenCharacters, k);
         }).sort(function(a, b) {
             return getProp(db.characters, a).name.localeCompare(getProp(db.characters, b).name);
         });
+
         var arcKeys = Object.keys(db.arcs).filter(function(k) {
             return !getRowCI(HiddenArcs, k);
         }).sort(function(a, b) {
@@ -580,9 +619,11 @@
             var arcB = getProp(db.arcs, b);
             return (arcB.rarityNum - arcA.rarityNum) || arcA.name.localeCompare(arcB.name);
         });
+
         var charOptions = charKeys.map(function(k) {
             return '<option value="' + k + '">' + mw.html.escape(getProp(db.characters, k).name) + '</option>';
         }).join('');
+
         var arcOptions = arcKeys.map(function(k) {
             return '<option value="' + k + '">' + mw.html.escape(getProp(db.arcs, k).name) + '</option>';
         }).join('');
@@ -590,18 +631,22 @@
         for (var s = 0; s <= 6; s++) {
             stageOptions += '<option value="' + s + '"' + (s === 0 ? ' selected' : '') + '>Stage ' + s + '</option>';
         }
+
         var mixOptions =
             '<option value="1" selected>T1 (Base)</option>' +
             '<option value="2">T2</option>' +
             '<option value="3">T3</option>' +
             '<option value="4">T4</option>' +
             '<option value="5">T5 (Max)</option>';
+
         var suitOptions = Object.keys(SuitMeta).map(function(sk) {
             return '<option value="' + sk + '">' + mw.html.escape(getProp(SuitMeta, sk).name) + '</option>';
         }).join('');
+
         var shapeOptions = ShapeOrder.map(function(sh) {
             return '<option value="' + sh + '">' + mw.html.escape(getProp(ShapeLabels, sh) || sh) + '</option>';
         }).join('');
+
         var tierOptions =
             '<option value="ORANGE" selected>Orange (5★)</option>' +
             '<option value="PURPLE">Purple (4★)</option>' +
@@ -635,12 +680,14 @@
             }
             return opts;
         }
+
         var furnBoxesHtml = AnomalyFurnitureMeta.map(function(fItem) {
             var statTag = fItem.id === 'yaodao' ? 'ATK' : (fItem.id === 'kaijia' ? 'DEF' : 'CRIT DMG');
             return '<label style="font-size:0.95em; display:block;">' + mw.html.escape(fItem.name) + ' (' + statTag + ')<br>' +
                 '<select id="' + fItem.domId + '" style="width:100%; padding:4px; border-radius:4px; margin-top:2px;">' + buildFurnOptions(fItem.step, fItem.isPct) + '</select>' +
                 '<div id="' + fItem.domId + '-val" style="margin-top:3px; font-size:0.88em; color:#9ca3af; font-weight:bold;">None</div></label>';
         }).join('');
+
         var pukaOptionsHtml = '<option value="0" selected>Lv. 0 (None)</option>';
         for (var pl = 1; pl <= 20; pl++) {
             pukaOptionsHtml += '<option value="' + pl + '">Lv. ' + pl + '</option>';
@@ -650,27 +697,32 @@
             if (styleNode) {
                 styleNode.id = 'nte-calc-dropdown-css';
             }
-        }        var awakeCheckboxesHtml = '';
+        }
+
+        var awakeCheckboxesHtml = '';
         for (var aw = 1; aw <= 6; aw++) {
             awakeCheckboxesHtml += '<label id="nte-awake-lbl-' + aw + '" style="display:inline-flex; align-items:center; gap:3px; cursor:pointer; padding:2px 6px; border-radius:4px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1);"><input type="checkbox" class="nte-awake-node" data-idx="' + aw + '" data-node="Effect' + aw + '"> <span>A' + aw + '</span></label>';
         }
+
         var ascCapNote = '<div style="font-size:0.75em; opacity:0.72; margin-top:4px; line-height:1.35;">Ascension Caps: Stage 0 (1–20) • Stage 1 (20/30) • Stage 2 (30/40) • Stage 3 (40/50) • Stage 4 (50/60) • Stage 5 (60/70) • Stage 6 (70/80)</div>';
         var htmlParts = [
             '<div id="nte-calc-wrap" style="border:1px solid var(--theme-border-color,#444); border-radius:12px; padding:20px; max-width:1100px; background:var(--theme-page-background-color--secondary,#1a1c23); color:var(--theme-page-text-color,#eee); box-shadow:0 6px 20px rgba(0,0,0,0.28);">',
                 '<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; border-bottom:1px solid var(--theme-border-color,#383c4a); padding-bottom:12px; margin-bottom:16px; gap:10px;">',
                     '<div>',
                         '<h3 style="margin:0; font-size:1.3em;">Esper, Arc, Cartridge &amp; Module Build Simulator</h3>',
-                        '<div style="font-size:0.85em; opacity:0.75; margin-top:2px;">Full-kit DPS estimates, auto-scaled Cartridge &amp; Module stats, Console Board Bonuses, and Lv. 10 Bond</div>',
+                        '<div style="font-size:0.85em; opacity:0.75; margin-top:2px;">v0.7.1 UI Preview &mdash; calculation audit in progress; numerical results are provisional.</div>',
                     '</div>',
                     '<div style="display:flex; gap:8px; flex-wrap:wrap;">',
                         '<button type="button" id="nte-btn-preset-80" style="padding:6px 12px; border-radius:6px; border:1px solid var(--theme-accent-color,#4da6ff); background:transparent; color:inherit; cursor:pointer; font-size:0.85em;">Max Lv.80 Preset</button>',
                         '<button type="button" id="nte-btn-reset-all" style="padding:6px 12px; border-radius:6px; border:1px solid rgba(239,68,68,0.55); background:rgba(239,68,68,0.12); color:#fca5a5; cursor:pointer; font-size:0.85em;">Reset All</button>',
+                        '<label style="display:flex; align-items:center; gap:5px; font-size:0.82em;">Colourblind Mode <select id="nte-colour-mode" aria-label="Colourblind Mode" style="max-width:195px; padding:5px; border-radius:5px;"><option value="normal">Off / Normal</option><option value="protan">Protanopia / Protanomaly</option><option value="deutan">Deuteranopia / Deuteranomaly</option><option value="tritan">Tritanopia / Tritanomaly</option><option value="mono">Monochrome / Achromatopsia</option></select></label>',
                     '</div>',
                 '</div>',
                 '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:18px; align-items:start;">',
                     '<div style="display:flex; flex-direction:column; gap:14px;">',
                         '<div style="padding:14px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);">',
-                            '<h4 style="margin:0 0 8px 0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">1A. Esper Level, Ascension &amp; Bond</h4>',
+                            '<h4 style="margin:0 0 8px 0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">1. Esper &amp; Arc Setup</h4>',
+                            '<h5 style="margin:0 0 8px 0; font-size:0.95em;">1A. Esper Setup</h5>',
                             '<div style="display:grid; grid-template-columns:1.2fr 0.8fr 1fr; gap:8px; font-size:0.82em;">',
                                 '<label>Character<br><select id="nte-char" style="width:100%; padding:5px; border-radius:4px;">' + charOptions + '</select></label>',
                                 '<label>Esper Lv<br><input type="number" id="nte-char-lvl" value="1" min="1" max="80" style="width:100%; padding:5px; border-radius:4px;"></label>',
@@ -695,20 +747,10 @@
                                 '<div id="nte-arc-stats-disp" style="margin-top:6px; font-size:0.8em; color:#93c5fd;"></div>',
                                 '<div id="nte-arc-passives" style="margin-top:3px; font-size:0.8em; opacity:0.85;"></div>',
                             '</div>',
-                            '<div style="border-top:1px solid #2b303e; margin-top:10px; padding-top:10px;">',
-                                '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">',
-                                    '<h4 style="margin:0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">1C. Awakening &amp; Resonance</h4>',
-                                    '<span id="nte-char-res-disp" style="padding:2px 8px; border-radius:4px; background:#1c1f29; border:1px solid #3c4252; color:#9ca3af; font-size:0.78em; font-weight:bold;">R0 (None)</span>',
-                                '</div>',
-                                '<div style="padding:6px 8px; border-radius:5px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); font-size:0.81em;">',
-                                    '<div style="margin-bottom:4px; opacity:0.85;">Select Unlocked Awakening Nodes (A1–A6):</div>',
-                                    '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + awakeCheckboxesHtml + '</div>',
-                                    '<div id="nte-awake-active-list" style="margin-top:6px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.08); font-size:0.95em; line-height:1.45;"></div>',
-                                '</div>',
-                            '</div>',
                         '</div>',
                         '<div style="display:flex; flex-direction:column; gap:14px;">',
                             '<div style="padding:14px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);">',
+                                '<h4 style="margin:0 0 10px; color:var(--theme-accent-color,#4da6ff); font-size:1em;">2. Console Setup</h4>',
                                 '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:6px; flex-wrap:wrap;">',
                                     '<h4 style="margin:0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">2A. Cartridge Setup</h4>',
                                     '<button type="button" id="nte-btn-rec-board" style="padding:4px 10px; border-radius:5px; border:none; background:var(--theme-accent-color,#4da6ff); color:#fff; font-weight:bold; cursor:pointer; font-size:0.78em;">Load Recommended Board</button>',
@@ -727,7 +769,7 @@
                                 '</div>',
                                 '<div id="nte-core-main-preview" style="margin-bottom:8px; font-size:0.83em; text-align:center; padding:5px 8px; border-radius:4px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.3); color:#fbbf24;"></div>',
                                 '<div style="padding:8px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); margin-bottom:12px;">',
-                                    '<div style="font-size:0.78em; font-weight:bold; opacity:0.9; margin-bottom:2px;">Cartridge Sub-stats (Fixed by Rarity)</div>',
+                                    '<div style="font-size:0.78em; font-weight:bold; opacity:0.9; margin-bottom:2px;">Cartridge Sub-stats (Fixed Roll Tiers _3–_7)</div>',
                                     '<div style="font-size:0.73em; opacity:0.72; margin-bottom:6px;">Sub-stats unlock in order at +5, +10, +15, and +20 per Cartridge/Module.</div>',
                                     '<div id="nte-core-subs-list" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>',
                                 '</div>',
@@ -752,6 +794,7 @@
                                         '<div id="nte-grid-board" style="display:grid; grid-template-columns:repeat(7, 36px); grid-template-rows:repeat(7, 36px); gap:3px; padding:8px; background:#0d0f13; border:1px solid #333; border-radius:8px; user-select:none;"></div>',
                                         '<div id="nte-grid-tooltip" style="display:none; position:fixed; z-index:9999; pointer-events:none; min-width:190px; max-width:270px; padding:8px 10px; border-radius:8px; background:#141720; border:1px solid #4da6ff; box-shadow:0 8px 24px rgba(0,0,0,0.65); color:#f3f4f6; font-size:0.8em; line-height:1.4;"></div>',
                                         '<div style="font-size:0.78em; opacity:0.75; margin-top:6px;">Click open tile to place Module • Hover tile to inspect • Click Module to remove</div>',
+                                        '<div id="nte-placement-status" aria-live="polite" style="font-size:0.8em; min-height:1.2em; font-weight:bold;"></div>',
                                     '</div>',
                                     '<div id="nte-placed-modules-wrap" style="width:100%; margin-top:12px;"></div>',
                                 '</div>',
@@ -759,7 +802,19 @@
                         '</div>',
                     '<div style="display:flex; flex-direction:column; gap:14px;">',
                         '<div style="padding:14px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);">',
-                            '<h4 style="margin:0 0 8px 0; color:var(--theme-accent-color,#4da6ff); font-size:0.95em;">3. Ability Levels (1–10), Unlocked Passives &amp; Combat Buffs</h4>',
+                            '<h4 style="margin:0 0 8px 0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">3. Awakening &amp; Abilities</h4>',
+                            '<div style="margin-bottom:12px;">',
+                                '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">',
+                                    '<h4 style="margin:0; color:var(--theme-accent-color,#4da6ff); font-size:1em;">3A. Awakening / Resonance</h4>',
+                                    '<span id="nte-char-res-disp" style="padding:2px 8px; border-radius:4px; background:#1c1f29; border:1px solid #3c4252; color:#9ca3af; font-size:0.78em; font-weight:bold;">R0 (None)</span>',
+                                '</div>',
+                                '<div style="padding:6px 8px; border-radius:5px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); font-size:0.81em;">',
+                                    '<div style="margin-bottom:4px; opacity:0.85;">Select Unlocked Awakening Nodes (A1–A6):</div>',
+                                    '<div style="display:flex; flex-wrap:wrap; gap:5px;">' + awakeCheckboxesHtml + '</div>',
+                                    '<div id="nte-awake-active-list" style="margin-top:6px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.08); font-size:0.95em; line-height:1.45;"></div>',
+                                '</div>',
+                            '</div>',
+                            '<h5 style="margin:0 0 8px 0; border-top:1px solid #2b303e; padding-top:10px; font-size:0.95em;">3B. Esper Abilities Setup</h5>',
                             '<div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; font-size:0.82em; margin-bottom:10px;">',
                                 '<label style="text-align:center;">Basic Atk Lv<br><input type="number" id="nte-lv-normal" value="1" min="1" max="10" style="width:100%; padding:4px; text-align:center;"><div id="nte-lv-normal-tot" style="margin-top:3px; font-size:0.92em; font-weight:bold; color:#34d399;">1/10</div></label>',
                                 '<label style="text-align:center;">Skill Lv<br><input type="number" id="nte-lv-skill" value="1" min="1" max="10" style="width:100%; padding:4px; text-align:center;"><div id="nte-lv-skill-tot" style="margin-top:3px; font-size:0.92em; font-weight:bold; color:#34d399;">1/10</div></label>',
@@ -769,17 +824,6 @@
                             '<div style="margin-bottom:10px; padding:7px 9px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); font-size:0.8em; display:flex; flex-direction:column; gap:5px;">',
                                 '<label style="display:flex; align-items:flex-start; gap:6px; cursor:pointer; margin:0;"><input type="checkbox" id="nte-pas1-check" style="margin-top:2px;"> <span id="nte-pas1-label">Passive 1</span></label>',
                                 '<label style="display:flex; align-items:flex-start; gap:6px; cursor:pointer; margin:0;"><input type="checkbox" id="nte-pas2-check" style="margin-top:2px;"> <span id="nte-pas2-label">Passive 2</span></label>',
-                            '</div>',
-                            '<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; font-size:0.82em;">',
-                                '<label>Buff ATK%<br><input type="number" id="nte-bonus-atk" value="0" step="1" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff Flat ATK<br><input type="number" id="nte-bonus-flat-atk" value="0" step="10" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff DEF%<br><input type="number" id="nte-bonus-def" value="0" step="1" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff Flat DEF<br><input type="number" id="nte-bonus-flat-def" value="0" step="10" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff HP%<br><input type="number" id="nte-bonus-hp" value="0" step="1" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff Flat HP<br><input type="number" id="nte-bonus-flat-hp" value="0" step="50" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff Crit Rate%<br><input type="number" id="nte-bonus-cr" value="0" step="0.5" style="width:100%; padding:4px;"></label>',
-                                '<label>Buff Crit DMG%<br><input type="number" id="nte-bonus-cd" value="0" step="1" style="width:100%; padding:4px;"></label>',
-                                '<label>Bonus DMG%<br><input type="number" id="nte-bonus-dmg" value="0" step="1" style="width:100%; padding:4px;"></label>',
                             '</div>',
                         '</div>',
                         '<div style="padding:14px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);">',
@@ -793,12 +837,72 @@
                                 '<div id="nte-puka-summary" style="margin-top:5px; font-size:0.9em; line-height:1.4; color:#bae6fd;">Total (Lv. 0): None active</div>',
                             '</div>',
                         '</div>',
+                        "<section id=\"nte-custom-modifiers\" style=\"padding:14px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);\"><h4 style=\"margin:0 0 8px; color:var(--theme-accent-color,#4da6ff); font-size:1em;\">5. Custom Combat Modifiers</h4><p style=\"font-size:0.8em; margin:0 0 10px;\">Enter positive buffs or negative debuffs. Disabled fields are layout previews awaiting game-data validation.</p><details class=\"nte-mod-group\" open style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Core Stat Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">ATK %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-atk\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">DEF %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-def\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">HP %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-hp\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat ATK<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-flat-atk\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat DEF<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-flat-def\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat HP<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-flat-hp\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">CRIT Rate %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-cr\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">CRIT DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-cd\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Universal DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-bonus-dmg\" value=\"0\" step=\"any\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat DMG Bonus<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-0-9\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Cycle &amp; Break Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat Cycle Intensity<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cycle Intensity %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Flat Break Intensity<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Break Intensity %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cycle Reaction DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Break DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-1-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Attribute DMG Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">Anima DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cosmos DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Chaos DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Lakshana DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Psyche DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Incantation DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Mental DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-2-6\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Ability DMG Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">Basic Attack DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Redirect Skill DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Ultimate DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Support Skill DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Summon DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Critical Riposte DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Air Attack DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-6\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Charged Attack DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-7\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Damage over Time DMG %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-3-8\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Defensive &amp; Support Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">Healing Bonus %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Healing Received %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Shield Strength %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">DMG Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Anima RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cosmos RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Chaos RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-6\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Lakshana RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-7\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Psyche RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-8\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Incantation RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-9\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Mental RES %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-4-10\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Resource &amp; Speed Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">Charge Efficiency %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Max Stamina<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Stamina Consumption %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Stamina Recovery %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Attack Speed %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cooldown Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Movement Speed %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-5-6\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><details class=\"nte-mod-group\" style=\"border:1px solid var(--theme-border-color,#3c4252); border-radius:6px; margin:0 0 8px; padding:8px;\"><summary style=\"font-weight:bold; font-size:0.85em; cursor:pointer;\">Penetration &amp; Enemy Modifiers <span class=\"nte-mod-count\" style=\"font-weight:normal; font-size:0.85em;\">(0 active)</span></summary><div style=\"display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; margin-top:9px; font-size:0.8em;\"><label style=\"min-width:0; overflow-wrap:anywhere;\">DEF Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-0\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Universal RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-1\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy DEF Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-2\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-3\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy DMG Taken Increase %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-4\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Anima RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-5\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Cosmos RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-6\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Chaos RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-7\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Lakshana RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-8\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Psyche RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-9\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Incantation RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-10\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Mental RES Ignore %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-11\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Anima RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-12\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Cosmos RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-13\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Chaos RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-14\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Lakshana RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-15\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Psyche RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-16\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Incantation RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-17\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label><label style=\"min-width:0; overflow-wrap:anywhere;\">Enemy Mental RES Reduction %<br><input class=\"nte-custom-mod\" type=\"number\" id=\"nte-preview-mod-6-18\" value=\"0\" step=\"any\" disabled title=\"Awaiting verification; not used in calculations\" style=\"box-sizing:border-box; width:100%; padding:4px; border-radius:4px;\"></label></div></details><div style=\"display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;\"><span id=\"nte-mod-total\" aria-live=\"polite\" style=\"font-size:0.8em;\">0 active modifiers</span><button type=\"button\" id=\"nte-clear-modifiers\" style=\"padding:5px 9px; border:1px solid var(--theme-border-color,#666); border-radius:5px; background:transparent; color:inherit; cursor:pointer;\">Clear Modifiers</button></div></section>",
                         '<div id="nte-output" style="padding:16px; border-radius:8px; background:var(--theme-page-background-color,#13151a); border:1px solid var(--theme-border-color,#333);"></div>',
                     '</div>',
                 '</div>',
             '</div>'
         ];
         $container.html(htmlParts.join(''));
+
+        // v0.7.1 UI preview only. The calculation engine remains the v0.7.0 baseline.
+        var colourMode = 'normal';
+        var colourPalettes = {
+            protan: ['#145478','#875b08','#55427f','#286d8b','#795125','#59456f','#376978','#624b27'],
+            deutan: ['#145478','#875b08','#55427f','#286d8b','#795125','#59456f','#376978','#624b27'],
+            tritan: ['#8b3d2c','#21666b','#803e70','#5e574d','#693e31','#31646a','#784e6f','#45474c'],
+            mono: ['#303030','#505050','#3c3c3c','#616161','#262626','#484848','#565656','#363636']
+        };
+        function accessiblePieceBackground(id) {
+            var palette = getProp(colourPalettes, colourMode) || colourPalettes.mono;
+            var bg = atIndex(palette, (id - 1) % palette.length);
+            var patterns = [
+                'repeating-linear-gradient(45deg,transparent 0 6px,rgba(255,255,255,.22) 6px 8px)',
+                'repeating-linear-gradient(-45deg,transparent 0 6px,rgba(255,255,255,.22) 6px 8px)',
+                'repeating-linear-gradient(0deg,transparent 0 6px,rgba(255,255,255,.22) 6px 8px)',
+                'repeating-linear-gradient(90deg,transparent 0 6px,rgba(255,255,255,.22) 6px 8px)'
+            ];
+            return atIndex(patterns, (id - 1) % patterns.length) + ',' + bg;
+        }
+        function applyColourMode(mode) {
+            colourMode = getProp(colourPalettes, mode) ? mode : 'normal';
+            $('#nte-colour-mode').val(colourMode);
+            $('#nte-calc-wrap').attr('data-colour-mode', colourMode);
+            try { window.localStorage.setItem('nte-colour-mode-v1', colourMode); } catch (e) { /* optional persistence */ }
+        }
+        if (!document.getElementById('nte-accessibility-preview-css')) {
+            var aStyle = mw.util.addCSS(
+                '#nte-calc-wrap[data-colour-mode]:not([data-colour-mode="normal"]) {color:#f5f5f5!important;background:#17191e!important;--theme-page-background-color:#1e2025;--theme-page-text-color:#f5f5f5;--theme-accent-color:#e5e5e5;--theme-border-color:#999;}'+
+                '#nte-calc-wrap[data-colour-mode]:not([data-colour-mode="normal"]) :is(h3,h4,h5,span,strong,label,summary,button,td,th,p,div):not(.nte-grid-cell){color:#f5f5f5!important;}'+
+                '#nte-calc-wrap[data-colour-mode]:not([data-colour-mode="normal"]) button{background:#292c33!important;border:1px solid #aaa!important;}'+
+                '#nte-calc-wrap[data-colour-mode]:not([data-colour-mode="normal"]) :is(input,select,button,summary):focus-visible{outline:3px solid #fff;outline-offset:2px;}'+
+                '#nte-calc-wrap[data-colour-mode="mono"]{filter:grayscale(1);}'+
+                '#nte-custom-modifiers input:disabled{opacity:.55;cursor:not-allowed;}'+
+                '#nte-custom-modifiers summary:focus-visible{outline:2px solid currentColor;outline-offset:3px;}'
+            );
+            if (aStyle) aStyle.id = 'nte-accessibility-preview-css';
+        }
+        var storedColourMode = 'normal';
+        try { storedColourMode = window.localStorage.getItem('nte-colour-mode-v1') || 'normal'; } catch(e) { /* optional persistence */ }
+        applyColourMode(storedColourMode);
+        $('#nte-colour-mode').on('change', function() {
+            applyColourMode($(this).val());
+            recalculate(); renderGrid();
+        });
+        function updateCustomModifierCounts() {
+            var total = 0;
+            $('#nte-custom-modifiers .nte-mod-group').each(function() {
+                var count = $(this).find('input.nte-custom-mod:enabled').filter(function() { var n = Number($(this).val()); return Number.isFinite(n) && n !== 0; }).length;
+                $(this).find('.nte-mod-count').text('(' + count + ' active)');
+                total += count;
+            });
+            $('#nte-mod-total').text(total + ' active modifier' + (total === 1 ? '' : 's'));
+        }
+        function clearCustomModifiers() {
+            $('#nte-custom-modifiers .nte-custom-mod').val(0);
+            updateCustomModifierCounts();
+        }
+        $('#nte-clear-modifiers').on('click', function() { clearCustomModifiers(); recalculate(); });
         var HardcodedShapes = {
             "EquipmentGeometry_Hen2":      [{r:0,c:0},{r:0,c:1}],
             "EquipmentGeometry_Shu2":      [{r:0,c:0},{r:1,c:0}],
@@ -813,6 +917,7 @@
             "EquipmentGeometry_Z3":        [{r:0,c:0},{r:0,c:1},{r:1,c:-1},{r:1,c:0}],
             "EquipmentGeometry_Z4":        [{r:0,c:0},{r:0,c:1},{r:-1,c:1},{r:1,c:0}]
         };
+
         var SkillLabelMap = {
             "Female": {
                 "melee1": "Appraisal (1st Hit)", "melee2": "Appraisal (2nd Hit)", "melee3": "Appraisal (3rd Hit)", "melee4": "Appraisal (4th Hit)", "melee5": "Appraisal (5th Hit)",
@@ -837,7 +942,9 @@
                 "skill1": "Rhythm Wave (Overtone)", "skill2": "Rhythm Wave (Reverb Field)", "skill3": "Synced Resonance (Overtone)", "skill4": "Synced Resonance (Reverb Field)",
                 "qte": "Altered Chord (Support)", "qte1": "Altered Chord (Support)",
                 "ultraskill": "Sonic Boom (Stage 1)", "ultraskill1": "Sonic Boom (Stage 1)", "ultraskill2": "Sonic Boom (Stage 2)"
-            },
+            }
+        };
+        $.extend(SkillLabelMap, {
             "blackbird": {
                 "melee1": "Fleeting Shadow (1st Hit)", "melee2": "Fleeting Shadow (2nd Hit)", "melee3": "Fleeting Shadow (3rd Hit)", "melee4": "Fleeting Shadow (4th Hit)", "melee5": "Fleeting Shadow (5th Hit)",
                 "evolvemelee1": "Pyreflame (1st Hit)", "evolvemelee2": "Pyreflame (2nd Hit)", "evolvemelee3": "Pyreflame (3rd Hit)", "evolvemelee4": "Pyreflame (4th Hit)", "evolvemelee5": "Pyreflame (5th Hit)",
@@ -863,9 +970,7 @@
                 "skill1": "Doubtmark (Shot)", "skill2": "Doubtmark (Bite)",
                 "qte": "Onslaught (Support)", "qte1": "Onslaught (Support)",
                 "ultraskill": "Retribution (Ultimate)", "ultraskill1": "Retribution (Ultimate)"
-            }
-        };
-        $.extend(SkillLabelMap, {
+            },
             "Chiichan": {
                 "melee1": "Exiled Swordplay (1st Hit)", "melee2": "Exiled Swordplay (2nd Hit)", "melee3": "Exiled Swordplay (3rd Hit)", "melee4": "Exiled Swordplay (4th Hit)", "melee5": "Exiled Swordplay (5th Hit)",
                 "branch1": "Blighted Vale (Branch)", "branch": "Blighted Vale (Branch)",
@@ -873,7 +978,9 @@
                 "skill1": "Pink Paws: No Grain", "skill2": "Pink Paws: Half Grain", "skill3": "Pink Paws: Full Grain",
                 "qte": "Temporary Entry (Support)", "qte1": "Temporary Entry (Support)",
                 "ultraskill": "Zero-Sum Game (Ultimate)", "ultraskill1": "Zero-Sum Game (Ultimate)"
-            },
+            }
+        });
+        $.extend(SkillLabelMap, {
             "daffodill": {
                 "melee1": "Still Waters (1st Hit)", "melee2": "Still Waters (2nd Hit)", "melee3": "Still Waters (3rd Hit)", "melee4": "Still Waters (4th Hit)", "melee5": "Still Waters (5th Hit)",
                 "branch1": "Mirror on Water (Charged)", "branch": "Mirror on Water (Charged)",
@@ -954,7 +1061,9 @@
                 "skill1": "Morning Tomato", "dot": "Nightmare (DoT)", "blood": "Nightmare (DoT)",
                 "qte": "Microwake (Support)", "qte1": "Microwake (Support)",
                 "ultraskill": "Working Day Judgement (Ultimate)", "ultraskill1": "Working Day Judgement (Truck)", "ultraskill2": "Working Day Judgement (Car)"
-            },
+            }
+        });
+        $.extend(SkillLabelMap, {
             "radio": {
                 "melee1": "Poltergeist CQC (1st Hit)", "melee2": "Poltergeist CQC (2nd Hit)", "melee3": "Poltergeist CQC (3rd Hit)",
                 "melee41": "Poltergeist CQC (4th Hit - Part 1)", "melee42": "Poltergeist CQC (4th Hit - Part 2)", "melee43": "Poltergeist CQC (4th Hit - Part 3)", "melee4": "Poltergeist CQC (4th Hit - Part 4)",
@@ -975,9 +1084,7 @@
                 "airattack1": "Justice from Above (Plunge)", "perfectevade1": "Caramel Crisp (Critical Riposte)",
                 "skill1": "Ultimate: Super Claws", "qte": "Ultimate: Invincible Tornado Slash (Support)", "qte1": "Ultimate: Invincible Tornado Slash (Support)",
                 "ultraskill": "Ultimate: Thunderous Whirlwind Slash", "ultraskill1": "Ultimate: Thunderous Whirlwind Slash (Impact)", "ultraskill2": "Ultimate: Thunderous Whirlwind Slash (Combo)", "ultraskill3": "Ultimate: Thunderous Whirlwind Slash (Slash)"
-            }
-        });
-        $.extend(SkillLabelMap, {
+            },
             "mitsuki": {
                 "melee1": "Legato (1st Hit)", "melee2": "Legato (2nd Hit)", "melee3": "Legato (3rd Hit)", "melee4": "Legato (4th Hit)",
                 "evadebranch": "Staccato (Hold Dodge)", "airattack1": "Portamento (Plunge)",
@@ -993,7 +1100,9 @@
                 "ultraskill": "Colucci Ultimate Technique", "ultraskill1": "Colucci Ultimate Technique",
                 "catmelee1": "Underboss: Basic (1st Hit)", "catmelee2": "Underboss: Basic (2nd Hit)", "catmelee3": "Underboss: Basic (3rd Hit)", "catmelee4": "Underboss: Basic (4th Hit)", "catmelee5": "Underboss: Basic (5th Hit)",
                 "catskill": "Underboss: Skill", "catqte": "Underboss: Support", "catairatk": "Underboss: Plunge", "catperfectevadedmg": "Underboss: Riposte"
-            },
+            }
+        });
+        $.extend(SkillLabelMap, {
             "oneiroi": {
                 "melee1": "Collaboration (1st Hit)", "melee2": "Collaboration (2nd Hit)", "melee3": "Collaboration (3rd Hit)", "melee4": "Collaboration (4th Hit)", "melee5": "Collaboration (5th Hit)",
                 "branch1": "Daydream (1st Instance)", "branch2": "Daydream (2nd Instance)", "branch3": "Daydream (3rd Instance)", "branch4": "Lucid Dream",
@@ -1043,6 +1152,7 @@
         var placedPieces = [];
         var nextPieceId = 1;
         var hoverCell = null;
+
         function resolveSkillLabel(charId, rawSuffix) {
             var cleanKey = rawSuffix.toLowerCase().replace(/[^a-z0-9]/g, '');
             var charLabels = getRowCI(SkillLabelMap, charId);
@@ -1068,7 +1178,9 @@
             if (cleanKey.indexOf('qte') !== -1) return 'Support Skill';
             return rawSuffix.replace(/_/g, ' ');
         }
+
         function getCharSkills(charId) {
+            if (charSkillCache.has(charId)) return charSkillCache.get(charId);
             var numId = getProp(CharAwakenIdMap, charId) || '';
             var shortNum = numId ? numId.slice(-3) : '';
             var p1 = ('GE_Player_' + charId + '_').toLowerCase();
@@ -1105,22 +1217,24 @@
             if (!found.length) {
                 found.push({ key: 'custom_100', cat: 'normal', label: '[Basic] Basic Attack', row: { AtkRateBaseArray: [1.0] } });
             }
+            charSkillCache.set(charId, found);
             return found;
         }
         var SubStatMeta = [
-            { id: "none", label: "-- None --", isPct: false, orangeBase: 0 },
-            { id: "AtkUp", label: "ATK%", isPct: true, orangeBase: 2.50 },
-            { id: "AtkAdd", label: "Flat ATK", isPct: false, orangeBase: 16 },
-            { id: "DefUp", label: "DEF%", isPct: true, orangeBase: 3.50 },
-            { id: "DefAdd", label: "Flat DEF", isPct: false, orangeBase: 16 },
-            { id: "HPMaxUp", label: "HP%", isPct: true, orangeBase: 2.50 },
-            { id: "HPMaxAdd", label: "Flat HP", isPct: false, orangeBase: 200 },
-            { id: "CritBase", label: "CRIT Rate%", isPct: true, orangeBase: 2.00 },
-            { id: "CritDamageBase", label: "CRIT DMG%", isPct: true, orangeBase: 4.00 },
-            { id: "DamageUpGeneralBase", label: "DMG%", isPct: true, orangeBase: 2.00 },
-            { id: "MagBase", label: "Cycle Intensity", isPct: false, orangeBase: 12 },
-            { id: "UnbalIntensityBase", label: "Break Intensity", isPct: false, orangeBase: 12 }
+            { id: "none", label: "-- None --", isPct: false, baseVal: 0 },
+            { id: "AtkUp", label: "ATK%", isPct: true, baseVal: 3.75 },
+            { id: "AtkAdd", label: "Flat ATK", isPct: false, baseVal: 52 },
+            { id: "DefUp", label: "DEF%", isPct: true, baseVal: 5.25 },
+            { id: "DefAdd", label: "Flat DEF", isPct: false, baseVal: 45 },
+            { id: "HPMaxUp", label: "HP%", isPct: true, baseVal: 3.75 },
+            { id: "HPMaxAdd", label: "Flat HP", isPct: false, baseVal: 360 },
+            { id: "CritBase", label: "CRIT Rate%", isPct: true, baseVal: 3.00 },
+            { id: "CritDamageBase", label: "CRIT DMG%", isPct: true, baseVal: 6.00 },
+            { id: "DamageUpGeneralBase", label: "DMG%", isPct: true, baseVal: 3.75 },
+            { id: "MagBase", label: "Cycle Intensity", isPct: false, baseVal: 18 },
+            { id: "UnbalIntensityBase", label: "Break Intensity", isPct: false, baseVal: 18 }
         ];
+
         function findSubMeta(statId) {
             for (var i = 0; i < SubStatMeta.length; i++) {
                 var item = atIndex(SubStatMeta, i);
@@ -1128,39 +1242,43 @@
             }
             return null;
         }
+
         function getUnlockedSubSlots(lvl) {
             return Math.min(4, Math.max(0, Math.floor((parseInt(lvl, 10) || 0) / 5)));
         }
-        function getFixedSubValue(statId, tier, tileCountOrCore) {
+        function getFixedSubValue(statId, tier) {
             var meta = findSubMeta(statId);
             if (!meta || meta.id === 'none') return 0;
             var rMult = (getProp(QualityInfo, tier) || { mult: 1.0 }).mult;
-            var sizeMult = tileCountOrCore === 'CORE' ? 5.0 : (Math.max(2, Math.min(4, tileCountOrCore || 2)) / 2.0);
-            var rawVal = meta.orangeBase * sizeMult * rMult;
+            var rawVal = meta.baseVal * rMult;
             return meta.isPct ? Number(rawVal.toFixed(2)) : Math.round(rawVal);
         }
-        function formatFixedSubValue(statId, tier, tileCountOrCore) {
+
+        function formatFixedSubValue(statId, tier) {
             var meta = findSubMeta(statId);
             if (!meta || meta.id === 'none') return '—';
-            var v = getFixedSubValue(statId, tier, tileCountOrCore);
+            var v = getFixedSubValue(statId, tier);
             return '+' + (meta.isPct ? v.toFixed(2) + '%' : v.toLocaleString());
         }
-        function buildSubOptionsHtml(tier, tileCountOrCore) {
+
+        function buildSubOptionsHtml(tier) {
             return SubStatMeta.map(function(st) {
                 if (st.id === 'none') return '<option value="none">-- None --</option>';
-                var valStr = formatFixedSubValue(st.id, tier, tileCountOrCore);
+                var valStr = formatFixedSubValue(st.id, tier);
                 return '<option value="' + st.id + '">' + mw.html.escape(st.label) + ' (' + valStr + ')</option>';
             }).join('');
         }
+
         var coreSubs = ["none", "none", "none", "none"];
-        function formatSubListText(subIds, tier, tileCountOrCore, lvl) {
+
+        function formatSubListText(subIds, tier, lvl) {
             var out = [];
             var maxSlots = getUnlockedSubSlots(lvl);
             for (var i = 0; i < maxSlots; i++) {
                 var stId = atIndex(subIds || [], i);
                 if (stId && stId !== 'none') {
                     var sMeta = findSubMeta(stId);
-                    out.push((sMeta ? sMeta.label : stId) + ': ' + formatFixedSubValue(stId, tier, tileCountOrCore));
+                    out.push((sMeta ? sMeta.label : stId) + ': ' + formatFixedSubValue(stId, tier));
                 }
             }
             return out;
@@ -1169,7 +1287,7 @@
             var cTier = $('#nte-core-tier').val() || 'ORANGE';
             var cLvl = Math.max(0, Math.min(20, parseInt($('#nte-core-lvl').val(), 10) || 0));
             var unlocked = getUnlockedSubSlots(cLvl);
-            var optsHtml = buildSubOptionsHtml(cTier, 'CORE');
+            var optsHtml = buildSubOptionsHtml(cTier);
             var html = '';
             for (var i = 0; i < 4; i++) {
                 var reqLvl = (i + 1) * 5;
@@ -1177,7 +1295,7 @@
                     html += '<div style="padding:4px 6px; border-radius:4px; background:rgba(0,0,0,0.25); border:1px dashed #333; font-size:0.75em; opacity:0.55; text-align:center;">Slot ' + (i + 1) + ': Unlocks at +' + reqLvl + '</div>';
                 } else {
                     var curSub = atIndex(coreSubs, i) || 'none';
-                    var valText = formatFixedSubValue(curSub, cTier, 'CORE');
+                    var valText = formatFixedSubValue(curSub, cTier);
                     html += '<div style="display:flex; gap:4px; align-items:center;">' +
                         '<select class="nte-core-sub-stat" data-idx="' + i + '" style="flex:1; padding:4px; border-radius:4px; font-size:0.78em;">' + optsHtml + '</select>' +
                         '<span style="min-width:56px; text-align:right; font-size:0.78em; font-weight:bold; color:#fbbf24;">' + valText + '</span>' +
@@ -1198,10 +1316,10 @@
                 var mStats = getModuleDualStats(p.cells.length, p.tier, p.level);
                 var shapeName = getProp(ShapeLabels, p.shape) || p.shape;
                 var unlocked = getUnlockedSubSlots(p.level);
-                var modOptsHtml = buildSubOptionsHtml(p.tier, p.cells.length);
+                var modOptsHtml = buildSubOptionsHtml(p.tier);
                 html += '<div style="padding:8px; margin-bottom:8px; border-radius:6px; background:rgba(255,255,255,0.03); border-left:4px solid ' + p.color + '; border-top:1px solid rgba(255,255,255,0.08); border-right:1px solid rgba(255,255,255,0.08); border-bottom:1px solid rgba(255,255,255,0.08);">' +
                     '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px; font-size:0.82em;">' +
-                        '<span><strong>Module #' + (idx + 1) + ': ' + mw.html.escape(shapeName) + '</strong> <span style="color:' + qMeta.color + ';">[' + qMeta.label + ']</span> <span class="nte-mod-dual-disp" data-piece-id="' + p.id + '">(+' + mStats.atk + ' ATK, +' + mStats.hp + ' HP)</span></span>' +
+                        '<span><strong>Module #' + p.id + ': ' + mw.html.escape(shapeName) + '</strong> <span style="color:' + qMeta.color + ';">[' + qMeta.label + ']</span> <span class="nte-mod-dual-disp" data-piece-id="' + p.id + '">(+' + mStats.atk + ' ATK, +' + mStats.hp + ' HP)</span></span>' +
                         '<div style="display:flex; align-items:center; gap:6px;">' +
                             '<label style="margin:0; font-size:0.95em;">Lv: <input type="number" class="nte-mod-lvl-inp" data-piece-id="' + p.id + '" value="' + p.level + '" min="0" max="20" style="width:46px; padding:2px 4px; border-radius:3px; text-align:center;"></label>' +
                             '<button type="button" class="nte-btn-rem-mod" data-piece-id="' + p.id + '" style="padding:2px 7px; border-radius:4px; border:1px solid #a33; background:transparent; color:#f66; cursor:pointer; font-size:0.85em;">Remove</button>' +
@@ -1214,7 +1332,7 @@
                         html += '<div style="padding:3px 5px; border-radius:4px; background:rgba(0,0,0,0.25); border:1px dashed #333; font-size:0.74em; opacity:0.55; text-align:center;">Slot ' + (s + 1) + ': Unlocks at +' + reqLvl + '</div>';
                     } else {
                         var stId = atIndex(p.subs, s) || 'none';
-                        var sValText = formatFixedSubValue(stId, p.tier, p.cells.length);
+                        var sValText = formatFixedSubValue(stId, p.tier);
                         html += '<div style="display:flex; gap:4px; align-items:center;">' +
                             '<select class="nte-mod-sub-stat" data-piece-id="' + p.id + '" data-idx="' + s + '" style="flex:1; padding:3px 4px; border-radius:4px; font-size:0.78em;">' + modOptsHtml + '</select>' +
                             '<span style="min-width:52px; text-align:right; font-size:0.78em; font-weight:bold; color:#34d399;">' + sValText + '</span>' +
@@ -1248,6 +1366,7 @@
             }
             return null;
         }
+
         function getCharMatrix(charId) {
             var slotRow = findCharEquipRow(db.equipSlots, charId);
             var mat = [];
@@ -1269,10 +1388,12 @@
             }
             return { matrix: mat, ownerGrid: Number(slotRow && slotRow.OwnerGridCount) || 3 };
         }
+
         function getShapeCells(shapeName, anchorR, anchorC) {
             var offsets = getProp(HardcodedShapes, shapeName) || [{r:0,c:0}];
             return offsets.map(function(pt) { return { r: anchorR + pt.r, c: anchorC + pt.c }; });
         }
+
         function renderMiniShapeSvg(shapeName, isMatched) {
             var offsets = getProp(HardcodedShapes, shapeName) || [{r:0,c:0}];
             var fill = isMatched ? '#10b981' : '#64748b';
@@ -1283,6 +1404,7 @@
             }).join('');
             return '<svg width="32" height="32" viewBox="0 0 35 35" style="vertical-align:middle; background:#0d0f13; border-radius:3px; border:1px solid #334155;">' + rects + '</svg>';
         }
+
         function getModuleDualStats(tileCount, tier, lvl) {
             var count = Math.max(1, Math.min(4, tileCount));
             var t = tier || 'ORANGE';
@@ -1300,6 +1422,7 @@
             var qLabel = (getProp(QualityInfo, tier) || { label: tier }).label;
             $('#nte-piece-preview').html(qLabel + ' +' + lvl + ' Module: <strong style="color:#34d399;">+' + stats.atk + ' ATK</strong> &amp; <strong style="color:#60a5fa;">+' + stats.hp + ' HP</strong>');
         }
+
         function canPlace(matrix, cells) {
             for (var i = 0; i < cells.length; i++) {
                 var cell = atIndex(cells, i);
@@ -1317,14 +1440,16 @@
             }
             return true;
         }
+
         function loadRecommendedPlan(charId) {
             placedPieces = [];
             var planId = getProp(CharPlanIdMap, charId);
             var planRow = (planId ? getRowCI(db.equipPlans, planId) : null) || findCharEquipRow(db.equipPlans, charId);
-if (!planRow) {
-    mw.notify('No recommended board preset found for ' + (getProp(CharNameMap, charId) || charId) + '.', { type: 'warn' });
-    return;
-}            if (planRow.CoreID) {
+            if (!planRow) {
+                mw.notify('No recommended board preset found for ' + (getProp(CharNameMap, charId) || charId) + '.', { type: 'warn' });
+                return;
+            }
+            if (planRow.CoreID) {
                 var suitMatch = atIndex(planRow.CoreID.split('_'), 0) || '';
                 Object.keys(SuitMeta).forEach(function(sk) {
                     var meta = getProp(SuitMeta, sk);
@@ -1367,19 +1492,23 @@ if (!planRow) {
             }
             return null;
         }
+
         function updateHoverPreview() {
             $('#nte-grid-board .nte-grid-cell').each(function() {
                 var $el = $(this);
                 if (!$el.attr('data-piece-id') && $el.attr('data-open') === '1') {
                     $el.css({ background: '#222733', border: '1px solid #384152', cursor: 'pointer' });
+                    $el.text('');
                 }
             });
+            $('#nte-placement-status').text('');
             if (!hoverCell) return;
             var matrix = getCharMatrix($('#nte-char').val()).matrix;
             var hoverRow = atIndex(matrix, hoverCell.r);
             if (!hoverRow || Number(atIndex(hoverRow, hoverCell.c)) === -1) return;
             var pCells = getShapeCells($('#nte-piece-shape').val(), hoverCell.r, hoverCell.c);
             var previewValid = canPlace(matrix, pCells);
+            if (colourMode !== "normal") $("#nte-placement-status").text(previewValid ? "✓ Valid placement" : "✕ Invalid placement");
             pCells.forEach(function(pt) {
                 if (pt.r >= 0 && pt.r < 7 && pt.c >= 0 && pt.c < 7) {
                     var $t = $('#nte-grid-board .nte-grid-cell[data-r="' + pt.r + '"][data-c="' + pt.c + '"]');
@@ -1389,10 +1518,14 @@ if (!planRow) {
                             border: previewValid ? '1px solid #10b981' : '1px solid #ef4444',
                             cursor: previewValid ? 'pointer' : 'not-allowed'
                         });
+                        if (colourMode !== 'normal') {
+                            $t.css({ background: previewValid ? '#185877' : '#82451c', border: previewValid ? '2px solid #fff' : '2px dashed #fff' }).text(previewValid ? '✓' : '✕');
+                        }
                     }
                 }
             });
         }
+
         function renderGrid() {
             var charId = $('#nte-char').val();
             var boardInfo = getCharMatrix(charId);
@@ -1429,13 +1562,18 @@ if (!planRow) {
                     } else if (occ) {
                         var p = occ.piece, qMeta = getProp(QualityInfo, p.tier) || { label: p.tier, color: '#fff' };
                         bg = p.color; border = '2px solid ' + qMeta.color; label = occ.isAnchor ? ('+' + p.level) : (p.cells.length + 'T'); cursor = 'pointer';
+                        if (colourMode !== 'normal') {
+                            bg = accessiblePieceBackground(p.id);
+                            border = '2px ' + (p.tier === 'ORANGE' ? 'solid' : p.tier === 'PURPLE' ? 'dashed' : 'dotted') + ' #f3f4f6';
+                            label = 'M' + p.id + '<br>' + (occ.isAnchor ? '+' + p.level : p.cells.length + 'T');
+                        }
                     } else if (isOpen) {
                         bg = '#222733'; border = '1px solid #384152'; cursor = 'pointer';
                     }
-                    html += '<div class="nte-grid-cell" data-r="' + r + '" data-c="' + c + '" data-open="' + (isOpen ? '1' : '0') + '" ' +
+                    html += '<div class="nte-grid-cell" ' + (occ ? 'title="Module ' + occ.piece.id + ' — ' + mw.html.escape((getProp(QualityInfo, occ.piece.tier) || {label:occ.piece.tier}).label) + '" ' : '') + 'data-r="' + r + '" data-c="' + c + '" data-open="' + (isOpen ? '1' : '0') + '" ' +
                         (occ ? 'data-piece-id="' + occ.piece.id + '" ' : '') +
                         (occ && occ.isAnchor ? 'data-anchor="1" ' : '') +
-                        'style="width:36px; height:36px; border-radius:4px; background:' + bg + '; border:' + border + '; display:flex; align-items:center; justify-content:center; font-size:0.68em; font-weight:bold; color:#fff; cursor:' + cursor + '; box-sizing:border-box;">' + label + '</div>';
+                        'style="width:36px; height:36px; border-radius:4px; background:' + bg + '; border:' + border + '; display:flex; align-items:center; justify-content:center; font-size:0.68em; font-weight:bold; color:#fff; text-align:center; line-height:1.05; cursor:' + cursor + '; box-sizing:border-box;">' + label + '</div>';
                 }
             }
             $('#nte-grid-board').html(html);
@@ -1450,7 +1588,7 @@ if (!planRow) {
             if (isCore) {
                 var cTier = $('#nte-core-tier').val() || 'ORANGE';
                 var cLvl = Math.max(0, Math.min(20, parseInt($('#nte-core-lvl').val(), 10) || 0));
-                var cSubs = formatSubListText(coreSubs, cTier, 'CORE', cLvl);
+                var cSubs = formatSubListText(coreSubs, cTier, cLvl);
                 var cMainText = $('#nte-core-main-preview').text() || 'Cartridge Main Stat: None';
                 html = '<div style="font-weight:bold; color:#fbbf24; border-bottom:1px solid #2d3343; padding-bottom:4px; margin-bottom:4px;">Equipped Cartridge</div>' +
                     '<div style="color:#fcd34d;">' + mw.html.escape(cMainText) + '</div>' +
@@ -1460,7 +1598,7 @@ if (!planRow) {
                 if (!p) { $tip.hide(); return; }
                 var qMeta = getProp(QualityInfo, p.tier) || { label: p.tier, color: '#fff' };
                 var mStats = getModuleDualStats(p.cells.length, p.tier, p.level);
-                var subTexts = formatSubListText(p.subs, p.tier, p.cells.length, p.level);
+                var subTexts = formatSubListText(p.subs, p.tier, p.level);
                 var shapeName = getProp(ShapeLabels, p.shape) || p.shape;
                 html = '<div style="font-weight:bold; border-left:3px solid ' + p.color + '; padding-left:6px; margin-bottom:4px;">' +
                         'Module: ' + mw.html.escape(shapeName) + '<br><span style="color:' + qMeta.color + '; font-size:0.9em;">' + mw.html.escape(qMeta.label) + ' +' + p.level + '</span>' +
@@ -1474,6 +1612,7 @@ if (!planRow) {
             }
             $tip.html(html).css({ left: (evt.clientX + 14) + 'px', top: (evt.clientY + 14) + 'px' }).show();
         }
+
         $container.on('mouseenter', '.nte-grid-cell', function(evt) {
             var $cell = $(this);
             showGridTooltip(evt, $cell);
@@ -1561,7 +1700,7 @@ if (!planRow) {
         });
         $('#nte-btn-reset-all').on('click', function() {
             $('#nte-char-lvl').val(1); $('#nte-char-stage').val(0);
-            $('#nte-bond-check').prop('checked', false);
+            // Bond and account-wide bonuses intentionally retained.
             $container.find('.nte-awake-node').prop('checked', false);
             $('#nte-arc').val('none'); $('#nte-arc-lvl').val(1); $('#nte-arc-stage').val(0); $('#nte-arc-mix').val(1);
             $('#nte-core-suit').val('none'); $('#nte-core-main').val('none');
@@ -1572,14 +1711,11 @@ if (!planRow) {
             renderCoreSubsUI();
             $('#nte-piece-shape').val(atIndex(ShapeOrder, 0));
             $('#nte-piece-tier').val('ORANGE'); $('#nte-piece-lvl').val(0);
-            placedPieces = []; nextPieceId = 1;
+            placedPieces = []; nextPieceId = 1; hoverCell = null; $('#nte-grid-tooltip').hide();
             updatePiecePreview();
             $('#nte-lv-normal').val(1); $('#nte-lv-skill').val(1); $('#nte-lv-ult').val(1); $('#nte-lv-qte').val(1);
             $('#nte-pas1-check').prop('checked', false); $('#nte-pas2-check').prop('checked', false);
-            $('#nte-bonus-atk').val(0); $('#nte-bonus-flat-atk').val(0);
-            $('#nte-bonus-def').val(0); $('#nte-bonus-flat-def').val(0);
-            $('#nte-bonus-hp').val(0); $('#nte-bonus-flat-hp').val(0);
-            $('#nte-bonus-cr').val(0); $('#nte-bonus-cd').val(0); $('#nte-bonus-dmg').val(0);
+            clearCustomModifiers();
             renderGrid(); recalculate();
         });
         $('#nte-char').on('change', function() {
@@ -1600,7 +1736,8 @@ if (!planRow) {
         });
         $container.on('input change', 'select, input', function() {
             var $t = $(this);
-            if (this.id === 'nte-char' || this.id === 'nte-cond-set-check' || this.id === 'nte-cond-set-check-out' || $t.hasClass('nte-core-sub-stat') || $t.hasClass('nte-mod-sub-stat') || $t.hasClass('nte-mod-lvl-inp') || $t.hasClass('nte-awake-node')) return;
+            if ($t.hasClass('nte-custom-mod')) updateCustomModifierCounts();
+            if (this.id === 'nte-colour-mode' || this.id === 'nte-char' || this.id === 'nte-cond-set-check' || this.id === 'nte-cond-set-check-out' || $t.hasClass('nte-core-sub-stat') || $t.hasClass('nte-mod-sub-stat') || $t.hasClass('nte-mod-lvl-inp') || $t.hasClass('nte-awake-node')) return;
             if (this.id === 'nte-core-tier' || this.id === 'nte-core-lvl') renderCoreSubsUI();
             updatePiecePreview(); recalculate(); renderGrid();
         });
@@ -1778,115 +1915,38 @@ if (!planRow) {
                 }
                 var alwaysPassiveRe = /^(buff_goldrecord_atkup|buff_twinbirds_magup|buff_twinbirds_psycheup|buff_time_atkup|buff_rose_atkup|buff_demonblade_crit|buff_lunarphase_atk|buff_door_atk|buff_elyms_atkup|buff_jueduijielv_atk|buff_wutou_atk|buff_mofeikesi_chargegetefficiency|buff_heizhishu_chargegetefficiency|buff_butterfly_damageupnaturebase|buff_moon_psycheup|buff_nakipeda_hp|buff_arachne_hp|buff_whale_atkup|buff_prism_critup|buff_exe_critdamageup|buff_boxingcandy_up|buff_koinobori_atkup|buff_koinobori_defup|buff_koinobori_hpmaxup|buff_snowman_atkup|buff_policerat_atkup|buff_bowenchanggui_hp|buff_kudangao_atk|buff_kudangao_def|buff_wushoutieyu_uplakshana)$/i;
                 var stackMultMap = {
-                    "buff_goldrecord_qcritdmaup": 3,
-                    "buff_demonblade_critdamageup": 7,
-                    "buff_rose_critdamageup": 10,
-                    "buff_moon_critdamageup": 10,
-                    "buff_knightcandy_critdamageup": 10,
-                    "buff_thiefcandy_up": 3,
-                    "buff_motorcandy_atkup": 5,
-                    "buff_oulaquantao_up": 10,
-                    "buff_wushoutieyu_up2": 2,
-                    "buff_exe_stackdmgup": 10,
-                    "buff_bitgame2_atkup2": 4,
-                    "buff_bitgame2_damageuppsychebase2": 10,
-                    "buff_wujinjieti_up": 10,
-                    "buff_bogetedeliwu_atk": 5,
-                    "buff_mofeikesi_atk": 3,
-                    "buff_mofeikesi_up": 3,
-                    "buff_tingyuan_critdamageup": 4,
-                    "buff_rishi_atkup": 5,
-                    "buff_huizhuanmenwai_mag": 2,
-                    "buff_jueduijielv_damageup": 2,
-                    "buff_wutou_damageup": 2
+                    "buff_goldrecord_qcritdmaup": 3, "buff_demonblade_critdamageup": 7, "buff_rose_critdamageup": 10,
+                    "buff_moon_critdamageup": 10, "buff_knightcandy_critdamageup": 10, "buff_thiefcandy_up": 3,
+                    "buff_motorcandy_atkup": 5, "buff_oulaquantao_up": 10, "buff_wushoutieyu_up2": 2,
+                    "buff_exe_stackdmgup": 10, "buff_bitgame2_atkup2": 4, "buff_bitgame2_damageuppsychebase2": 10,
+                    "buff_wujinjieti_up": 10, "buff_bogetedeliwu_atk": 5, "buff_mofeikesi_atk": 3,
+                    "buff_mofeikesi_up": 3, "buff_tingyuan_critdamageup": 4, "buff_rishi_atkup": 5,
+                    "buff_huizhuanmenwai_mag": 2, "buff_jueduijielv_damageup": 2, "buff_wutou_damageup": 2
                 };
                 buffKeys.forEach(function(bKey) {
                     var bCurve = getRowCI(db.forkBuff, bKey);
-                    var bVal = 0;
-                    if ($.isArray(bCurve)) bVal = Number(atIndex(bCurve, arcMix - 1)) || 0;
-                    else if (bCurve) bVal = evalCurve(bCurve, arcMix);
+                    var bVal = $.isArray(bCurve) ? (Number(atIndex(bCurve, arcMix - 1)) || 0) : (bCurve ? evalCurve(bCurve, arcMix) : 0);
                     if (bVal <= 0) return;
                     var kLow = bKey.toLowerCase();
                     if (kLow.slice(-3) === '_cd' || kLow.slice(-4) === '_cd1' || kLow.slice(-4) === '_cd2' || kLow.slice(-4) === '_cd3' || kLow.slice(-4) === '_cd4' || kLow.slice(-4) === '_dur' || kLow.slice(-6) === '_stack' || kLow.indexOf('unbaltime') !== -1 || kLow.indexOf('fons') !== -1 || kLow.indexOf('hpreduce') !== -1 || kLow.indexOf('heizhishu_q') !== -1 || kLow.indexOf('heizhishu_p') !== -1 || kLow.indexOf('heizhishu_t') !== -1) return;
-                    var multStacks = getProp(stackMultMap, kLow) || 1;
-                    var effVal = bVal * multStacks;
-                    if (kLow === 'buff_goldwool_up') {
-                        setProp(arcSubStats, 'DamageUpLakshanaBase', (getProp(arcSubStats, 'DamageUpLakshanaBase') || 0) + effVal);
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Lakshana DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_prism_damageup1') {
-                        skillScopedArc.passiveSkillDmg += effVal;
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Redirect Skill DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_prism_damageup2') {
-                        skillScopedArc.combatNormalDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic Atk DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_worldrain_cosmosup') {
-                        skillScopedArc.passiveSkillCosmosDmg += effVal;
-                        skillScopedArc.passiveUltCosmosDmg += effVal;
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult Cosmos DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_appliance_up') {
-                        skillScopedArc.passiveSkillDmg += effVal;
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Redirect Skill DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_prokaryon_up') {
-                        skillScopedArc.passiveNormalDmg += effVal;
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic Atk DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_paperplane_up') {
-                        skillScopedArc.passiveSkillDmg += effVal;
-                        skillScopedArc.passiveUltDmg += effVal;
-                        mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult Anima DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_wushoutieyu_up') {
-                        skillScopedArc.combatSkillDmg += effVal;
-                        skillScopedArc.combatUltDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_wushoutieyu_up2') {
-                        skillScopedArc.combatSkillDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Redirect Skill DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_tigertally_qup') {
-                        skillScopedArc.combatUltDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Ult DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_tigertally_normalup') {
-                        skillScopedArc.combatNormalDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic/Riposte DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_goldrecord_qcritdmaup') {
-                        skillScopedArc.combatUltCritDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Ult Crit DMG (3 stacks)');
-                        return;
-                    }
-                    if (kLow === 'buff_goldrecord_qtecritdmaup') {
-                        skillScopedArc.combatQteCritDmg += effVal;
-                        if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Support Crit DMG');
-                        return;
-                    }
-                    if (kLow === 'buff_butterfly_attachedup' || kLow === 'buff_butterfly_attachedup2' || kLow === 'buff_yaodao_up' || kLow === 'buff_exe_summondmgup' || kLow === 'buff_exe_stackdmgup') {
-                        if (condSetOn || kLow === 'buff_butterfly_attachedup') mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Special/Summon DMG');
-                        return;
-                    }
+                    var effVal = bVal * (getProp(stackMultMap, kLow) || 1);
+                    if (kLow === 'buff_goldwool_up') { setProp(arcSubStats, 'DamageUpLakshanaBase', (getProp(arcSubStats, 'DamageUpLakshanaBase') || 0) + effVal); mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Lakshana DMG'); return; }
+                    if (kLow === 'buff_prism_damageup1' || kLow === 'buff_appliance_up') { skillScopedArc.passiveSkillDmg += effVal; mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Redirect Skill DMG'); return; }
+                    if (kLow === 'buff_prism_damageup2') { skillScopedArc.combatNormalDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic Atk DMG'); return; }
+                    if (kLow === 'buff_worldrain_cosmosup') { skillScopedArc.passiveSkillCosmosDmg += effVal; skillScopedArc.passiveUltCosmosDmg += effVal; mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult Cosmos DMG'); return; }
+                    if (kLow === 'buff_prokaryon_up') { skillScopedArc.passiveNormalDmg += effVal; mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic Atk DMG'); return; }
+                    if (kLow === 'buff_paperplane_up') { skillScopedArc.passiveSkillDmg += effVal; skillScopedArc.passiveUltDmg += effVal; mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult Anima DMG'); return; }
+                    if (kLow === 'buff_wushoutieyu_up') { skillScopedArc.combatSkillDmg += effVal; skillScopedArc.combatUltDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Skill/Ult DMG'); return; }
+                    if (kLow === 'buff_wushoutieyu_up2') { skillScopedArc.combatSkillDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Redirect Skill DMG'); return; }
+                    if (kLow === 'buff_tigertally_qup') { skillScopedArc.combatUltDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Ult DMG'); return; }
+                    if (kLow === 'buff_tigertally_normalup') { skillScopedArc.combatNormalDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Basic/Riposte DMG'); return; }
+                    if (kLow === 'buff_goldrecord_qcritdmaup') { skillScopedArc.combatUltCritDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Ult Crit DMG (3 stacks)'); return; }
+                    if (kLow === 'buff_goldrecord_qtecritdmaup') { skillScopedArc.combatQteCritDmg += effVal; if (condSetOn) mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Support Crit DMG'); return; }
+                    if (kLow === 'buff_butterfly_attachedup' || kLow === 'buff_butterfly_attachedup2' || kLow === 'buff_yaodao_up' || kLow === 'buff_exe_summondmgup' || kLow === 'buff_exe_stackdmgup') { if (condSetOn || kLow === 'buff_butterfly_attachedup') mixNotes.push('+' + (effVal * 100).toFixed(1) + '% Special/Summon DMG'); return; }
                     var isAlwaysPassive = alwaysPassiveRe.test(kLow);
                     var targetBag = isAlwaysPassive ? arcSubStats : combatArcStats;
                     var showNote = isAlwaysPassive || condSetOn;
-                    var mappedProp = '';
-                    var mappedNote = '';
+                    var mappedProp = '', mappedNote = '';
                     if (kLow.indexOf('critdamage') !== -1 || kLow.indexOf('critdma') !== -1) { mappedProp = 'CritDamageBase'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% Crit DMG'; }
                     else if (kLow.indexOf('crit') !== -1) { mappedProp = 'CritBase'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% Crit Rate'; }
                     else if (kLow.indexOf('atkup') !== -1 || kLow.slice(-4) === '_atk') { mappedProp = 'AtkUp'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% ATK'; }
@@ -1905,10 +1965,7 @@ if (!planRow) {
                     else if (kLow.indexOf('incantation') !== -1) { mappedProp = 'DamageUpIncantationBase'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% Incantation DMG'; }
                     else if (kLow.indexOf('psychically') !== -1 || kLow.indexOf('mental') !== -1) { mappedProp = 'DamageUpPsychicallyBase'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% Mental DMG'; }
                     else if (kLow.indexOf('damageup') !== -1 || kLow.indexOf('otherup') !== -1 || kLow.slice(-3) === '_up' || kLow.slice(-4) === '_up1' || kLow.slice(-4) === '_up2') { mappedProp = 'DamageUpGeneralBase'; mappedNote = '+' + (effVal * 100).toFixed(1) + '% DMG'; }
-                    if (mappedProp) {
-                        setProp(targetBag, mappedProp, (getProp(targetBag, mappedProp) || 0) + effVal);
-                        if (showNote) mixNotes.push(mappedNote);
-                    }
+                    if (mappedProp) { setProp(targetBag, mappedProp, (getProp(targetBag, mappedProp) || 0) + effVal); if (showNote) mixNotes.push(mappedNote); }
                 });
             }
             $('#nte-arc-passives').html(mixNotes.length ? ('<strong>T' + arcMix + ' Mixing Passives:</strong> ' + mixNotes.join(' • ')) : '');
@@ -1919,8 +1976,7 @@ if (!planRow) {
             var awakeRow = awakeNumId ? getProp(db.awakenByCharNum, awakeNumId) : null;
             if (awakeRow) {
                 $container.find('.nte-awake-node:checked').each(function() {
-                    var nodeKey = $(this).attr('data-node');
-                    var eff = getProp(awakeRow, nodeKey);
+                    var eff = getProp(awakeRow, $(this).attr('data-node'));
                     if (eff && $.isArray(eff.ModifyDataList)) {
                         eff.ModifyDataList.forEach(function(m) {
                             if (m.DamageBonus > 0) awakeBonus.DamageUpGeneralBase += m.DamageBonus;
@@ -1935,11 +1991,8 @@ if (!planRow) {
                     });
                 }
             }
-            var eqStats = {};
-            var combatPasStats = {};
-            if (bondActive && bondInfo) {
-                setProp(eqStats, bondInfo.prop, (getProp(eqStats, bondInfo.prop) || 0) + bondInfo.val);
-            }
+            var eqStats = {}, combatPasStats = {};
+            if (bondActive && bondInfo) setProp(eqStats, bondInfo.prop, (getProp(eqStats, bondInfo.prop) || 0) + bondInfo.val);
             AnomalyFurnitureMeta.forEach(function(fItem) {
                 var fLvl = parseInt($('#' + fItem.domId).val(), 10) || 0;
                 var $fLbl = $('#' + fItem.domId + '-val');
@@ -1950,24 +2003,16 @@ if (!planRow) {
                     if (addV === undefined) addV = fItem.step * fLvl;
                     setProp(eqStats, fItem.prop, (getProp(eqStats, fItem.prop) || 0) + addV);
                     var statShort = fItem.id === 'yaodao' ? ' ATK' : (fItem.id === 'kaijia' ? ' DEF' : ' Crit DMG');
-                    var dispStr = fItem.isPct ? ('+' + (addV * 100).toFixed(1) + '%' + statShort) : ('+' + Math.round(addV) + statShort);
-                    $fLbl.text(dispStr).css('color', '#fbbf24');
-                } else {
-                    $fLbl.text('None').css('color', '#9ca3af');
-                }
+                    $fLbl.text(fItem.isPct ? ('+' + (addV * 100).toFixed(1) + '%' + statShort) : ('+' + Math.round(addV) + statShort)).css('color', '#fbbf24');
+                } else { $fLbl.text('None').css('color', '#9ca3af'); }
             });
             var pukaLvl = Math.max(0, Math.min(20, parseInt($('#nte-puka-lvl').val(), 10) || 0));
             var pukaTot = { atk: 0, def: 0, hp: 0, cr: 0, cd: 0, mag: 0, unbal: 0 };
             for (var pi = 1; pi <= pukaLvl; pi++) {
                 var stepObj = atIndex(PukaBootCampSteps, pi);
                 if (stepObj) {
-                    pukaTot.atk += stepObj.atk;
-                    pukaTot.def += stepObj.def;
-                    pukaTot.hp += stepObj.hp;
-                    pukaTot.cr += stepObj.cr;
-                    pukaTot.cd += stepObj.cd;
-                    pukaTot.mag += stepObj.mag;
-                    pukaTot.unbal += stepObj.unbal;
+                    pukaTot.atk += stepObj.atk; pukaTot.def += stepObj.def; pukaTot.hp += stepObj.hp;
+                    pukaTot.cr += stepObj.cr; pukaTot.cd += stepObj.cd; pukaTot.mag += stepObj.mag; pukaTot.unbal += stepObj.unbal;
                 }
             }
             if (pukaLvl > 0) {
@@ -1987,104 +2032,63 @@ if (!planRow) {
                 if (pukaTot.mag > 0) pukaNotes.push('+' + pukaTot.mag + ' Cycle Int');
                 if (pukaTot.unbal > 0) pukaNotes.push('+' + pukaTot.unbal + ' Break Int');
                 $('#nte-puka-summary').html('<strong>Total (Lv. 1–' + pukaLvl + '):</strong> ' + pukaNotes.join(' • '));
-            } else {
-                $('#nte-puka-summary').text('Total (Lv. 0): None active');
-            }
+            } else { $('#nte-puka-summary').text('Total (Lv. 0): None active'); }
             var pasBonus = { dmgBonus: 0, ultDmg: 0, defIgnore: 0, resIgnore: 0, combatDmgBonus: 0, combatDefIgnore: 0, combatResIgnore: 0, dpsOnlyDmgBonus: 0, dpsOnlyResIgnore: 0 };
             var charPasMeta = getRowCI(EsperPassivesMap, charId) || {};
             function applyPassiveItem(pObj, isEnabled, $lblEl, fallbackTag) {
                 if (pObj) {
                     $lblEl.html('<strong>' + fallbackTag + ' (' + mw.html.escape(pObj.name) + '):</strong> <span style="opacity:0.85;">' + mw.html.escape(pObj.desc) + '</span>');
                     if (isEnabled) {
-                        var isCombatPas = !!pObj.inCombat;
-                        var isDpsOnlyPas = !!pObj.dpsOnly;
-                        if (pObj.stats) {
-                            var statBag = isCombatPas ? combatPasStats : eqStats;
-                            Object.keys(pObj.stats).forEach(function(sk) {
-                                setProp(statBag, sk, (getProp(statBag, sk) || 0) + getProp(pObj.stats, sk));
-                            });
-                        }
-                        if (pObj.dmgBonus) {
-                            if (isDpsOnlyPas) pasBonus.dpsOnlyDmgBonus += pObj.dmgBonus;
-                            else if (isCombatPas) pasBonus.combatDmgBonus += pObj.dmgBonus;
-                            else pasBonus.dmgBonus += pObj.dmgBonus;
-                        }
+                        var isCombatPas = !!pObj.inCombat, isDpsOnlyPas = !!pObj.dpsOnly;
+                        if (pObj.stats) { var statBag = isCombatPas ? combatPasStats : eqStats; Object.keys(pObj.stats).forEach(function(sk) { setProp(statBag, sk, (getProp(statBag, sk) || 0) + getProp(pObj.stats, sk)); }); }
+                        if (pObj.dmgBonus) { if (isDpsOnlyPas) pasBonus.dpsOnlyDmgBonus += pObj.dmgBonus; else if (isCombatPas) pasBonus.combatDmgBonus += pObj.dmgBonus; else pasBonus.dmgBonus += pObj.dmgBonus; }
                         if (pObj.ultDmg) pasBonus.ultDmg += pObj.ultDmg;
-                        if (pObj.defIgnore) {
-                            if (isCombatPas) pasBonus.combatDefIgnore += pObj.defIgnore;
-                            else pasBonus.defIgnore += pObj.defIgnore;
-                        }
-                        if (pObj.resIgnore) {
-                            if (isDpsOnlyPas) pasBonus.dpsOnlyResIgnore += pObj.resIgnore;
-                            else if (isCombatPas) pasBonus.combatResIgnore += pObj.resIgnore;
-                            else pasBonus.resIgnore += pObj.resIgnore;
-                        }
+                        if (pObj.defIgnore) { if (isCombatPas) pasBonus.combatDefIgnore += pObj.defIgnore; else pasBonus.defIgnore += pObj.defIgnore; }
+                        if (pObj.resIgnore) { if (isDpsOnlyPas) pasBonus.dpsOnlyResIgnore += pObj.resIgnore; else if (isCombatPas) pasBonus.combatResIgnore += pObj.resIgnore; else pasBonus.resIgnore += pObj.resIgnore; }
                     }
-                } else {
-                    $lblEl.html('<strong>' + fallbackTag + ':</strong> <span style="opacity:0.65;">Unlocked Passive Trait</span>');
-                }
+                } else { $lblEl.html('<strong>' + fallbackTag + ':</strong> <span style="opacity:0.65;">Unlocked Passive Trait</span>'); }
             }
             applyPassiveItem(charPasMeta.p1, pas1On, $('#nte-pas1-label'), 'Passive 1');
             applyPassiveItem(charPasMeta.p2, pas2On, $('#nte-pas2-label'), 'Passive 2');
             if (coreMain && coreMain !== 'none') {
-                var coreCurveKey = coreMain + '_Core_ITEM_QUALITY_' + coreTier;
-                var coreVal = evalCurve(getRowCI(db.equipBase, coreCurveKey), coreLvl);
+                var coreVal = evalCurve(getRowCI(db.equipBase, coreMain + '_Core_ITEM_QUALITY_' + coreTier), coreLvl);
                 setProp(eqStats, coreMain, (getProp(eqStats, coreMain) || 0) + coreVal);
                 var coreLabel = $('#nte-core-main option:selected').text();
-                var isPctMain = coreLabel.indexOf('%') !== -1;
-                var fmtCoreVal = isPctMain ? ('+' + (coreVal * 100).toFixed(2) + '%') : ('+' + Math.floor(coreVal));
-                $('#nte-core-main-preview').html('Cartridge Main Stat: <strong>' + fmtCoreVal + ' ' + mw.html.escape(coreLabel) + '</strong>');
-            } else {
-                $('#nte-core-main-preview').html('Cartridge Main Stat: <strong>None</strong>');
-            }
-            function applyFixedSubList(subIds, tier, tileCountOrCore, lvl) {
+                $('#nte-core-main-preview').html('Cartridge Main Stat: <strong>' + (coreLabel.indexOf('%') !== -1 ? ('+' + (coreVal * 100).toFixed(2) + '%') : ('+' + Math.floor(coreVal))) + ' ' + mw.html.escape(coreLabel) + '</strong>');
+            } else { $('#nte-core-main-preview').html('Cartridge Main Stat: <strong>None</strong>'); }
+            function applyFixedSubList(subIds, tier, lvl) {
                 var maxSlots = getUnlockedSubSlots(lvl);
                 for (var i = 0; i < maxSlots; i++) {
                     var stId = atIndex(subIds || [], i);
                     if (!stId || stId === 'none') continue;
-                    var meta = findSubMeta(stId);
-                    var rawV = getFixedSubValue(stId, tier, tileCountOrCore);
-                    var addVal = (meta && meta.isPct) ? (rawV / 100) : rawV;
-                    setProp(eqStats, stId, (getProp(eqStats, stId) || 0) + addVal);
+                    var meta = findSubMeta(stId), rawV = getFixedSubValue(stId, tier);
+                    setProp(eqStats, stId, (getProp(eqStats, stId) || 0) + ((meta && meta.isPct) ? (rawV / 100) : rawV));
                 }
             }
-            applyFixedSubList(coreSubs, coreTier, 'CORE', coreLvl);
+            applyFixedSubList(coreSubs, coreTier, coreLvl);
             var flatBlockAtk = 0, flatBlockHP = 0, matchingShapes = 0;
             var suitRow = coreSuit !== 'none' ? getRowCI(db.equipSuit, coreSuit) : null;
             var validGeoms = (suitRow && $.isArray(suitRow.SuitGeometryCondition)) ? suitRow.SuitGeometryCondition : [];
             var placedShapeSet = {};
             placedPieces.forEach(function(piece) {
                 var mStats = getModuleDualStats(piece.cells.length, piece.tier, piece.level);
-                flatBlockAtk += mStats.atk;
-                flatBlockHP  += mStats.hp;
-                applyFixedSubList(piece.subs, piece.tier, piece.cells.length, piece.level);
-                if (validGeoms.indexOf(piece.shape) !== -1) {
-                    matchingShapes++;
-                    setProp(placedShapeSet, piece.shape, true);
-                }
+                flatBlockAtk += mStats.atk; flatBlockHP += mStats.hp;
+                applyFixedSubList(piece.subs, piece.tier, piece.level);
+                if (validGeoms.indexOf(piece.shape) !== -1) { matchingShapes++; setProp(placedShapeSet, piece.shape, true); }
             });
             if (validGeoms.length) {
                 var shapeChips = validGeoms.map(function(gName) {
                     var matched = !!getProp(placedShapeSet, gName);
                     var shortName = (getProp(ShapeLabels, gName) || gName).replace(/\s*\(.*?\)/, '');
-                    return '<span style="display:inline-flex; align-items:center; gap:5px; padding:3px 7px; border-radius:5px; background:' + (matched ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.04)') + '; border:1px solid ' + (matched ? '#10b981' : '#334155') + '; color:' + (matched ? '#34d399' : '#cbd5e1') + ';">' +
-                        renderMiniShapeSvg(gName, matched) + '<span>' + mw.html.escape(shortName) + '</span></span>';
+                    return '<span style="display:inline-flex; align-items:center; gap:5px; padding:3px 7px; border-radius:5px; background:' + (matched ? 'rgba(16,185,129,0.18)' : 'rgba(255,255,255,0.04)') + '; border:1px solid ' + (matched ? '#10b981' : '#334155') + '; color:' + (matched ? '#34d399' : '#cbd5e1') + ';">' + renderMiniShapeSvg(gName, matched) + '<span>' + (colourMode !== 'normal' ? (matched ? '✓ ' : '○ ') : '') + mw.html.escape(shortName) + '</span></span>';
                 }).join(' ');
                 $('#nte-suit-shapes-box').html('<div style="margin-bottom:4px; opacity:0.85;"><strong>Required Set Module Shapes</strong> (2-Set: 2 pcs • 4-Set: 4 pcs):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">' + shapeChips + '</div>').show();
-            } else {
-                $('#nte-suit-shapes-box').hide();
-            }
-            var boardInfoCalc = getCharMatrix(charId);
-            var reqTileCount  = boardInfoCalc.ownerGrid;
-            var typeMatchCnt  = 0;
-            placedPieces.forEach(function(piece) {
-                if (piece.cells.length === reqTileCount) typeMatchCnt++;
-            });
+            } else { $('#nte-suit-shapes-box').hide(); }
+            var reqTileCount = getCharMatrix(charId).ownerGrid, typeMatchCnt = 0;
+            placedPieces.forEach(function(piece) { if (piece.cells.length === reqTileCount) typeMatchCnt++; });
             var charSlotEff = getRowCI(SlotsEffectMap, charId);
-            if (charSlotEff && typeMatchCnt > 0) {
-                setProp(eqStats, charSlotEff.prop, (getProp(eqStats, charSlotEff.prop) || 0) + (charSlotEff.val * typeMatchCnt));
-            }
-            var suitInfo = coreSuit !== 'none' ? getProp(SuitMeta, coreSuit) : null;
+            if (charSlotEff && typeMatchCnt > 0) setProp(eqStats, charSlotEff.prop, (getProp(eqStats, charSlotEff.prop) || 0) + (charSlotEff.val * typeMatchCnt));
+                        var suitInfo = coreSuit !== 'none' ? getProp(SuitMeta, coreSuit) : null;
             var activeSetTier = 0;
             var combatSetStats = {};
             if (suitInfo) {
@@ -2100,18 +2104,21 @@ if (!planRow) {
             }
             var hasResBoost = awakeBonus.SkillLvlAdd > 0;
             var capBoosted  = hasResBoost ? 11 : 10;
+            var isRadioR1   = (charId.toLowerCase() === 'radio');
             var lvMap = {
-                normal: Math.min(11, Math.max(1, Math.min(10, parseInt($('#nte-lv-normal').val(), 10) || 1)) + awakeBonus.SkillLvlAdd),
-                skill:  Math.min(11, Math.max(1, Math.min(10, parseInt($('#nte-lv-skill').val(), 10) || 1)) + awakeBonus.SkillLvlAdd),
-                ult:    Math.min(11, Math.max(1, Math.min(10, parseInt($('#nte-lv-ult').val(), 10) || 1)) + awakeBonus.SkillLvlAdd),
-                qte:    Math.max(1, Math.min(10, parseInt($('#nte-lv-qte').val(), 10) || 1))
+                normal: Math.min(capBoosted, Math.max(1, Math.min(10, parseInt($('#nte-lv-normal').val(), 10) || 1)) + (isRadioR1 ? 0 : awakeBonus.SkillLvlAdd)),
+                skill:  Math.min(capBoosted, Math.max(1, Math.min(10, parseInt($('#nte-lv-skill').val(), 10) || 1)) + awakeBonus.SkillLvlAdd),
+                ult:    Math.min(capBoosted, Math.max(1, Math.min(10, parseInt($('#nte-lv-ult').val(), 10) || 1)) + awakeBonus.SkillLvlAdd),
+                qte:    Math.min(capBoosted, Math.max(1, Math.min(10, parseInt($('#nte-lv-qte').val(), 10) || 1)) + (isRadioR1 ? awakeBonus.SkillLvlAdd : 0))
             };
             var boostColor = hasResBoost ? '#34d399' : '#93c5fd';
-            $('#nte-lv-normal-tot').text(lvMap.normal + '/' + capBoosted).css('color', boostColor);
+            $('#nte-lv-normal-tot').text(lvMap.normal + '/' + (isRadioR1 ? 10 : capBoosted)).css('color', isRadioR1 ? '#93c5fd' : boostColor);
             $('#nte-lv-skill-tot').text(lvMap.skill + '/' + capBoosted).css('color', boostColor);
             $('#nte-lv-ult-tot').text(lvMap.ult + '/' + capBoosted).css('color', boostColor);
-            $('#nte-lv-qte-tot').text(lvMap.qte + '/10').css('color', '#93c5fd');
+            $('#nte-lv-qte-tot').text(lvMap.qte + '/' + (isRadioR1 ? capBoosted : 10)).css('color', isRadioR1 ? boostColor : '#93c5fd');
+
             var charSkills = getCharSkills(charId);
+            var charElem   = getRowCI(CharElementMap, charId) || 'Cosmos';
             function avgOf(arr) {
                 if (!arr || !arr.length) return 0;
                 var sum = 0;
@@ -2133,8 +2140,8 @@ if (!planRow) {
                 var hpUp  = s5('HPMaxUp', null) + extraHPP;
                 var atkUp = s5('AtkUp', null) + extraAtkP;
                 var defUp = s5('DefUp', null) + extraDefP;
-                var fHP   = Math.floor((charHP * (1 + hpUp)) + flatBlockHP + (eqStats.HPMaxAdd || 0) + extraFlatHP);
-                var fAtk  = Math.floor(((charAtk + arcAtk) * (1 + atkUp)) + flatBlockAtk + (eqStats.AtkAdd || 0) + extraFlatAtk);
+                var fHP   = Math.floor(((charHP + flatBlockHP) * (1 + hpUp)) + (eqStats.HPMaxAdd || 0) + extraFlatHP);
+                var fAtk  = Math.floor(((charAtk + arcAtk + flatBlockAtk) * (1 + atkUp)) + (eqStats.AtkAdd || 0) + extraFlatAtk);
                 var fDef  = Math.floor((charDef * (1 + defUp)) + (eqStats.DefAdd || 0) + extraFlatDef);
                 var cInt  = Math.floor(s5('MagBase', 'MagUp'));
                 var bInt  = Math.floor(s5('UnbalIntensityBase', null) * (1 + (arcSubStats.UnbalIntensityUp || 0)));
@@ -2150,12 +2157,14 @@ if (!planRow) {
                 var pDmg  = s5('DamageUpPsycheBase', 'DamageUpPsycheUp');
                 var iDmg  = s5('DamageUpIncantationBase', 'DamageUpIncantationUp');
                 var mDmg  = s5('DamageUpPsychicallyBase', 'DamageUpPsychicallyUp');
-                var dMult = 1 + gDmg + aDmg + coDmg + chDmg + lDmg + pDmg + iDmg + mDmg;
+                var elemMap = { Anima: aDmg, Cosmos: coDmg, Chaos: chDmg, Lakshana: lDmg, Psyche: pDmg, Incantation: iDmg, Mental: mDmg };
+                var dMult = 1 + gDmg + (getProp(elemMap, charElem) || 0);
                 var dIgn  = Math.min(0.9, (arcSubStats.DefIgnore || 0) + (eqStats.IgnoreDef || 0) + awakeBonus.DefIgnore + pasBonus.defIgnore +
                                       combatFactor * ((combatArcStats.DefIgnore || 0) + (combatSetStats.IgnoreDef || 0) + pasBonus.combatDefIgnore));
                 var rIgn  = (eqStats.IgnoreRes || 0) + awakeBonus.ResIgnore + pasBonus.resIgnore +
                             combatFactor * ((combatArcStats.IgnoreRes || 0) + (combatSetStats.IgnoreRes || 0) + pasBonus.combatResIgnore);
-                var dMultDef = 1 / (1 + (1 - dIgn));
+                var defMult = 1 / (1 + (1 - dIgn));
+                var resMult = 1 + rIgn + (combatFactor * pasBonus.dpsOnlyResIgnore);
                 var dpsDMult = dMult + (combatFactor * pasBonus.dpsOnlyDmgBonus);
                 var catSums = { normal: [], skill: [], qte: [], ult: [] };
                 var rows = charSkills.map(function(sk) {
@@ -2179,9 +2188,9 @@ if (!planRow) {
                     var catCD = cd + (sk.cat === 'ult' ? (combatFactor * skillScopedArc.combatUltCritDmg) : 0) + (sk.cat === 'qte' ? (combatFactor * skillScopedArc.combatQteCritDmg) : 0);
                     var scopedExtra = 0;
                     if (sk.cat === 'normal') scopedExtra += skillScopedArc.passiveNormalDmg + (combatFactor * skillScopedArc.combatNormalDmg);
-                    if (sk.cat === 'skill') scopedExtra += skillScopedArc.passiveSkillDmg + skillScopedArc.passiveSkillCosmosDmg + (combatFactor * skillScopedArc.combatSkillDmg);
-                    if (sk.cat === 'ult') scopedExtra += pasBonus.ultDmg + skillScopedArc.passiveUltDmg + skillScopedArc.passiveUltCosmosDmg + (combatFactor * skillScopedArc.combatUltDmg);
-                    var nonCrit = sStat * sMult * (dpsDMult + scopedExtra) * (dMultDef / 0.5);
+                    if (sk.cat === 'skill') scopedExtra += skillScopedArc.passiveSkillDmg + (charElem === 'Cosmos' ? skillScopedArc.passiveSkillCosmosDmg : 0) + (combatFactor * skillScopedArc.combatSkillDmg);
+                    if (sk.cat === 'ult') scopedExtra += pasBonus.ultDmg + skillScopedArc.passiveUltDmg + (charElem === 'Cosmos' ? skillScopedArc.passiveUltCosmosDmg : 0) + (combatFactor * skillScopedArc.combatUltDmg);
+                    var nonCrit = sStat * sMult * (dpsDMult + scopedExtra) * defMult * resMult;
                     var crit    = nonCrit * (1 + catCD);
                     var avg     = nonCrit * (1 + (skCR * catCD));
                     var arr = getProp(catSums, sk.cat);
@@ -2197,30 +2206,11 @@ if (!planRow) {
                     skillRowsData: rows, estRotationDps: dps
                 };
             }
-            var snapOut  = computeBuildSnapshot(0);
-            var snapMid  = computeBuildSnapshot(0.5);
-            var snapPeak = computeBuildSnapshot(1.0);
+            var snapOut    = computeBuildSnapshot(0);
+            var snapMid    = computeBuildSnapshot(0.5);
+            var snapPeak   = computeBuildSnapshot(1.0);
             var activeSnap = condSetOn ? snapPeak : snapOut;
-            var finalHP       = activeSnap.finalHP;
-            var finalAtk      = activeSnap.finalAtk;
-            var finalDef      = activeSnap.finalDef;
-            var cycleInt      = activeSnap.cycleInt;
-            var breakInt      = activeSnap.breakInt;
-            var baseCR        = activeSnap.baseCR;
-            var finalCD       = activeSnap.finalCD;
-            var energyRegen   = activeSnap.energyRegen;
-            var healBonus     = activeSnap.healBonus;
-            var genDmgBonus   = activeSnap.genDmgBonus;
-            var animaDmg      = activeSnap.animaDmg;
-            var cosmosDmg     = activeSnap.cosmosDmg;
-            var chaosDmg      = activeSnap.chaosDmg;
-            var lakshanaDmg   = activeSnap.lakshanaDmg;
-            var psycheDmg     = activeSnap.psycheDmg;
-            var incantDmg     = activeSnap.incantDmg;
-            var mentalDmg     = activeSnap.mentalDmg;
-            var defIgnore     = activeSnap.defIgnore;
-            var resIgnore     = activeSnap.resIgnore;
-            var skillRowsData = activeSnap.skillRowsData;
+
             var setBadgeHtml = '<span style="opacity:0.7;">No Cartridge Set Selected</span>';
             if (suitInfo && coreSuit !== 'none') {
                 var hasCondBonus = Object.keys(suitInfo.b4Combat || {}).length > 0;
@@ -2232,25 +2222,28 @@ if (!planRow) {
                 } else {
                     setBadgeHtml = '<span style="opacity:0.75;">' + matchingShapes + '/2 Matching Modules for ' + mw.html.escape(suitInfo.name) + '</span>';
                 }
-            }            var leftDpsTitle = condSetOn ? 'MID-COMBAT AVG DPS' : 'OUT-OF-COMBAT AVG DPS';
+            }
+
+            var leftDpsTitle = condSetOn ? 'MID-COMBAT AVG DPS' : 'OUT-OF-COMBAT AVG DPS';
             var leftDpsSub   = condSetOn ? '~50% Buff Uptime / Half Stacks (15s)' : 'Base &amp; Permanent Passives Only (15s)';
             var leftDpsVal   = condSetOn ? snapMid.estRotationDps : snapOut.estRotationDps;
             var rightDpsVal  = snapPeak.estRotationDps;
+
             var extraStatPills = [];
             var secList = [
                 { label: "Max Stamina", val: Math.floor(charStam), isPct: false },
-                { label: "Charge Efficiency", val: energyRegen, isPct: true },
-                { label: "Healing Bonus", val: healBonus, isPct: true },
-                { label: "Universal DMG Bonus", val: genDmgBonus, isPct: true },
-                { label: "Anima DMG Bonus", val: animaDmg, isPct: true },
-                { label: "Cosmos DMG Bonus", val: cosmosDmg, isPct: true },
-                { label: "Chaos DMG Bonus", val: chaosDmg, isPct: true },
-                { label: "Lakshana DMG Bonus", val: lakshanaDmg, isPct: true },
-                { label: "Psyche DMG Bonus", val: psycheDmg, isPct: true },
-                { label: "Incantation DMG Bonus", val: incantDmg, isPct: true },
-                { label: "Mental DMG Bonus", val: mentalDmg, isPct: true },
-                { label: "Penetration (DEF Ignore)", val: defIgnore, isPct: true },
-                { label: "RES Ignore", val: resIgnore, isPct: true }
+                { label: "Charge Efficiency", val: activeSnap.energyRegen, isPct: true },
+                { label: "Healing Bonus", val: activeSnap.healBonus, isPct: true },
+                { label: "Universal DMG Bonus", val: activeSnap.genDmgBonus, isPct: true },
+                { label: "Anima DMG Bonus", val: activeSnap.animaDmg, isPct: true },
+                { label: "Cosmos DMG Bonus", val: activeSnap.cosmosDmg, isPct: true },
+                { label: "Chaos DMG Bonus", val: activeSnap.chaosDmg, isPct: true },
+                { label: "Lakshana DMG Bonus", val: activeSnap.lakshanaDmg, isPct: true },
+                { label: "Psyche DMG Bonus", val: activeSnap.psycheDmg, isPct: true },
+                { label: "Incantation DMG Bonus", val: activeSnap.incantDmg, isPct: true },
+                { label: "Mental DMG Bonus", val: activeSnap.mentalDmg, isPct: true },
+                { label: "Penetration (DEF Ignore)", val: activeSnap.defIgnore, isPct: true },
+                { label: "RES Ignore", val: activeSnap.resIgnore, isPct: true }
             ];
             secList.forEach(function(item) {
                 if (item.val > 0.0001) {
@@ -2258,7 +2251,7 @@ if (!planRow) {
                     extraStatPills.push('<div style="padding:5px 8px; border-radius:5px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; font-size:0.8em;"><span>' + item.label + '</span><strong style="color:#60a5fa;">' + disp + '</strong></div>');
                 }
             });
-            var tableRowsHtml = skillRowsData.map(function(sr) {
+            var tableRowsHtml = activeSnap.skillRowsData.map(function(sr) {
                 return '<tr style="border-bottom:1px solid rgba(255,255,255,0.06);">' +
                     '<td style="padding:5px 6px;">' + mw.html.escape(sr.label) + ' <span style="opacity:0.65; font-size:0.88em;">(Lv.' + sr.effLv + ')</span></td>' +
                     '<td style="padding:5px 6px; text-align:right; opacity:0.8; font-size:0.9em;">' + mw.html.escape(sr.multText) + '</td>' +
@@ -2267,24 +2260,26 @@ if (!planRow) {
                     '<td style="padding:5px 6px; text-align:right; font-weight:bold; color:#4da6ff;">' + Math.floor(sr.avg).toLocaleString() + '</td>' +
                 '</tr>';
             }).join('');
+
             var outParts = [
-                '<h4 style="margin:0 0 10px 0; color:var(--theme-accent-color,#4da6ff); font-size:1.05em;">5. Final Build Stats &amp; Full-Kit Output</h4>',
+                '<h4 style="margin:0 0 10px 0; color:var(--theme-accent-color,#4da6ff); font-size:1.05em;">6. Final Build Stats &amp; Full-Kit Output</h4>',
+                '<div style="margin-bottom:8px; font-size:0.78em; opacity:0.9;">UI preview: underlying v0.7.0 calculation formulas remain unverified. Not a validated build result.</div>',
                 '<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:8px;">',
-                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">MAX HP</div><div style="font-size:1.15em; font-weight:bold;">' + finalHP.toLocaleString() + '</div></div>',
-                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">TOTAL ATK</div><div style="font-size:1.15em; font-weight:bold;">' + finalAtk.toLocaleString() + '</div></div>',
-                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">TOTAL DEF</div><div style="font-size:1.15em; font-weight:bold;">' + finalDef.toLocaleString() + '</div></div>',
+                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">MAX HP</div><div style="font-size:1.15em; font-weight:bold;">' + activeSnap.finalHP.toLocaleString() + '</div></div>',
+                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">TOTAL ATK</div><div style="font-size:1.15em; font-weight:bold;">' + activeSnap.finalAtk.toLocaleString() + '</div></div>',
+                    '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);"><div style="font-size:0.74em; opacity:0.75;">TOTAL DEF</div><div style="font-size:1.15em; font-weight:bold;">' + activeSnap.finalDef.toLocaleString() + '</div></div>',
                 '</div>',
                 '<div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:8px;">',
                     '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);">',
                         '<div style="display:flex; justify-content:center; align-items:stretch; gap:20px; text-align:center;">',
-                            '<div><div style="font-size:0.72em; opacity:0.75; margin-bottom:2px;">CRIT RATE</div><div style="font-size:1.08em; font-weight:bold;">' + (Math.min(1, Math.max(0, baseCR)) * 100).toFixed(2) + '%</div></div>',
-                            '<div style="border-left:1px solid rgba(255,255,255,0.14); padding-left:20px;"><div style="font-size:0.72em; color:#fbbf24; margin-bottom:2px;">CRIT DMG</div><div style="font-size:1.08em; font-weight:bold; color:#fbbf24;">' + (finalCD * 100).toFixed(2) + '%</div></div>',
+                            '<div><div style="font-size:0.72em; opacity:0.75; margin-bottom:2px;">CRIT RATE</div><div style="font-size:1.08em; font-weight:bold;">' + (Math.min(1, Math.max(0, activeSnap.baseCR)) * 100).toFixed(2) + '%</div></div>',
+                            '<div style="border-left:1px solid rgba(255,255,255,0.14); padding-left:20px;"><div style="font-size:0.72em; color:#fbbf24; margin-bottom:2px;">CRIT DMG</div><div style="font-size:1.08em; font-weight:bold; color:#fbbf24;">' + (activeSnap.finalCD * 100).toFixed(2) + '%</div></div>',
                         '</div>',
                     '</div>',
                     '<div style="padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.04);">',
                         '<div style="display:flex; justify-content:center; align-items:stretch; gap:20px; text-align:center;">',
-                            '<div><div style="font-size:0.72em; opacity:0.75; margin-bottom:2px;">CYCLE INTENSITY</div><div style="font-size:1.08em; font-weight:bold;">' + cycleInt + '</div></div>',
-                            '<div style="border-left:1px solid rgba(255,255,255,0.14); padding-left:20px;"><div style="font-size:0.72em; color:#93c5fd; margin-bottom:2px;">BREAK INTENSITY</div><div style="font-size:1.08em; font-weight:bold; color:#93c5fd;">' + breakInt + '</div></div>',
+                            '<div><div style="font-size:0.72em; opacity:0.75; margin-bottom:2px;">CYCLE INTENSITY</div><div style="font-size:1.08em; font-weight:bold;">' + activeSnap.cycleInt + '</div></div>',
+                            '<div style="border-left:1px solid rgba(255,255,255,0.14); padding-left:20px;"><div style="font-size:0.72em; color:#93c5fd; margin-bottom:2px;">BREAK INTENSITY</div><div style="font-size:1.08em; font-weight:bold; color:#93c5fd;">' + activeSnap.breakInt + '</div></div>',
                         '</div>',
                     '</div>',
                 '</div>',
@@ -2323,11 +2318,11 @@ if (!planRow) {
             ];
             $('#nte-output').html(outParts.join(''));
         }
-              renderCoreSubsUI();
+
+        renderCoreSubsUI();
         updatePiecePreview();
         recalculate();
         renderGrid();
     }
 });
-
 })(jQuery, mediaWiki);

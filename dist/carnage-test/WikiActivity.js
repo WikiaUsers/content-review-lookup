@@ -1,38 +1,72 @@
 /**
  * WikiActivity v2.5
- * 
- * Recreates the legacy (2019) WikiActivity feature on the new Unified
- * Community Platform, with a modernized touch and some upgrades.
- * 
+ *
+ * Recreates the legacy (2019) Special:WikiActivity page on the Unified
+ * Community Platform, with a modernized look and some upgrades.
+ *
+ * This script is a community project and is high-traffic. Please test
+ * changes that affect its users before publishing them.
+ *
+ * Personal customization: logged-in users can create
+ * User:<name>/wikiactivity.js and User:<name>/wikiactivity.css on a
+ * wiki; they are loaded on that wiki's Special:WikiActivity page.
+ *
  * @author Ultimate Dark Carnage
- * @version v2.5.0
+ * @version 2.5.0
+ * @license CC-BY-SA-3.0
  */
-((window, $, mw) => {
-	"use strict";
-	
-	/**
-	 * Sets up the constants needed for the script.
- 	 */
- 	
- 	// The script's name
- 	const NAME = 'WikiActivity';
- 	
- 	// The current version of the WikiActivity script
- 	const VERSION = "v2.5.0";
- 	
- 	// Checks if the proper variables exist
- 	window.rwaOptions = $.extend({}, window.rwaOptions);
- 	window.UCP = $.extend({}, window.UCP);
- 	window.dev = $.extend({}, window.dev);
- 	
- 	// Perform a double-run check
- 	if (window.UCP.WikiActivity || window.waLoaded) return;
- 	
- 	// Sets the loading state to "true"
- 	window.waLoaded = true;
- 	
- 	// MediaWiki configurations
- 	const MWCONFIG = mw.config.get([
+
+/**
+ * Options set by a wiki or user before the script loads.
+ *
+ * @typedef {Object} WikiActivityOptions
+ * @property {number} [limit=50] Entries loaded per page (5–500).
+ * @property {number[]} [namespaces] Namespaces shown in the feed.
+ * @property {boolean} [autoInit=true] Start automatically; otherwise call
+ *  `UCP.WikiActivity.run()`.
+ * @property {string} [themeName="main"] "main", or "classic" for the
+ *  legacy look.
+ * @property {boolean} [showBotEdits=false] Show bot edits.
+ * @property {boolean} [hideMyEdits=false] Hide the current user's edits.
+ * @property {boolean} [showDeleted=false] Show deleted Discussions posts
+ *  to moderators.
+ * @property {string[]|false} [railModules] Built-in rail modules, in order:
+ *  "options", "stats", "images", "users", "pages".
+ * @property {Object<string, Function>} [customRendering] Custom renderers
+ *  by activity type: `function( entry, ui, wa )`.
+ * @property {boolean} [headerLink=false] Point the header's Recent Changes
+ *  links to WikiActivity.
+ * @property {boolean} [refresh=false] Refresh the feed automatically.
+ * @property {number} [refreshDelay=300000] Auto-refresh delay (ms).
+ * @property {number} [timeout=10000] Timeout of each loading step (ms).
+ */
+window.rwaOptions = window.rwaOptions || { };
+
+( ( window, $, mw ) => {
+    "use strict";
+
+    /* ------------------------------------------------------------------ *
+     * Setup
+     * ------------------------------------------------------------------ */
+
+    /** The script's name, used for messages, storage and logging. */
+    const NAME = "WikiActivity";
+
+    /** The current version. */
+    const VERSION = "v2.5.0";
+
+    // Shared namespaces. These are extended, never replaced, so other
+    // scripts keep working with the same objects.
+    window.UCP = window.UCP || { };
+    window.dev = window.dev || { };
+
+    // Do not run twice
+    if ( window.UCP.WikiActivity || window.waLoaded ) return;
+
+    window.waLoaded = true;
+
+    /** MediaWiki configuration values used by the script. */
+    const MW_CONFIG = mw.config.get( [
         "wgCityId",
         "wgNamespaceNumber",
         "wgFormattedNamespaces",
@@ -43,53 +77,73 @@
         "wgUserName",
         "wgUserGroups",
         "wgScriptPath"
-    ]);
-    
-    // Dev scripts this script can use
-    const SCRIPTS = Object.freeze([
+    ] );
+
+    /** Dev scripts the script depends on (window.dev key => article). */
+    const SCRIPTS = new Map( [
         [ "i18n", "u:dev:MediaWiki:I18n-js/code.js" ],
         [ "colors", "u:dev:MediaWiki:Colors/code.js" ],
-        [ "wds", "u:dev:MediaWiki:WDSIcons/code.js" ],
-        `User:${MWCONFIG.wgUserName}/wikiactivity.js`
-    ]);
-    
-    // Stylesheets to load
-    const STYLESHEETS = Object.freeze([
-    	"u:dev:MediaWiki:WikiActivity.css",
-    	`User:${MWCONFIG.wgUserName}/wikiactivity.css`
-    ]);
-    
-    // MediaWiki dependencies
-    const MWDEPS = Object.freeze([
-    	"mediawiki.util",
-    	"mediawiki.api"
-    ]);
-    
-    // Canonical limits for our activity feed
-    const LIMITS = Object.freeze([5, 10, 25, 50, 100, 250, 500]);
-    
-    // The Feeds API limit
+        [ "wds", "u:dev:MediaWiki:WDSIcons/code.js" ]
+    ] );
+
+    /** The script's stylesheet. */
+    const STYLESHEET = "u:dev:MediaWiki:WikiActivity.css";
+
+    /**
+     * The user's personal customization pages, loaded on the
+     * WikiActivity page only (none for logged-out users).
+     */
+    const USER_FILES = Object.freeze( MW_CONFIG.wgUserName ? {
+        script : `User:${MW_CONFIG.wgUserName}/wikiactivity.js`,
+        style : `User:${MW_CONFIG.wgUserName}/wikiactivity.css`
+    } : { } );
+
+    /** ResourceLoader modules the script depends on. */
+    const MW_DEPS = Object.freeze( [ "mediawiki.util", "mediawiki.api" ] );
+
+    /* ------------------------------------------------------------------ *
+     * Constants
+     * ------------------------------------------------------------------ */
+
+    /** Canonical limits for the limit selector */
+    const LIMITS = Object.freeze( [ 5, 10, 25, 50, 100, 250, 500 ] );
+
+    /**
+     * The Feeds (Discussions) API returns at most this many posts per request
+     */
     const MAX_FEED_LIMIT = 100;
-    
-    // Revisions requested per API call
+
+    /** Revisions (with content) requested per API call */
     const REVISION_BATCH = 20;
-    
-    // Titles requested per API call
+
+    /** Titles requested per API call */
     const TITLE_BATCH = 50;
 
-    // Timeout for Discussions requests
+    /** Timeout for Discussions requests */
     const DISCUSSIONS_TIMEOUT = 30 * 1000;
 
-    // Most recent messages shown per Discussions thread
+    /** Most recent messages shown per Discussions thread */
     const MAX_THREAD_POSTS = 5;
 
-    // Rail: the period for "top contributors" and "most edited pages"
+    /** Rail: the period for "top contributors" and "most edited pages" */
     const RAIL_ACTIVITY_DAYS = 7;
 
-    // Rail: items shown in each list
+    /** Rail: items shown in each list */
     const RAIL_LIST_SIZE = 5;
-    
-    // Rail: wiki statistics shown (siteinfo key, message, fallback)
+
+    /** Rail: files shown in the "Recent images" carousel */
+    const RAIL_IMAGES_SIZE = 10;
+
+    /** Rail: the WDS icon beside each module's title */
+    const RAIL_ICONS = Object.freeze( {
+        options : "gear",
+        stats : "activity",
+        images : "images",
+        users : "trophy",
+        pages : "pages"
+    } );
+
+    /** Rail: wiki statistics shown (siteinfo key, message, fallback) */
     const RAIL_STATS = Object.freeze( [
         [ "articles", "wa-rail-stats-articles", "Articles" ],
         [ "pages", "wa-rail-stats-pages", "Pages" ],
@@ -97,9 +151,11 @@
         [ "images", "wa-rail-stats-files", "Files" ],
         [ "activeusers", "wa-rail-stats-users", "Active users" ]
     ] );
-    
-    // Options a user can change from the rail (saved per browser),
-    // with their type
+
+    /**
+     * Options a user can change from the rail (saved per browser),
+     * with their type
+     */
     const PREFERENCE_KEYS = Object.freeze( {
         showBotEdits : "boolean",
         hideMyEdits : "boolean",
@@ -107,14 +163,14 @@
         showDeleted : "boolean",
         themeName : "string"
     } );
-    
-    // The legacy (2019) look; see the classic theme in WikiActivity.css
+
+    /** The legacy (2019) look; see the classic theme in WikiActivity.css */
     const CLASSIC_THEME = "classic";
 
-    // Preferences that apply without reloading the feed
+    /** Preferences that apply without reloading the feed */
     const LIVE_PREFERENCES = Object.freeze( [ "refresh", "themeName" ] );
-    
-    // Namespaces shown on the activity feed
+
+    /** Namespaces shown on the activity feed */
     const SUPPORTED_NAMESPACES = Object.freeze( [
         0, // Article (main)
         1, // Article talk
@@ -131,95 +187,70 @@
         828, // Module
         829 // Module talk
     ] );
-    
-    // Talk namespaces
+
+    /** Talk namespaces */
     const IS_TALK = Object.freeze( [ 3, 5, 111, 829 ] );
 
-    // Comment namespaces
+    /** Comment namespaces */
     const IS_COMMENT = Object.freeze( IS_TALK.concat( 501 ) );
 
-    // Message Wall namespace (only defined when walls are enabled)
+    /** Message Wall namespace (only defined when walls are enabled) */
     const NS_MESSAGE_WALL = 1200;
 
-    // User groups that can block
-    const CAN_BLOCK = Object.freeze( [
-        "sysop",
-        "staff",
-        "wiki-specialist",
-        "soap",
-        "global-discussions-moderator"
-    ] );
-    
-    // User groups that have moderator permissions
-    const IS_MOD = Object.freeze( CAN_BLOCK.concat( "discussion-moderator", "threadmoderator" ) );
 
-    // User groups that can roll back edits
-    const CAN_ROLLBACK = Object.freeze( IS_MOD.concat( "rollback" ) );
-    
-    // Entry/icon type => WDS icon name
+    /** Entry/icon type => WDS icon name */
     const ICON_NAMES = new Map( [
         [ "edit", "pencil" ],
         [ "new", "add" ],
         [ "comment", "comment" ],
         [ "talk", "bubble" ],
         [ "categorize", "tag" ],
+        [ "upload", "image" ],
         [ "diff", "clock" ],
         [ "options", "gear" ],
         [ "more", "more" ]
     ] );
 
-    // Avatar used when a user's avatar cannot be loaded
+    /** English fallbacks for the "edited by" line's messages */
+    const EDITED_FALLBACKS = Object.freeze( {
+        created : "created by",
+        edited : "edited by",
+        uploaded : "uploaded by"
+    } );
+
+    /** Avatar used when a user's avatar cannot be loaded */
     const DEFAULT_AVATAR = "https://vignette.wikia.nocookie.net/messaging/images/1/19/Avatar.jpg/revision/latest";
-    
-    // Activity types that have a subpage, and their aliases
+
+    /** Activity types that have a subpage, and their aliases */
     const SUBPAGE_TYPES = new Map( [
         [ "watchlist", [ "watchlist", "following" ] ],
         [ "feeds", [ "feeds", "discussions" ] ],
         [ "images", [ "images", "files" ] ]
     ] );
-    
-    // The order of the header tabs
+
+    /** The order of the header tabs */
     const TAB_ORDER = Object.freeze( [ "main", "watchlist", "feeds", "images" ] );
-    
-    // Default configuration
+
+    /** Default configuration (see WikiActivityOptions above) */
     const DEFAULTS = Object.freeze( {
-        // The limit of entries to show on the activity feed
         limit : 50,
-        // Namespaces to show
         namespaces : SUPPORTED_NAMESPACES.filter( ( n ) =>
-            conf.wgFormattedNamespaces.hasOwnProperty( n ) ),
-        // Determines whether to initialize the script automatically
+            MW_CONFIG.wgFormattedNamespaces.hasOwnProperty( n ) ),
         autoInit : true,
-        // Sets the WikiActivity theme ("main", or "classic" for the
-        // legacy 2019 look)
         themeName : "main",
-        // Determines whether bot edits should be shown
         showBotEdits : false,
-        // Determines whether the current user's edits should be hidden
         hideMyEdits : false,
-        // Determines whether moderators see deleted Discussions posts
         showDeleted : false,
-        // Rail modules to show, in order ("options", "stats", "users",
-        // "pages"); an empty array hides the built-in modules
-        railModules : [ "options", "stats", "users", "pages" ],
-        // Determines whether the activity feed should be loaded on a module
-        // (reserved; not implemented yet)
-        loadModule : false,
-        // Custom renderers by activity type: function( entry, ui, wa )
+        railModules : [ "options", "stats", "images", "users", "pages" ],
         customRendering : { },
-        // Determines whether the Recent Changes link on the wiki
-        // header should be changed back to Wiki Activity.
-        // Note: This option has been set to false by default for sitewide use.
+        // Off by default for sitewide use
         headerLink : false,
-        // Determines whether the activity feed should automatically refresh
         refresh : false,
-        // Delay for refreshing the activity feed (default: 5 minutes)
         refreshDelay : 5 * 60 * 1000,
-        // Timeout for each loading step of the activity feed
         timeout : 10 * 1000
     } );
 
-    // Magic words that look like templates
+    /** Magic words that look like templates */
     const MAGIC_WORDS = new Set( [
         "!", "=", "PAGENAME", "PAGENAMEE", "FULLPAGENAME", "BASEPAGENAME",
         "ROOTPAGENAME", "SUBPAGENAME", "TALKPAGENAME", "NAMESPACE",
@@ -230,46 +261,48 @@
         "NUMBEROFUSERS", "NUMBEROFEDITS", "REVISIONID", "REVISIONUSER",
         "PAGEID", "TOC", "NOTOC", "FORCETOC", "NOEDITSECTION", "NEWSECTIONLINK"
     ] );
-    
-    const regesc = s => String(s).replace(/[-[\]{}()*+!<=:?.\/\\^$|#\s,]/g, "\\$&");
-    
-    // Parses a date; returns null when invalid
+
+    /* ------------------------------------------------------------------ *
+     * Utilities
+     * ------------------------------------------------------------------ */
+
+    /** Escapes RegExp characters */
+    const regesc = ( s ) => String( s ).replace( /[-[\]{}()*+!<=:?.\/\\^$|#\s,]/g, "\\$&" );
+
+    /** Parses a date; returns null when invalid */
     const parseDate = ( x ) => {
         if ( x === null || x === undefined ) return null;
         const d = x instanceof Date ? x : new Date( x );
         return isNaN( d ) ? null : d;
     };
-    
-    // Checks if the value is a plain object
+
+    /** Checks if the value is a plain object */
     const isPlainObject = ( o ) => Object.prototype.toString.call( o ) === "[object Object]";
 
-    // Removes duplicate values
+    /** Removes duplicate values */
     const unique = ( arr ) => Array.from( new Set( arr ) );
-    
-    // Flattens an array by one level
-    const flatten = arr => "flat" in [] ? arr.flat(1) : [ ].concat.apply( [ ], arr );
-    
-    // Splits an array into chunks
-    const chunk = (arr, size) => {
+
+    /** Splits an array into chunks */
+    const chunk = ( arr, size ) => {
         const out = [ ];
         for ( let i = 0; i < arr.length; i += size ) out.push( arr.slice( i, i + size ) );
         return out;
     };
 
-    // Uppercases the first character
+    /** Uppercases the first character */
     const ucfirst = ( s ) => s.charAt( 0 ).toUpperCase( ) + s.slice( 1 );
 
-    // Normalizes a page name ("foo_bar " => "Foo bar")
+    /** Normalizes a page name ("foo_bar " => "Foo bar") */
     const normalizeName = ( s ) => ucfirst( String( s ).replace( /[ _]+/g, " " ).trim( ) );
 
-    // Converts an object or Map into [ key, value ] pairs
+    /** Converts an object or Map into [ key, value ] pairs */
     const pairs = ( o ) => {
         if ( !o ) return [ ];
         if ( o instanceof Map ) return Array.from( o );
         return Object.keys( o ).map( ( k ) => [ k, o[ k ] ] );
     };
-    
-    // Resolves with `fallback` if the promise takes longer than `ms`
+
+    /** Resolves with `fallback` if the promise takes longer than `ms` */
     const withTimeout = ( promise, ms, fallback ) => new Promise( ( resolve, reject ) => {
         const timer = setTimeout( ( ) => resolve( fallback ), ms );
         promise.then( ( v ) => {
@@ -280,23 +313,28 @@
             reject( e );
         } );
     } );
-    
-    // Resolves when a mw.hook fires (immediately if it already fired)
+
+    /** Resolves when a mw.hook fires (immediately if it already fired) */
     const waitForHook = ( name ) => new Promise( ( resolve ) => {
         mw.hook( name ).add( resolve );
     } );
 
-	const post = ( api, params ) => new Promise( ( resolve, reject ) => {
-        api
-        	.post( params )
-        	.then( resolve )
-        	.catch(( code, result ) => {
-	            const info = result && result.error && result.error.info;
-	            reject( new Error( info ? code + ": " + info : String( code ) ) );
-	        } );
+    /**
+     * Sends an API request with mw.Api#post.
+     *
+     * @param {mw.Api} api
+     * @param {Object} params
+     * @return {Promise<Object>} The response; rejects with a readable Error
+     */
+    const post = ( api, params ) => new Promise( ( resolve, reject ) => {
+        // mw.Api rejects with ( code, result ), not with an Error
+        api.post( params ).then( resolve, ( code, result ) => {
+            const info = result && result.error && result.error.info;
+            reject( new Error( info ? code + ": " + info : String( code ) ) );
+        } );
     } );
-    
-    // Fetches JSON with a timeout
+
+    /** Fetches JSON with a timeout */
     const fetchJSON = ( url, options, timeout ) => {
         const controller = typeof AbortController === "function" ? new AbortController( ) : null;
         const timer = controller ? setTimeout( ( ) => controller.abort( ), timeout ) : null;
@@ -307,29 +345,83 @@
                 if ( !res.ok ) throw new Error( "no-connection" );
                 return res.json( );
             } )
-            .then( ( data ) => {
-                clearTimeout( timer );
-                return data;
-            } )
             .catch( ( e ) => {
-                clearTimeout( timer );
                 throw e.name === "AbortError" ? new Error( "timeout" ) : e;
-            } );
-    };
-    
-    // Checks whether the current user is in any of the groups
-    const isMember = ( groups ) => {
-        const userGroups = conf.wgUserGroups || [ ];
-        return [ ].concat( groups ).some( ( g ) => userGroups.includes( g ) );
+            } )
+            .finally( ( ) => clearTimeout( timer ) );
     };
 
-    // Seconds elapsed since a date
+    /** Logs a non-fatal problem */
+    const warn = ( ...args ) => console.warn( `[${NAME}]`, ...args );
+
+    /** Logs an error */
+    const error = ( ...args ) => console.error( `[${NAME}]`, ...args );
+
+    /* ------------------------------------------------------------------ *
+     * Permissions: what the current user can see and do
+     * ------------------------------------------------------------------ */
+
+    class Permissions {
+        /**
+         * @param {string|null} [userName] The user's name (null when logged out)
+         * @param {string[]} [userGroups] The user's groups
+         */
+        constructor( userName = MW_CONFIG.wgUserName, userGroups = MW_CONFIG.wgUserGroups ) {
+            this.userName = userName || null;
+            this.userGroups = Object.freeze( [ ].concat( userGroups || [ ] ) );
+        }
+
+        /** Checks whether the user is in any of the groups */
+        inGroup( groups ) {
+            return [ ].concat( groups ).some( ( g ) => this.userGroups.includes( g ) );
+        }
+
+        /** Whether the user is logged in (needed for the watchlist and "hide my edits") */
+        get loggedIn( ) {
+            return this.userName !== null;
+        }
+
+        /** Whether the user can block (shows block links) */
+        get canBlock( ) {
+            return this.inGroup( Permissions.GROUPS.block );
+        }
+
+        /** Whether the user moderates Discussions (reported and deleted posts) */
+        get isMod( ) {
+            return this.inGroup( Permissions.GROUPS.mod );
+        }
+
+        /** Whether the user can delete Discussions posts (same as moderators) */
+        get canDelete( ) {
+            return this.isMod;
+        }
+
+        /** Whether the user can roll back edits */
+        get canRollback( ) {
+            return this.inGroup( Permissions.GROUPS.rollback );
+        }
+    }
+
+    /** The user groups behind each permission */
+    Permissions.GROUPS = ( ( ) => {
+        const block = [ "sysop", "staff", "wiki-specialist", "soap", "global-discussions-moderator" ];
+        const mod = block.concat( "discussion-moderator", "threadmoderator" );
+        const rollback = mod.concat( "rollback" );
+
+        return Object.freeze( {
+            block : Object.freeze( block ),
+            mod : Object.freeze( mod ),
+            rollback : Object.freeze( rollback )
+        } );
+    } )( );
+
+    /** Seconds elapsed since a date */
     const secondsSince = ( date ) => {
         const d = parseDate( date );
         return d === null ? null : Math.floor( ( Date.now( ) - d.getTime( ) ) / 1000 );
     };
-    
-    // Time units, largest first: [ unit, length in seconds ]
+
+    /** Time units, largest first: [ unit, length in seconds ] */
     const TIME_UNITS = Object.freeze( [
         [ "year", 365.25 * 24 * 3600 ],
         [ "month", 30.44 * 24 * 3600 ],
@@ -339,10 +431,10 @@
         [ "second", 1 ]
     ] );
 
-    // Below this many seconds, a time is "just now"
+    /** Below this many seconds, a time is "just now" */
     const JUST_NOW = 5;
 
-    // The browser's relative time formatter for the user's language
+    /** The browser's relative time formatter for the user's language */
     let relativeTimeFormat;
 
     const getRelativeTimeFormat = ( ) => {
@@ -360,12 +452,14 @@
         return relativeTimeFormat;
     };
 
-    // Returns a localized "time ago" string (HTML).
-    //
-    // Each unit is worked out from the elapsed seconds and rounded down,
-    // so 90 minutes is "an hour ago" and 47 hours is "a day ago". Uses
-    // the timeago-* messages, falling back to the browser's formatter
-    // (Intl.RelativeTimeFormat) when a message is missing.
+    /**
+     * Returns a localized "time ago" string (HTML).
+     *
+     * Each unit is worked out from the elapsed seconds and rounded down,
+     * so 90 minutes is "an hour ago" and 47 hours is "a day ago". Uses
+     * the timeago-* messages, falling back to the browser's formatter
+     * (Intl.RelativeTimeFormat) when a message is missing.
+     */
     const timeAgo = ( i18n, date ) => {
         const elapsed = secondsSince( date );
 
@@ -395,18 +489,29 @@
             rtf.format( -count, unit ) :
             count + " " + unit + ( count === 1 ? "" : "s" ) + " ago" );
     };
-    
-    const patterns = new Map([
-    	["wikilink", /\[\[([^\[\]\|]+)(?:\|([^\[\]]*))?\]\]/g],
-    	["template", /\{\{\s*([^\{\}\|]+?)\s*(?=[\|\}])/g]
-    ]);
-    
-    // Converts [[links]] in an edit summary into element descriptors
+
+    // Wikitext patterns. The /g ones keep state: reset `lastIndex` first.
+
+    /** [[Target]] or [[Target|text]] */
+    const WIKILINK_PATTERN = /\[\[([^\[\]\|]+)(?:\|([^\[\]]*))?\]\]/g;
+
+    /** The name of a transclusion: {{Name|…}} */
+    const TEMPLATE_PATTERN = /\{\{\s*([^\{\}\|]+?)\s*(?=[\|\}])/g;
+
+    /** Template parameters: {{{1}}} */
+    const PARAMETER_PATTERN = /\{\{\{[^\{\}]*\}\}\}/g;
+
+    /** The section in an edit summary: "/* Heading *\/ text" */
+    const SECTION_PATTERN = /^\/\*\s*(.*?)\s*\*\/\s*(.*)$/;
+
+    /** Converts [[links]] in an edit summary into element descriptors */
     const wikiLinks = ( text ) => {
         const out = [ ];
-        const pattern = PATTERNS.get("wikilink");
+        const pattern = WIKILINK_PATTERN;
         let last = 0;
         let match;
+
+        pattern.lastIndex = 0;
 
         while ( ( match = pattern.exec( text ) ) !== null ) {
             if ( match.index > last ) out.push( text.slice( last, match.index ) );
@@ -426,7 +531,16 @@
 
         return out;
     };
-    
+
+    /* ------------------------------------------------------------------ *
+     * DOM builder
+     *
+     * Builds elements from descriptors:
+     * { type, id, classes, attr, data, props, events, text, html,
+     *   children, condition }
+     * Children may be descriptors, DOM nodes, strings or arrays.
+     * ------------------------------------------------------------------ */
+
     const SVG_NS = "http://www.w3.org/2000/svg";
 
     const SVG_TAGS = new Set( [ "svg", "g", "circle", "path", "rect", "line", "polyline", "polygon", "use" ] );
@@ -509,224 +623,119 @@
 
         return el;
     };
-    
-    class WAStorage {
-    	constructor(prefix = `${NAME}-`) {
-    		this.prefix = prefix;
-    		this.purge();
-    	}
-    	
-    	static parse( s ) {
-            try {
-                return JSON.parse( s );
-            } catch ( e ) {
-                return s;
-            }
+
+    /**
+     * A round avatar descriptor: `className` on the wrapper and
+     * `className-image` on the image.
+     */
+    const avatar = ( className, src, alt, size ) => ( {
+        type : "div",
+        classes : [ className, "wds-avatar" ],
+        children : [ {
+            type : "img",
+            classes : [ className + "-image", "wds-avatar__image" ],
+            attr : { src : src, alt : alt, width : size, height : size, loading : "lazy" }
+        } ]
+    } );
+
+    /* ------------------------------------------------------------------ *
+     * Preferences: options the user changes from the rail, saved per
+     * browser
+     * ------------------------------------------------------------------ */
+
+    const PREFERENCES_KEY = `${NAME}-preferences`;
+
+    const loadPreferences = ( ) => {
+        try {
+            const prefs = JSON.parse( localStorage.getItem( PREFERENCES_KEY ) );
+            return isPlainObject( prefs ) ? prefs : { };
+        } catch ( e ) {
+            return { };
         }
+    };
 
-        static isWrapped( v ) {
-            return v !== null && typeof v === "object" &&
-                v.hasOwnProperty( "expiry" ) && v.hasOwnProperty( "value" );
-        }
+    const savePreferences = ( prefs ) => {
+        try {
+            localStorage.setItem( PREFERENCES_KEY, JSON.stringify( prefs ) );
+        } catch ( e ) { /* storage unavailable */ }
+    };
 
-        static isExpired( v ) {
-            const expiry = parseDate( v.expiry );
-            return expiry === null || expiry.getTime( ) <= Date.now( );
-        }
-        
-        key( k ) {
-            return k === undefined ? "" : this.prefix + k;
-        }
+    /* ------------------------------------------------------------------ *
+     * Pager: loads a list one page at a time, dropping duplicates
+     * ------------------------------------------------------------------ */
 
-        keys( ) {
-            try {
-                return Object
-                	.keys( localStorage )
-                	.filter( ( k ) => k.startsWith( this.prefix ) );
-            } catch ( e ) {
-                return [ ];
-            }
-        }
-
-        // Gets the stored value (expiring values are returned wrapped)
-        get( k ) {
-            const key = this.key( k );
-            if ( key === "" ) return null;
-
-            try {
-                return WAStorage.parse( localStorage.getItem( key ) );
-            } catch ( e ) {
-                return null;
-            }
-        }
-
-        // Sets a value, or several values from an object
-        set( k, v ) {
-            if ( arguments.length === 1 && isPlainObject( k ) ) {
-                return Object.keys( k ).every( ( key ) => this.set( key, k[ key ] ) );
-            }
-
-            const key = this.key( k );
-            if ( key === "" ) return false;
-
-            try {
-                localStorage.setItem( key, JSON.stringify( v ) );
-                return true;
-            } catch ( e ) {
-                return false;
-            }
-        }
-
-        remove( k ) {
-            const key = this.key( k );
-            if ( key === "" ) return;
-
-            try {
-                localStorage.removeItem( key );
-            } catch ( e ) { /* storage unavailable */ }
-        }
-
-        clear( ) {
-            this.keys( ).forEach( ( key ) => {
-                try {
-                    localStorage.removeItem( key );
-                } catch ( e ) { /* storage unavailable */ }
-            } );
-        }
-
-        // Stores values that expire after `d` milliseconds, or at date `d`
-        // (default: two days)
-        store( o, d ) {
-            let expiry;
-
-            if ( typeof d === "number" && isFinite( d ) ) {
-                expiry = new Date( Date.now( ) + Math.abs( d ) );
-            } else {
-                expiry = parseDate( d ) || new Date( Date.now( ) + 2 * 24 * 3600 * 1000 );
-            }
-
-            Object.keys( o ).forEach( ( k ) => {
-                this.set( k, { expiry : expiry.toISOString( ), value : o[ k ] } );
-            } );
-        }
-
-        // Gets a value, unwrapping (and dropping) expiring values
-        fetch( k ) {
-            const v = this.get( k );
-
-            if ( !WAStorage.isWrapped( v ) ) return v;
-
-            if ( WAStorage.isExpired( v ) ) {
-                this.remove( k );
-                return null;
-            }
-
-            return v.value;
-        }
-
-        // Removes all expired values
-        purge( ) {
-            this.keys( ).forEach( ( key ) => {
-                const k = key.slice( this.prefix.length );
-                const v = this.get( k );
-
-                if ( WAStorage.isWrapped( v ) && WAStorage.isExpired( v ) ) this.remove( k );
-            } );
-        }
-    }
-    
     class Pager {
-        constructor( options ) {
-            const o = Object.assign( {
-                // Function( continueToken|null ) => Promise<API response>
-                fetch : null,
-                // The key of the list in response.query (e.g. "recentchanges")
-                listKey : "",
-                // The continuation key in response.continue (e.g. "rccontinue")
-                continueKey : "",
-                // Returns a unique key per item, used to drop duplicates
-                getKey : ( item ) => item.rcid || item.revid
-            }, options );
-
-            if ( typeof o.fetch !== "function" ) {
-                throw new TypeError( "Pager: 'fetch' must be a function" );
-            }
-
-            this._fetch = o.fetch;
-            this._getKey = o.getKey;
-            this.listKey = o.listKey;
-            this.continueKey = o.continueKey;
-            this._generation = 0;
-
-            this.reset( );
+        /**
+         * @param {Object} o
+         * @param {Function} o.fetch `( cursor ) => Promise<response>`; the
+         *  cursor is null for the first page
+         * @param {Function} o.read `( response, cursor ) => { items, next }`;
+         *  `next` is the cursor of the following page, or null at the end
+         * @param {Function} o.getKey Returns a unique key per item
+         */
+        constructor( o ) {
+            this.fetch = o.fetch;
+            this.read = o.read;
+            this.getKey = o.getKey;
+            this.cursor = null;
+            this.done = false;
+            this.pending = null;
+            this.seen = new Set( );
         }
 
-        // Whether there are more pages to load
+        /** Whether there are more pages to load */
         get hasMore( ) {
             return !this.done;
         }
 
-        // Whether a request is in progress
+        /** Whether a request is in progress */
         get busy( ) {
-            return this._pending !== null;
+            return this.pending !== null;
         }
 
-        // Returns the pager to its initial state
-        reset( ) {
-            this._generation++;
-            this.page = 0;
-            this.done = false;
-            this.continueToken = null;
-            this._seen = new Set( );
-            this._pending = null;
-        }
-
-        // Fetches the next page and resolves with its new (unseen) items
+        /** Fetches the next page and resolves with its new (unseen) items */
         next( ) {
-            if ( this._pending ) return this._pending;
+            if ( this.pending ) return this.pending;
             if ( this.done ) return Promise.resolve( [ ] );
 
-            const generation = this._generation;
-            const token = this.page === 0 ? null : this.continueToken;
+            const cursor = this.cursor;
 
-            this._pending = Promise.resolve( this._fetch( token ) )
+            this.pending = Promise.resolve( this.fetch( cursor ) )
                 .then( ( response ) => {
-                    // The pager was reset while this request was in flight
-                    if ( generation !== this._generation ) return [ ];
-                    return this._handle( response );
+                    const page = this.read( response, cursor );
+
+                    this.cursor = page.next === undefined ? null : page.next;
+                    this.done = this.cursor === null;
+
+                    return page.items.filter( ( item ) => this.isNew( item ) );
                 } )
                 .finally( ( ) => {
-                    if ( generation === this._generation ) this._pending = null;
+                    this.pending = null;
                 } );
 
-            return this._pending;
+            return this.pending;
         }
 
-        _handle( response ) {
-            if ( !response || response.error ) {
-                const info = response && response.error ?
-                    response.error.info : "empty response";
-                throw new Error( "Pager: " + info );
-            }
+        isNew( item ) {
+            const key = this.getKey( item );
 
-            const list = ( response.query && response.query[ this.listKey ] ) || [ ];
-            const token = response.continue && response.continue[ this.continueKey ];
+            if ( key === undefined || key === null ) return true;
+            if ( this.seen.has( key ) ) return false;
 
-            this.page++;
-            this.continueToken = token || null;
-            this.done = !token;
-
-            return list.filter( ( item ) => {
-                const key = this._getKey( item );
-
-                if ( key === undefined || key === null ) return true;
-                if ( this._seen.has( key ) ) return false;
-
-                this._seen.add( key );
-                return true;
-            } );
+            this.seen.add( key );
+            return true;
         }
     }
+
+    /** A Pager `read` function for a MediaWiki API list query */
+    const readApiList = ( listKey, continueKey ) => ( response ) => {
+        if ( !response ) throw new Error( "empty response" );
+
+        return {
+            items : ( response.query && response.query[ listKey ] ) || [ ],
+            next : ( response.continue && response.continue[ continueKey ] ) || null
+        };
+    };
 
     /* ------------------------------------------------------------------ *
      * WikitextScanner: finds categories, files and templates in wikitext
@@ -734,26 +743,25 @@
 
     class WikitextScanner {
         constructor( ) {
-            this.categoryPrefix = conf.wgFormattedNamespaces[ 14 ];
-            this.filePrefix = conf.wgFormattedNamespaces[ 6 ];
-            this.templatePrefix = conf.wgFormattedNamespaces[ 10 ];
+            this.categoryPrefix = MW_CONFIG.wgFormattedNamespaces[ 14 ];
+            this.filePrefix = MW_CONFIG.wgFormattedNamespaces[ 6 ];
+            this.templatePrefix = MW_CONFIG.wgFormattedNamespaces[ 10 ];
             this.categoryPattern = WikitextScanner.linkPattern( 14 );
             this.filePattern = WikitextScanner.linkPattern( 6 );
-            this.templatePattern = /\{\{\s*([^\{\}\|]+?)\s*(?=[\|\}])/g;
         }
 
-        // All local names and aliases of a namespace (e.g. File, Image)
+        /** All local names and aliases of a namespace (e.g. File, Image) */
         static namespaceNames( id ) {
-            const ids = conf.wgNamespaceIds || { };
+            const ids = MW_CONFIG.wgNamespaceIds || { };
             const names = Object.keys( ids ).filter( ( k ) => ids[ k ] === id );
 
-            if ( conf.wgFormattedNamespaces[ id ] ) names.push( conf.wgFormattedNamespaces[ id ] );
+            if ( MW_CONFIG.wgFormattedNamespaces[ id ] ) names.push( MW_CONFIG.wgFormattedNamespaces[ id ] );
 
             return unique( names.map( ( n ) => n.replace( /_/g, " " ).toLowerCase( ) ) )
                 .filter( Boolean );
         }
 
-        // Matches [[Namespace:Name|...]] links, capturing the name
+        /** Matches [[Namespace:Name|...]] links, capturing the name */
         static linkPattern( id ) {
             const names = WikitextScanner.namespaceNames( id )
                 .map( ( n ) => n.split( /[ _]+/ ).map( regesc ).join( "[ _]+" ) );
@@ -785,12 +793,12 @@
                 .map( ( n ) => this.filePrefix + ":" + normalizeName( n ) ) );
         }
 
-        // Returns the full titles of transcluded templates/pages
+        /** Returns the full titles of transcluded templates/pages */
         templates( text ) {
             // Removes template parameters ({{{1}}})
-            const stripped = text.replace( /\{\{\{[^\{\}]*\}\}\}/g, "" );
+            const stripped = text.replace( PARAMETER_PATTERN, "" );
 
-            return unique( WikitextScanner.matchAll( this.templatePattern, stripped )
+            return unique( WikitextScanner.matchAll( TEMPLATE_PATTERN, stripped )
                 .map( ( raw ) => this.templateTitle( raw ) )
                 .filter( Boolean ) );
         }
@@ -809,31 +817,31 @@
 
             if ( colon > -1 ) {
                 const prefix = name.slice( 0, colon ).trim( ).replace( / /g, "_" ).toLowerCase( );
-                const ns = ( conf.wgNamespaceIds || { } )[ prefix ];
+                const ns = ( MW_CONFIG.wgNamespaceIds || { } )[ prefix ];
 
                 // Not a namespace, so it is a parser function ({{lc:...}})
                 if ( ns === undefined ) return null;
 
-                const formatted = conf.wgFormattedNamespaces[ ns ];
+                const formatted = MW_CONFIG.wgFormattedNamespaces[ ns ];
 
                 return ( formatted ? formatted + ":" : "" ) + normalizeName( name.slice( colon + 1 ) );
             }
 
             return this.templatePrefix + ":" + normalizeName( name );
         }
-
-        // Display name of a template title
-        templateName( title ) {
-            const prefix = this.templatePrefix + ":";
-            return title.startsWith( prefix ) ? title.slice( prefix.length ) : title;
-        }
     }
+
+    /** Display name of a template title ("Template:Foo" => "Foo") */
+    const templateName = ( title ) => {
+        const prefix = MW_CONFIG.wgFormattedNamespaces[ 10 ] + ":";
+        return title.startsWith( prefix ) ? title.slice( prefix.length ) : title;
+    };
 
     /* ------------------------------------------------------------------ *
      * Avatars
      * ------------------------------------------------------------------ */
 
-    // User ID => Promise<avatar URL>
+    /** User ID => Promise<avatar URL> */
     const AVATAR_CACHE = new Map( );
 
     const fetchAvatar = ( userid, timeout ) => {
@@ -865,17 +873,13 @@
      * ChangesSource: Recent Changes and Watchlist entries
      * ------------------------------------------------------------------ */
 
-    class ChangesSource {
+    /** The base of every source: loads entries through `this.pager` */
+    class Source {
+        /**
+         * @param {WikiActivity} wa
+         */
         constructor( wa ) {
             this.wa = wa;
-            this.isWatchlist = wa.type === "watchlist";
-            this.scanner = new WikitextScanner( );
-
-            this.pager = new Pager( {
-                fetch : ( cont ) => apiPost( wa.api, this.query( cont ) ),
-                listKey : this.isWatchlist ? "watchlist" : "recentchanges",
-                continueKey : this.isWatchlist ? "wlcontinue" : "rccontinue"
-            } );
         }
 
         get hasMore( ) {
@@ -885,8 +889,57 @@
         get busy( ) {
             return this.pager.busy;
         }
+    }
 
-        // Builds the list query
+    class ChangesSource extends Source {
+        constructor( wa ) {
+            super( wa );
+            this.isWatchlist = wa.type === "watchlist";
+            this.pager = new Pager( Object.assign( {
+                fetch : ( cont ) => post( this.wa.api, this.query( cont ) ),
+                getKey : ( item ) => item.rcid || item.revid
+            }, this.pagerOptions( ) ) );
+        }
+
+        /** How to read this source's list query */
+        pagerOptions( ) {
+            return {
+                read : this.isWatchlist ?
+                    readApiList( "watchlist", "wlcontinue" ) :
+                    readApiList( "recentchanges", "rccontinue" )
+            };
+        }
+
+        /** Finds categories, files and templates in revisions (created when first needed) */
+        get scanner( ) {
+            if ( !this._scanner ) this._scanner = new WikitextScanner( );
+            return this._scanner;
+        }
+
+        /** The fields shared by Recent Changes, Watchlist and upload entries */
+        static baseEntry( item ) {
+            return {
+                title : item.title,
+                ns : item.ns,
+                user : item.user || "",
+                userid : item.userid || 0,
+                anon : Boolean( item.anon ) || !item.userid,
+                revid : 0,
+                oldid : 0,
+                timestamp : parseDate( item.timestamp ),
+                section : "",
+                summary : "",
+                isTalk : false,
+                isComment : false,
+                categories : [ ],
+                templates : [ ],
+                files : [ ],
+                images : [ ],
+                avatar : DEFAULT_AVATAR
+            };
+        }
+
+        /** Builds the list query */
         query( cont ) {
             const wa = this.wa;
             const p = this.isWatchlist ? "wl" : "rc";
@@ -899,54 +952,40 @@
                 list : this.isWatchlist ? "watchlist" : "recentchanges"
             };
 
-            if ( wa.hideMyEdits && conf.wgUserName ) params[ p + "excludeuser" ] = conf.wgUserName;
+            if ( wa.hideMyEdits && wa.permissions.loggedIn ) params[ p + "excludeuser" ] = wa.permissions.userName;
 
-            params[ p + "prop" ] = [ "comment", "timestamp", "user", "title", "userid", "ids" ];
-            params[ p + "type" ] = [ "categorize", "edit", "new" ];
-            params[ p + "dir" ] = "older";
-            params[ p + "show" ] = show;
-            params[ p + "limit" ] = wa.limit;
-            params[ p + "namespace" ] = wa.namespaces;
+            params[ `${p}prop` ] = [ "comment", "timestamp", "user", "title", "userid", "ids" ];
+            params[ `${p}type` ] = [ "categorize", "edit", "new" ];
+            params[ `${p}dir` ] = "older";
+            params[ `${p}show` ] = show;
+            params[ `${p}limit` ] = wa.limit;
+            params[ `${p}namespace` ] = wa.namespaces;
 
-            if ( cont ) params[ p + "continue" ] = cont;
+            if ( cont ) params[ `${p}continue` ] = cont;
 
             return params;
         }
 
-        // Loads the next page of entries
+        /** Loads the next page of entries */
         next( ) {
             return this.pager.next( ).then( ( items ) => this.enrich( items.map( ( item ) => this.createEntry( item ) ) ) );
         }
 
-        // Creates the basic entry from a list item
+        /** Creates the basic entry from a list item */
         createEntry( item ) {
-            const ns = item.ns;
             const isCategorize = item.type === "categorize";
 
-            const entry = {
+            const entry = Object.assign( ChangesSource.baseEntry( item ), {
                 kind : "change",
                 type : item.type,
                 trueType : item.type,
-                title : item.title,
-                ns : ns,
-                user : item.user || "",
-                userid : item.userid || 0,
-                anon : Boolean( item.anon ) || !item.userid,
                 // Categorization entries refer to the categorized page's
                 // revision, so they get no diff
                 revid : isCategorize ? 0 : ( item.revid || 0 ),
                 oldid : isCategorize ? 0 : ( item.old_revid || 0 ),
-                timestamp : parseDate( item.timestamp ),
-                section : "",
-                summary : "",
-                isTalk : IS_TALK.includes( ns ),
-                isComment : IS_COMMENT.includes( ns ),
-                categories : [ ],
-                templates : [ ],
-                files : [ ],
-                images : [ ],
-                avatar : DEFAULT_AVATAR
-            };
+                isTalk : IS_TALK.includes( item.ns ),
+                isComment : IS_COMMENT.includes( item.ns )
+            } );
 
             this.parseComment( entry, item.comment || "" );
 
@@ -959,7 +998,7 @@
             return entry;
         }
 
-        // Splits the edit summary into section and text
+        /** Splits the edit summary into section and text */
         parseComment( entry, comment ) {
             let text = comment.trim( );
 
@@ -971,7 +1010,7 @@
                 }
             }
 
-            const section = /^\/\*\s*(.*?)\s*\*\/\s*(.*)$/.exec( text );
+            const section = SECTION_PATTERN.exec( text );
 
             if ( section ) {
                 entry.section = section[ 1 ];
@@ -981,32 +1020,36 @@
             entry.summary = text;
         }
 
-        // Adds categories, templates, images and avatars to the entries.
-        // Each step is optional: failures leave the defaults in place.
-        enrich( entries ) {
-            const timeout = this.wa.timeout;
-
-            const step = ( fn ) => withTimeout( fn( entries ), timeout, null )
-                .catch( ( e ) => console.warn( "[" + NAME + "]", e ) );
-
-            return step( ( list ) => this.addRevisionData( list ) )
-                .then( ( ) => step( ( list ) => this.addImages( list ) ) )
-                .then( ( ) => step( ( list ) => this.addAvatars( list ) ) )
-                .then( ( ) => entries.map( ( entry ) => this.finalize( entry ) ) );
+        /** The enrichment steps, run in order */
+        enrichSteps( ) {
+            return [ this.addRevisionData, this.addImages, this.addAvatars ];
         }
 
-        // Compares each revision with the previous one, in batches
+        /**
+         * Adds categories, templates, images and avatars to the entries.
+         * Each step is optional: failures and timeouts leave the defaults
+         * in place.
+         */
+        enrich( entries ) {
+            const steps = this.enrichSteps( ).reduce( ( done, step ) => done.then( ( ) =>
+                withTimeout( step.call( this, entries ), this.wa.timeout, null ).catch( warn )
+            ), Promise.resolve( ) );
+
+            return steps.then( ( ) => entries.map( ( entry ) => this.finalize( entry ) ) );
+        }
+
+        /** Compares each revision with the previous one, in batches */
         addRevisionData( entries ) {
             const targets = entries.filter( ( e ) => e.revid );
 
-            const revids = unique( flatten( targets.map( ( e ) =>
-                e.oldid ? [ e.oldid, e.revid ] : [ e.revid ] ) ) );
+            const revids = unique( targets.map( ( e ) =>
+                e.oldid ? [ e.oldid, e.revid ] : [ e.revid ] ).flat( ) );
 
             if ( !revids.length ) return Promise.resolve( );
 
             const contents = new Map( );
 
-            const requests = chunk( revids, REVISION_BATCH ).map( ( ids ) => apiPost( this.wa.api, {
+            const requests = chunk( revids, REVISION_BATCH ).map( ( ids ) => post( this.wa.api, {
                 action : "query",
                 prop : "revisions",
                 revids : ids,
@@ -1022,14 +1065,14 @@
                         contents.set( rev.revid, { model : main.contentmodel, text : main.content } );
                     }
                 } ) );
-            } ).catch( ( e ) => console.warn( "[" + NAME + "]", e ) ) );
+            } ).catch( warn ) );
 
             return Promise.all( requests ).then( ( ) => {
                 targets.forEach( ( entry ) => this.diffEntry( entry, contents ) );
             } );
         }
 
-        // Finds what an edit added
+        /** Finds what an edit added */
         diffEntry( entry, contents ) {
             const current = contents.get( entry.revid );
 
@@ -1058,15 +1101,15 @@
             }
         }
 
-        // Fetches image URLs for added files, in batches
+        /** Fetches image URLs for added files, in batches */
         addImages( entries ) {
-            const files = unique( flatten( entries.map( ( e ) => e.files ) ) );
+            const files = unique( entries.map( ( e ) => e.files ).flat( ) );
 
             if ( !files.length ) return Promise.resolve( );
 
             const info = new Map( );
 
-            const requests = chunk( files, TITLE_BATCH ).map( ( titles ) => apiPost( this.wa.api, {
+            const requests = chunk( files, TITLE_BATCH ).map( ( titles ) => post( this.wa.api, {
                 action : "query",
                 prop : "imageinfo",
                 iiprop : "url",
@@ -1091,7 +1134,7 @@
 
                     if ( normalized.has( page.title ) ) info.set( normalized.get( page.title ), image );
                 } );
-            } ).catch( ( e ) => console.warn( "[" + NAME + "]", e ) ) );
+            } ).catch( warn ) );
 
             return Promise.all( requests ).then( ( ) => {
                 entries.forEach( ( entry ) => {
@@ -1109,7 +1152,7 @@
                 } ) ) );
         }
 
-        // Adds the display properties
+        /** Adds the display properties */
         finalize( entry ) {
             entry.icon = ICON_NAMES.has( entry.type ) ? entry.type : "edit";
             entry.editedKey = entry.trueType === "new" ? "created" : "edited";
@@ -1121,74 +1164,104 @@
     }
 
     /* ------------------------------------------------------------------ *
+     * ImagesSource: file uploads (the upload log)
+     * ------------------------------------------------------------------ */
+
+    class ImagesSource extends ChangesSource {
+        pagerOptions( ) {
+            return { read : readApiList( "logevents", "lecontinue" ), getKey : ( item ) => item.logid };
+        }
+
+        /** Builds the upload log query */
+        query( cont ) {
+            const params = {
+                action : "query",
+                list : "logevents",
+                letype : "upload",
+                leprop : [ "ids", "title", "type", "user", "userid", "timestamp", "comment" ],
+                ledir : "older",
+                lelimit : this.wa.limit
+            };
+
+            if ( cont ) params.lecontinue = cont;
+
+            return params;
+        }
+
+        /** Creates an entry from an upload log event */
+        createEntry( item ) {
+            return Object.assign( ChangesSource.baseEntry( item ), {
+                kind : "upload",
+                type : "upload",
+                // "upload", "overwrite" (a new version) or "revert"
+                trueType : item.action || "upload",
+                logid : item.logid,
+                summary : ( item.comment || "" ).trim( ),
+                files : [ item.title ]
+            } );
+        }
+
+        /** Uploads need thumbnails and avatars, but no revision content */
+        enrichSteps( ) {
+            return [ this.addImages, this.addAvatars ];
+        }
+
+        finalize( entry ) {
+            entry.icon = "upload";
+            entry.editedKey = "uploaded";
+            entry.hasDiff = false;
+            entry.summaryKey = "summary";
+            return entry;
+        }
+    }
+
+    /* ------------------------------------------------------------------ *
      * DiscussionsSource: Discussions posts
      * ------------------------------------------------------------------ */
 
-    class DiscussionsSource {
+    class DiscussionsSource extends Source {
         constructor( wa ) {
-            this.wa = wa;
-            this.page = 0;
-            this.done = false;
-            this._pending = null;
-            this._seen = new Set( );
-        }
-
-        get hasMore( ) {
-            return !this.done;
-        }
-
-        get busy( ) {
-            return this._pending !== null;
+            super( wa );
+            // The cursor is the page number (null for the first page)
+            this.pager = new Pager( {
+                fetch : ( page ) => this.fetchPage( page || 0 ),
+                read : ( data, page ) => this.readPage( data, page || 0 ),
+                getKey : ( post ) => post.id
+            } );
         }
 
         get limit( ) {
-            return Math.min( this.wa.limit, MAX_DISCUSSIONS_LIMIT );
+            return Math.min( this.wa.limit, MAX_FEED_LIMIT );
         }
 
+        /** Loads the next page of posts, grouped by thread */
         next( ) {
-            if ( this._pending ) return this._pending;
-            if ( this.done ) return Promise.resolve( [ ] );
-
-            this._pending = this.fetchPage( this.page )
-                .then( ( data ) => {
-                    const embedded = ( data && data._embedded ) || { };
-                    const posts = embedded[ "doc:posts" ] || [ ];
-                    const links = data && data._links;
-
-                    this.page++;
-                    this.done = links ? !links.next : posts.length < this.limit;
-
-                    const entries = posts
-                        .filter( ( post ) => {
-                            if ( this._seen.has( post.id ) ) return false;
-                            this._seen.add( post.id );
-                            return true;
-                        } )
-                        .map( ( post ) => {
-                            try {
-                                return this.createEntry( post );
-                            } catch ( e ) {
-                                console.warn( "[" + NAME + "] Failed to load post", post, e );
-                                return null;
-                            }
-                        } )
-                        .filter( Boolean );
-
-                    return DiscussionsSource.groupThreads( entries );
+            return this.pager.next( ).then( ( posts ) => DiscussionsSource.groupThreads( posts
+                .map( ( post ) => {
+                    try {
+                        return this.createEntry( post );
+                    } catch ( e ) {
+                        warn( "Failed to load post", post, e );
+                        return null;
+                    }
                 } )
-                .finally( ( ) => {
-                    this._pending = null;
-                } );
+                .filter( Boolean ) ) );
+        }
 
-            return this._pending;
+        readPage( data, page ) {
+            const posts = ( data && data._embedded && data._embedded[ "doc:posts" ] ) || [ ];
+            const links = data && data._links;
+            const more = links ? Boolean( links.next ) : posts.length >= this.limit;
+
+            return { items : posts, next : more ? page + 1 : null };
         }
 
         fetchPage( page ) {
             const wa = this.wa;
-            const url = new URL( "/discussion/" + conf.wgCityId + "/posts", "https://services.fandom.com" );
+            const url = new URL( "/discussion/" + MW_CONFIG.wgCityId + "/posts", "https://services.fandom.com" );
 
             // Moderators see deleted posts if they opted in
-            const viewableOnly = !( wa.isMod && wa.showDeleted );
+            const viewableOnly = !( wa.permissions.isMod && wa.showDeleted );
 
             url.searchParams.set( "limit", this.limit );
             url.searchParams.set( "page", page );
@@ -1200,8 +1273,10 @@
             }, DISCUSSIONS_TIMEOUT );
         }
 
-        // Groups posts by thread, like the legacy feed. Each thread lists
-        // its most recent messages, oldest first.
+        /**
+         * Groups posts by thread, like the legacy feed. Each thread lists
+         * its most recent messages, oldest first.
+         */
         static groupThreads( posts ) {
             const threads = new Map( );
 
@@ -1250,7 +1325,7 @@
             } );
         }
 
-        // Fixes Discussions avatar URLs
+        /** Fixes Discussions avatar URLs */
         static avatarURL( avatar ) {
             if ( !avatar ) return DEFAULT_AVATAR;
 
@@ -1289,7 +1364,7 @@
                     ( thread.tags || [ ] ).map( ( t ) => t.articleTitle ).filter( Boolean ),
                 // Total messages in the thread, when the API provides it
                 threadPostCount : Number( thread.postCount ) || 0,
-                isReported : this.wa.isMod ? Boolean( post.isReported ) : null,
+                isReported : this.wa.permissions.isMod ? Boolean( post.isReported ) : null,
                 isLocked : Boolean( thread.isLocked ),
                 isMessageDeleted : Boolean( post.isDeleted ),
                 isThreadDeleted : Boolean( thread.isDeleted ),
@@ -1317,12 +1392,10 @@
         constructor( wa ) {
             this.wa = wa;
             this.entriesLoaded = false;
-            this.tabsAdded = false;
-            this.scanner = new WikitextScanner( );
 
             this.header = build( { type : "header", id : "activity-feed-header", classes : [ "activity-feed-header" ] } );
             this.content = build( { type : "div", id : "activity-feed-content", classes : [ "activity-feed-content" ] } );
-            this.rail = build( { type : "aside", id : "activity-feed-rail", classes : [ "activity-feed-rail", "WikiaRail" ] } );
+            this.rail = build( { type : "aside", id : "activity-feed-rail", classes : [ "activity-feed-rail" ] } );
 
             this.wrapper = build( {
                 type : "section",
@@ -1333,7 +1406,7 @@
 
             this.el = build( {
                 type : "div",
-                id : "Feed",
+                id : "activity-feed",
                 classes : [ "activity-feed" ],
                 children : [ this.header, this.wrapper ]
             } );
@@ -1361,12 +1434,6 @@
 
         /* Helpers */
 
-        // Kept for compatibility: createElement( type, options )
-        createElement( type, options ) {
-            if ( typeof type !== "string" ) return build( type );
-            return build( Object.assign( { }, options, { type : type } ) );
-        }
-
         destroy( ) {
             clearInterval( this.clock );
             document.removeEventListener( "click", this.onDocumentClick );
@@ -1374,44 +1441,59 @@
             this.el.remove( );
         }
 
+        /** Removes an element's children (an element or a selector; default: the feed) */
         empty( el = this.el ) {
             const target = typeof el === "string" ? document.querySelector( el ) : el;
-            while ( target && target.firstChild ) target.removeChild( target.firstChild );
+            if ( target ) target.replaceChildren( );
         }
 
-        appendTo( el ) {
-            if ( el instanceof Element ) el.append( this.el );
+        msg( ...args ) {
+            return this.wa.msg( ...args );
         }
 
-        msg( ) {
-            return this.wa.msg.apply( this.wa, arguments );
-        }
-
+        /** A WDS icon by entry/icon type (see ICON_NAMES), or null */
         getIcon( name ) {
-            if ( !ICON_NAMES.has( name ) ) return null;
+            return ICON_NAMES.has( name ) ? this.wdsIcon( ICON_NAMES.get( name ) ) : null;
+        }
 
+        /** A WDS icon by its own name, or null */
+        wdsIcon( name ) {
             try {
-                return this.wa.wds.icon( ICON_NAMES.get( name ) );
+                return this.wa.wds.icon( name );
             } catch ( e ) {
                 return null;
             }
         }
 
-        // A titled section (summary, categories, templates, images)
+        /** The round icon beside an entry */
+        iconContainer( name, icon ) {
+            return {
+                type : "div",
+                classes : [ "activity-feed-icon-container" ],
+                data : { icon : name },
+                children : [ {
+                    type : "span",
+                    classes : [ "activity-feed-icon-wrapper" ],
+                    children : [ icon ]
+                } ]
+            };
+        }
+
+        /** A titled section (summary, categories, templates, images) */
         section( name, titleHTML, children ) {
             return {
                 type : "section",
-                classes : [ "activity-feed-section", "feed-section", "feed-section__" + name ],
+                classes : [ "activity-feed-section" ],
                 data : { type : name },
                 children : [
                     {
                         type : "div",
-                        classes : [ "activity-feed-section-title", "feed-section__title" ],
+                        classes : [ "activity-feed-section-title" ],
                         html : titleHTML
                     },
                     {
                         type : "div",
-                        classes : [ "activity-feed-section-field", "feed-section__field" ],
+                        classes : [ "activity-feed-section-field" ],
                         children : children
                     }
                 ]
@@ -1434,12 +1516,12 @@
 
             this.headerTabs = build( {
                 type : "nav",
-                classes : [ "FeedTabsContainer", "activity-feed-header-section" ]
+                classes : [ "activity-feed-tabs-container", "activity-feed-header-section" ]
             } );
 
             this.dropdownToggle = build( {
                 type : "div",
-                classes : [ "FeedDropdown" ],
+                classes : [ "activity-feed-dropdown" ],
                 attr : {
                     role : "button",
                     tabindex : "0",
@@ -1460,30 +1542,30 @@
 
             this.dropdown = build( {
                 type : "section",
-                classes : [ "FeedDropdownContent" ],
+                classes : [ "activity-feed-dropdown-content" ],
                 children : [ {
                     type : "div",
-                    classes : [ "FeedLimitContainer", "FeedSelect" ],
+                    classes : [ "activity-feed-limit-container", "activity-feed-select" ],
                     children : [
                         {
                             type : "nav",
-                            classes : [ "FeedLimitNav", "FeedSelectDropdown" ],
+                            classes : [ "activity-feed-limit-nav", "activity-feed-select-dropdown" ],
                             children : [
                                 {
                                     type : "span",
-                                    classes : [ "FeedLimitCounter", "FeedSelectLabel" ],
+                                    classes : [ "activity-feed-limit-counter", "activity-feed-select-label" ],
                                     text : String( this.wa.limit )
                                 },
                                 {
                                     type : "ul",
-                                    classes : [ "FeedLimits", "FeedSelectList" ],
+                                    classes : [ "activity-feed-limits", "activity-feed-select-list" ],
                                     children : LIMITS.map( ( limit ) => this.renderLimit( limit ) )
                                 }
                             ]
                         },
                         {
                             type : "span",
-                            classes : [ "FeedLimitDesc", "FeedSelectDesc" ],
+                            classes : [ "activity-feed-limit-desc", "activity-feed-select-desc" ],
                             text : this.msg( "wa-limit-desc" ).plain( )
                         }
                     ]
@@ -1492,7 +1574,7 @@
 
             this.headerOptions = build( {
                 type : "nav",
-                classes : [ "FeedOptions", "FeedHeaderSection" ],
+                classes : [ "activity-feed-options", "activity-feed-header-section" ],
                 children : [ this.dropdownToggle, this.dropdown ]
             } );
 
@@ -1502,7 +1584,7 @@
         renderLimit( limit ) {
             return {
                 type : "li",
-                classes : [ "FeedSelectListItem", "FeedLimit" ],
+                classes : [ "activity-feed-select-list-item", "activity-feed-limit" ],
                 attr : { "aria-selected" : String( limit === this.wa.limit ) },
                 text : String( limit ),
                 events : {
@@ -1570,29 +1652,23 @@
 
         setTheme( name = this.wa.themeName ) {
             Array.from( this.el.classList )
-                .filter( ( c ) => c !== "Feed" )
+                .filter( ( c ) => c !== "activity-feed" )
                 .forEach( ( c ) => this.el.classList.remove( c ) );
 
-            this.el.classList.add( "Feed__theme-" + name );
+            this.el.classList.add( "activity-feed-theme-" + name );
             this.el.dataset.theme = name;
-        }
-
-        setLimit( n ) {
-            const counter = this.el.querySelector( ".FeedLimitCounter" );
-            if ( counter ) counter.textContent = n;
         }
 
         addHeaderTabs( tabs ) {
             this.tabs = build( {
                 type : "ul",
-                id : "FeedTabs",
-                classes : [ "FeedTabs" ],
+                id : "activity-feed-tabs",
+                classes : [ "activity-feed-tabs" ],
                 children : tabs.map( ( tab ) => this.renderTab( tab ) )
             } );
 
             this.empty( this.headerTabs );
             this.headerTabs.append( this.tabs );
-            this.tabsAdded = true;
         }
 
         renderTab( tab ) {
@@ -1601,11 +1677,11 @@
 
             return {
                 type : "li",
-                classes : isCurrent ? [ "FeedTab", "current" ] : [ "FeedTab" ],
+                classes : isCurrent ? [ "activity-feed-tab", "current" ] : [ "activity-feed-tab" ],
                 data : { name : tab },
                 children : [ {
                     type : "a",
-                    classes : [ "FeedTabLink" ],
+                    classes : [ "activity-feed-tab-link" ],
                     attr : {
                         href : mw.util.getUrl( page ),
                         "aria-current" : isCurrent ? "page" : null
@@ -1615,21 +1691,21 @@
             };
         }
 
-        // Adds a module to the rail
+        /** Adds a module to the rail */
         createModule( opts ) {
-            const classes = [ "FeedModule" ];
+            const classes = [ "activity-feed-module" ];
             const heading = [ ];
 
-            if ( opts.icon ) {
-                const icon = this.wa.wds.icon( opts.icon );
+            const icon = opts.icon ? this.wdsIcon( opts.icon ) : null;
 
+            if ( icon ) {
                 classes.push( "has-icon" );
-                heading.push( { type : "div", classes : [ "FeedModuleIcon" ], children : [ icon ] } );
+                heading.push( { type : "div", classes : [ "activity-feed-module-icon" ], children : [ icon ] } );
             }
 
             if ( opts.title ) {
                 classes.push( "has-title" );
-                heading.push( { type : "span", classes : [ "FeedModuleTitle" ], text : opts.title } );
+                heading.push( { type : "span", classes : [ "activity-feed-module-title" ], text : opts.title } );
             }
 
             if ( typeof opts.classes === "string" ) {
@@ -1649,12 +1725,12 @@
                 children : [
                     heading.length ? {
                         type : "h2",
-                        classes : [ "FeedModuleHeading" ],
+                        classes : [ "activity-feed-module-heading" ],
                         children : heading
                     } : null,
                     content ? {
                         type : "div",
-                        classes : [ "FeedModuleContent" ],
+                        classes : [ "activity-feed-module-content" ],
                         // Strings are treated as HTML
                         html : typeof content === "string" ? content : null,
                         children : typeof content === "string" ? null : [ content ]
@@ -1673,18 +1749,18 @@
             const isPost = this.wa.type === "feeds";
 
             if ( !this.entriesLoaded ) {
-                const prefix = isPost ? "FeedPostEntries" : "FeedEntries";
+                const prefix = isPost ? "activity-feed-post-entries" : "activity-feed-entries";
 
                 this.list = build( { type : "ul", id : prefix, classes : [ prefix ] } );
 
                 this.more = build( {
                     type : "div",
-                    id : "FeedMore",
-                    classes : [ "FeedMore" ],
+                    id : "activity-feed-more",
+                    classes : [ "activity-feed-more" ],
                     children : [ {
                         type : "a",
-                        id : "FeedMoreButton",
-                        classes : [ "FeedMoreButton" ],
+                        id : "activity-feed-more-button",
+                        classes : [ "activity-feed-more-button" ],
                         attr : { href : "#" },
                         text : this.msg( "see-more-activity" ).plain( ),
                         events : {
@@ -1698,8 +1774,8 @@
 
                 this.entries = build( {
                     type : "nav",
-                    id : prefix + "Wrapper",
-                    classes : [ prefix + "Wrapper" ],
+                    id : prefix + "-wrapper",
+                    classes : [ prefix + "-wrapper" ],
                     children : [ this.list, this.more ]
                 } );
 
@@ -1714,19 +1790,14 @@
                     const el = isPost ? this.renderFeedsEntry( entry ) : this.renderEntry( entry );
                     if ( el ) fragment.append( el );
                 } catch ( e ) {
-                    console.warn( "[" + NAME + "] Failed to render entry", entry, e );
+                    warn( "Failed to render entry", entry, e );
                 }
             } );
 
             this.list.append( fragment );
         }
 
-        // Kept for compatibility
-        addFeedsEntries( entries ) {
-            this.addEntries( entries );
-        }
-
-        // Shows or hides the "see more" button
+        /** Shows or hides the "see more" button */
         toggleMore( show ) {
             if ( this.more ) this.more.hidden = !show;
         }
@@ -1734,7 +1805,7 @@
         renderEntry( entry ) {
             return build( {
                 type : "li",
-                classes : [ "FeedEntry", "feed-entry" ],
+                classes : [ "activity-feed-entry" ],
                 data : { type : entry.type, icon : entry.icon, ns : entry.ns },
                 children : this.renderChildren( entry )
             } );
@@ -1743,7 +1814,7 @@
         renderFeedsEntry( entry ) {
             return build( {
                 type : "li",
-                classes : [ "FeedPostEntry", "feed-post-entry" ],
+                classes : [ "activity-feed-post-entry" ],
                 data : {
                     type : entry.type,
                     icon : entry.icon,
@@ -1775,25 +1846,13 @@
 
         renderIcon( entry ) {
             const icon = this.getIcon( entry.icon );
-
-            if ( icon === null ) return null;
-
-            return {
-                type : "div",
-                classes : [ "FeedIconContainer", "feed-icon__container" ],
-                data : { icon : entry.icon },
-                children : [ {
-                    type : "span",
-                    classes : [ "FeedIconWrapper", "feed-icon__wrapper" ],
-                    children : [ icon ]
-                } ]
-            };
+            return icon ? this.iconContainer( entry.icon, icon ) : null;
         }
 
         renderDetails( entry ) {
             return {
                 type : "section",
-                classes : [ "FeedDetails", "feed-details" ],
+                classes : [ "activity-feed-details" ],
                 children : [
                     this.renderTitle( entry ),
                     this.renderEdited( entry ),
@@ -1808,10 +1867,10 @@
         renderTitle( entry ) {
             return {
                 type : "header",
-                classes : [ "FeedPageTitle", "feed-title" ],
+                classes : [ "activity-feed-page-title" ],
                 children : [ {
                     type : "a",
-                    classes : [ "FeedPageTitleText", "feed-title__text" ],
+                    classes : [ "activity-feed-page-title-text" ],
                     attr : { href : mw.util.getUrl( entry.title ) },
                     text : entry.title
                 } ]
@@ -1821,16 +1880,16 @@
         renderEdited( entry ) {
             const userPage = entry.anon ?
                 "Special:Contributions/" + entry.user :
-                conf.wgFormattedNamespaces[ 2 ] + ":" + entry.user;
+                MW_CONFIG.wgFormattedNamespaces[ 2 ] + ":" + entry.user;
 
             return {
                 type : "div",
-                classes : [ "FeedEdited", "feed-edited" ],
+                classes : [ "activity-feed-edited" ],
                 children : [
                     {
                         type : "span",
-                        classes : [ "FeedEditedText", "feed-edited__text" ],
-                        text : this.msg( entry.editedKey ).plain( )
+                        classes : [ "activity-feed-edited-text" ],
+                        text : this.wa.text( entry.editedKey, EDITED_FALLBACKS[ entry.editedKey ] || "" )
                     },
                     {
                         type : "a",
@@ -1839,7 +1898,7 @@
                             this.renderAvatar( entry ),
                             {
                                 type : "em",
-                                classes : [ "FeedEditedUsername", "feed-edited__username" ],
+                                classes : [ "activity-feed-edited-username" ],
                                 text : entry.user
                             }
                         ]
@@ -1851,15 +1910,7 @@
         }
 
         renderAvatar( entry ) {
-            return {
-                type : "div",
-                classes : [ "FeedEditedAvatar", "feed-edited__avatar", "wds-avatar" ],
-                children : [ {
-                    type : "img",
-                    classes : [ "FeedEditedAvatarImage", "feed-edited__avatar-image", "wds-avatar__image" ],
-                    attr : { src : entry.avatar, alt : entry.user, width : 20, height : 20, loading : "lazy" }
-                } ]
-            };
+            return avatar( "activity-feed-edited-avatar", entry.avatar, entry.user, 20 );
         }
 
         renderTimeago( entry ) {
@@ -1867,7 +1918,7 @@
 
             return {
                 type : "time",
-                classes : [ "FeedTimeago", "feed-timeago" ],
+                classes : [ "activity-feed-timeago" ],
                 attr : {
                     // Used to keep the text up to date
                     datetime : date ? date.toISOString( ) : null,
@@ -1877,11 +1928,11 @@
             };
         }
 
-        // Refreshes every "time ago" in the feed
+        /** Refreshes every "time ago" in the feed */
         updateTimes( ) {
             if ( document.hidden ) return;
 
-            this.el.querySelectorAll( ".FeedTimeago[datetime]" ).forEach( ( el ) => {
+            this.el.querySelectorAll( ".activity-feed-timeago[datetime]" ).forEach( ( el ) => {
                 const text = timeAgo( this.wa.i18n, el.getAttribute( "datetime" ) );
                 if ( el.innerHTML !== text ) el.innerHTML = text;
             } );
@@ -1892,7 +1943,7 @@
 
             return {
                 type : "a",
-                classes : [ "FeedDiff", "feed-history__button" ],
+                classes : [ "activity-feed-diff" ],
                 attr : {
                     href : mw.util.getUrl( entry.title, { diff : entry.revid, oldid : entry.oldid } )
                 },
@@ -1908,7 +1959,7 @@
             if ( entry.section ) {
                 children.push( {
                     type : "a",
-                    classes : [ "FeedSummarySection" ],
+                    classes : [ "activity-feed-summary-section" ],
                     attr : { href : mw.util.getUrl( entry.title + "#" + entry.section ) },
                     text : "→" + entry.section
                 } );
@@ -1924,14 +1975,14 @@
         renderCategories( entry ) {
             if ( !entry.categories.length ) return null;
 
-            const prefix = new RegExp( "^" + regesc( conf.wgFormattedNamespaces[ 14 ] ) + ":\\s*" );
+            const prefix = new RegExp( "^" + regesc( MW_CONFIG.wgFormattedNamespaces[ 14 ] ) + ":\\s*" );
 
             return this.section(
                 "categories",
                 this.msg( "added-category", entry.categories.length ).parse( ),
                 entry.categories.map( ( category ) => ( {
                     type : "a",
-                    classes : [ "FeedCategory", "feed-category" ],
+                    classes : [ "activity-feed-category" ],
                     attr : { href : mw.util.getUrl( category ) },
                     text : category.replace( prefix, "" )
                 } ) )
@@ -1946,15 +1997,24 @@
                 this.msg( "added-template", entry.templates.length ).parse( ),
                 entry.templates.map( ( title ) => ( {
                     type : "a",
-                    classes : [ "FeedTemplate", "feed-template" ],
+                    classes : [ "activity-feed-template" ],
                     attr : { href : mw.util.getUrl( title ) },
-                    text : this.scanner.templateName( title )
+                    text : templateName( title )
                 } ) )
             );
         }
 
         renderImages( entry ) {
             if ( !entry.images.length ) return null;
+
+            // An upload shows its file, without the "Added photos" label
+            if ( entry.kind === "upload" ) {
+                return {
+                    type : "div",
+                    classes : [ "activity-feed-upload" ],
+                    children : entry.images.map( ( image ) => this.renderImage( image ) )
+                };
+            }
 
             return this.section(
                 "images",
@@ -1966,21 +2026,21 @@
         renderImage( image ) {
             return {
                 type : "figure",
-                classes : [ "FeedImageWrapper", "feed-image__wrapper" ],
+                classes : [ "activity-feed-image-wrapper" ],
                 children : [ {
                     type : "a",
-                    classes : [ "FeedImageLink", "feed-image__link" ],
+                    classes : [ "activity-feed-image-link" ],
                     attr : { href : image.url, title : image.title },
                     children : [
                         {
                             type : "img",
-                            classes : [ "FeedImage", "feed-image" ],
+                            classes : [ "activity-feed-image" ],
                             attr : { src : image.src, alt : image.title, loading : "lazy" },
                             data : { "file-url" : image.url }
                         },
                         {
                             type : "figcaption",
-                            classes : [ "FeedImageFileName", "feed-image__file-name" ],
+                            classes : [ "activity-feed-image-file-name" ],
                             text : image.title
                         }
                     ]
@@ -1992,7 +2052,7 @@
             const actions = [
                 this.renderAction( "undo", entry.hasDiff,
                     mw.util.getUrl( entry.title, { action : "edit", undo : entry.revid } ) ),
-                this.renderAction( "block", this.wa.canBlock && entry.user,
+                this.renderAction( "block", this.wa.permissions.canBlock && entry.user,
                     mw.util.getUrl( "Special:Block/" + entry.user ) )
             ].filter( Boolean );
 
@@ -2000,19 +2060,19 @@
 
             return {
                 type : "div",
-                classes : [ "FeedActions", "wds-dropdown" ],
+                classes : [ "activity-feed-actions", "wds-dropdown" ],
                 children : [
                     {
                         type : "span",
-                        classes : [ "FeedActionsLabel", "wds-dropdown__toggle" ],
+                        classes : [ "activity-feed-actions-label", "wds-dropdown__toggle" ],
                         children : [ this.getIcon( "more" ) ]
                     },
                     {
                         type : "div",
-                        classes : [ "FeedActionsContent", "wds-dropdown__content", "wds-is-not-scrollable" ],
+                        classes : [ "activity-feed-actions-content", "wds-dropdown__content", "wds-is-not-scrollable" ],
                         children : [ {
                             type : "ul",
-                            classes : [ "FeedActionsList", "wds-list", "wds-is-linked" ],
+                            classes : [ "activity-feed-actions-list", "wds-list", "wds-is-linked" ],
                             children : actions
                         } ]
                     }
@@ -2036,7 +2096,7 @@
 
         /* Discussions entries */
 
-        // A thread: its title, then its latest messages
+        /** A thread: its title, then its latest messages */
         renderPost( entry ) {
             const posts = entry.posts || [ entry ];
 
@@ -2044,13 +2104,13 @@
                 this.renderPostIcon( entry ),
                 {
                     type : "section",
-                    classes : [ "FeedPostDetails", "feed-post__details" ],
+                    classes : [ "activity-feed-post-details" ],
                     children : [
                         this.renderPostTitle( entry ),
                         this.renderPostCount( entry ),
                         {
                             type : "ul",
-                            classes : [ "FeedPostMessages", "feed-post__messages" ],
+                            classes : [ "activity-feed-post-messages" ],
                             children : posts.map( ( post ) => this.renderPostMessage( post ) )
                         },
                         this.renderPostTags( entry )
@@ -2059,7 +2119,7 @@
             ];
         }
 
-        // "13 messages"
+        /** "13 messages" */
         renderPostCount( entry ) {
             const count = entry.messageCount || ( entry.posts ? entry.posts.length : 0 );
 
@@ -2069,7 +2129,7 @@
 
             return {
                 type : "div",
-                classes : [ "FeedPostCount", "feed-post__count" ],
+                classes : [ "activity-feed-post-count" ],
                 data : { count : count },
                 // English fallback until the message exists in the i18n file
                 html : message.exists ? message.parse( ) : null,
@@ -2080,7 +2140,7 @@
         renderPostMessage( post ) {
             return {
                 type : "li",
-                classes : [ "FeedPostMessage", "feed-post__message" ],
+                classes : [ "activity-feed-post-message" ],
                 data : {
                     type : post.type,
                     deleted : post.isMessageDeleted ? "true" : null
@@ -2089,27 +2149,13 @@
             };
         }
 
+        /** Discussions icons are WDS names ("comment", "add") */
         renderPostIcon( entry ) {
-            let icon = null;
-
-            try {
-                icon = this.wa.wds.icon( entry.icon );
-            } catch ( e ) { /* unknown icon */ }
-
-            return {
-                type : "div",
-                classes : [ "FeedIcon", "feed-icon__container" ],
-                data : { icon : entry.icon },
-                children : [ {
-                    type : "span",
-                    classes : [ "FeedIconWrapper", "feed-icon__wrapper" ],
-                    children : [ icon ]
-                } ]
-            };
+            return this.iconContainer( entry.icon, this.wdsIcon( entry.icon ) );
         }
 
         renderPostTitle( entry ) {
-            const base = conf.wgServer + conf.wgScriptPath;
+            const base = MW_CONFIG.wgServer + MW_CONFIG.wgScriptPath;
             const forumURL = new URL( base + "/f" );
 
             forumURL.searchParams.set( "catId", entry.forumId );
@@ -2117,14 +2163,14 @@
 
             return {
                 type : "header",
-                classes : [ "FeedPostTitle", "feed-post__title" ],
+                classes : [ "activity-feed-post-title" ],
                 children : [ {
                     type : "div",
-                    classes : [ "FeedPostTitleContent", "feed-post__title-content" ],
+                    classes : [ "activity-feed-post-title-content" ],
                     children : [
                         {
                             type : "a",
-                            classes : [ "FeedPostTitleText", "feed-post__title-text" ],
+                            classes : [ "activity-feed-post-title-text" ],
                             attr : { href : base + "/f/p/" + entry.threadId },
                             text : entry.title
                         },
@@ -2142,33 +2188,25 @@
         renderPostContent( entry ) {
             return {
                 type : "div",
-                classes : [ "FeedPostContentWrapper", "feed-post__contentWrapper" ],
+                classes : [ "activity-feed-post-content-wrapper" ],
                 children : [
-                    {
-                        type : "div",
-                        classes : [ "FeedPostAvatar", "feed-post__avatar", "wds-avatar" ],
-                        children : [ {
-                            type : "img",
-                            classes : [ "FeedPostAvatarImage", "feed-post__avatar-image", "wds-avatar__image" ],
-                            attr : { src : entry.avatar, alt : entry.username, width : 36, height : 36, loading : "lazy" }
-                        } ]
-                    },
+                    avatar( "activity-feed-post-avatar", entry.avatar, entry.username, 36 ),
                     {
                         type : "section",
-                        classes : [ "FeedPostContent", "feed-post__content" ],
+                        classes : [ "activity-feed-post-content" ],
                         children : [
                             {
                                 type : "div",
-                                classes : [ "FeedPostEditedBy", "feed-post__edited-by" ],
+                                classes : [ "activity-feed-post-edited-by" ],
                                 children : this.renderPostEdited( entry )
                             },
                             {
                                 type : "div",
-                                classes : [ "FeedPostText", "feed-post__text" ],
+                                classes : [ "activity-feed-post-text" ],
                                 children : [
                                     {
                                         type : "span",
-                                        classes : [ "FeedPostTextContent", "feed-post__text-content" ],
+                                        classes : [ "activity-feed-post-text-content" ],
                                         text : entry.text
                                     },
                                     // The time follows the text, as in the legacy feed
@@ -2185,7 +2223,7 @@
         renderPostEdited( entry ) {
             const wa = this.wa;
             const wallKey = wa.wallsEnabled ? "wall" : "talk";
-            const wallNS = conf.wgFormattedNamespaces[ wa.wallsEnabled ? NS_MESSAGE_WALL : 3 ];
+            const wallNS = MW_CONFIG.wgFormattedNamespaces[ wa.wallsEnabled ? NS_MESSAGE_WALL : 3 ];
             const editedKey = entry.isReply ? "commented" : "created";
             const user = entry.usernameEncoded;
 
@@ -2198,7 +2236,7 @@
                 link( mw.util.getUrl( "Special:Contributions/" + user ), this.msg( "wa-feeds-post-contribs" ).plain( ) )
             ];
 
-            if ( wa.canBlock ) {
+            if ( wa.permissions.canBlock ) {
                 links.push( "|", link( mw.util.getUrl( "Special:Block/" + user ), this.msg( "wa-feeds-post-block" ).plain( ) ) );
             }
 
@@ -2207,18 +2245,18 @@
             return [
                 {
                     type : "span",
-                    classes : [ "FeedPostEditedText", "feed-post__edited-text" ],
+                    classes : [ "activity-feed-post-edited-text" ],
                     text : this.msg( "wa-feeds-post-" + editedKey + "-key" ).plain( )
                 },
                 {
                     type : "a",
-                    classes : [ "FeedPostEditedUser", "feed-post__edited-user" ],
-                    attr : { href : conf.wgServer + conf.wgScriptPath + "/f/u/" + entry.userid },
+                    classes : [ "activity-feed-post-edited-user" ],
+                    attr : { href : MW_CONFIG.wgServer + MW_CONFIG.wgScriptPath + "/f/u/" + entry.userid },
                     text : entry.username
                 },
                 {
                     type : "span",
-                    classes : [ "FeedPostEditedLinks", "feed-post__edited-links" ],
+                    classes : [ "activity-feed-post-edited-links" ],
                     children : links
                 }
             ];
@@ -2229,13 +2267,13 @@
 
             return {
                 type : "div",
-                classes : [ "FeedPostImages", "feed-post__images" ],
+                classes : [ "activity-feed-post-images" ],
                 children : entry.images.map( ( src ) => ( {
                     type : "figure",
-                    classes : [ "FeedImageWrapper", "feed-image__wrapper" ],
+                    classes : [ "activity-feed-image-wrapper" ],
                     children : [ {
                         type : "img",
-                        classes : [ "FeedImage", "feed-image" ],
+                        classes : [ "activity-feed-image" ],
                         attr : { src : src, alt : "", loading : "lazy" }
                     } ]
                 } ) )
@@ -2247,14 +2285,29 @@
 
             return {
                 type : "div",
-                classes : [ "FeedPostTags", "feed-post__tags" ],
+                classes : [ "activity-feed-post-tags" ],
                 children : entry.tags.map( ( title ) => ( {
                     type : "a",
-                    classes : [ "FeedPostTag", "feed-post__tag" ],
+                    classes : [ "activity-feed-post-tag" ],
                     attr : { href : mw.util.getUrl( title ) },
                     text : title
                 } ) )
             };
+        }
+
+        /* Aliases kept for user scripts */
+
+        createElement( type, options ) {
+            if ( typeof type !== "string" ) return build( type );
+            return build( Object.assign( { }, options, { type : type } ) );
+        }
+
+        appendTo( el ) {
+            if ( el instanceof Element ) el.append( this.el );
+        }
+
+        addFeedsEntries( entries ) {
+            this.addEntries( entries );
         }
     }
 
@@ -2262,7 +2315,7 @@
      * Rail: built-in modules beside the feed
      * ------------------------------------------------------------------ */
 
-    // Rail data, kept across reloads of the feed (key => Promise)
+    /** Rail data, kept across reloads of the feed (key => Promise) */
     const RAIL_CACHE = new Map( );
 
     const railCached = ( key, load ) => {
@@ -2276,7 +2329,7 @@
         return RAIL_CACHE.get( key );
     };
 
-    // Formats a number for the user's language
+    /** Formats a number for the user's language */
     const formatNumber = ( n ) => {
         try {
             return Number( n ).toLocaleString( mw.config.get( "wgUserLanguage" ) );
@@ -2285,12 +2338,21 @@
         }
     };
 
+    /** Formats a date for the user's language (e.g. 11/26/2026) */
+    const formatDate = ( date ) => {
+        try {
+            return date.toLocaleDateString( mw.config.get( "wgUserLanguage" ) );
+        } catch ( e ) {
+            return date.toISOString( ).slice( 0, 10 );
+        }
+    };
+
     class Rail {
         constructor( wa ) {
             this.wa = wa;
         }
 
-        // Adds the modules listed in the railModules option
+        /** Adds the modules listed in the railModules option */
         render( ) {
             const names = Array.isArray( this.wa.railModules ) ? this.wa.railModules : [ ];
 
@@ -2302,25 +2364,28 @@
                 try {
                     method.call( this );
                 } catch ( e ) {
-                    console.warn( "[" + NAME + "] Failed to render rail module " + name, e );
+                    warn( "Failed to render rail module " + name, e );
                 }
             } );
 
             mw.hook( "ucp.wikiactivity.rail" ).fire( this.wa, this );
         }
 
-        // Adds a module whose content loads asynchronously. `load`
-        // resolves with a descriptor; the module is removed on failure.
+        /**
+         * Adds a module whose content loads asynchronously. `load`
+         * resolves with a descriptor; the module is removed on failure.
+         */
         addModule( id, title, load ) {
             const body = build( {
                 type : "div",
-                classes : [ "FeedRailBody" ],
-                children : [ { type : "div", classes : [ "FeedRailLoading" ] } ]
+                classes : [ "activity-feed-rail-body" ],
+                children : [ { type : "div", classes : [ "activity-feed-rail-loading" ] } ]
             } );
 
             const module = this.wa.createModule( {
-                id : "FeedRail-" + id,
-                classes : [ "FeedRailModule", "FeedRailModule--" + id ],
+                id : "activity-feed-rail-" + id,
+                classes : [ "activity-feed-rail-module", "activity-feed-rail-module-" + id ],
+                icon : RAIL_ICONS[ id ],
                 title : title,
                 content : body
             } );
@@ -2333,7 +2398,7 @@
                     if ( built ) body.append( built );
                 } )
                 .catch( ( e ) => {
-                    console.warn( "[" + NAME + "] Failed to load rail module " + id, e );
+                    warn( "Failed to load rail module " + id, e );
                     if ( module ) module.remove( );
                 } );
 
@@ -2343,16 +2408,16 @@
         empty( ) {
             return {
                 type : "p",
-                classes : [ "FeedRailEmpty" ],
+                classes : [ "activity-feed-rail-empty" ],
                 text : this.wa.text( "wa-rail-empty", "No recent activity." )
             };
         }
 
-        // "Last 7 days"
+        /** "Last 7 days" */
         period( ) {
             return {
                 type : "p",
-                classes : [ "FeedRailNote" ],
+                classes : [ "activity-feed-rail-note" ],
                 html : this.wa.html( "wa-rail-period", ( n ) => "Last " + n + " days", RAIL_ACTIVITY_DAYS )
             };
         }
@@ -2364,17 +2429,18 @@
             const toggles = [ ];
 
             if ( wa.type === "feeds" ) {
-                if ( wa.isMod ) {
+                if ( wa.permissions.isMod ) {
                     toggles.push( this.toggle( "showDeleted",
                         wa.html( "wa-rail-show-deleted", "Show deleted posts" ),
                         wa.showDeleted, ( on ) => ( { showDeleted : on } ) ) );
                 }
-            } else {
+            } else if ( wa.type !== "images" ) {
+                // The upload log cannot filter bots or the current user
                 toggles.push( this.toggle( "hideBots",
                     wa.html( "wa-rail-hide-bots", "Hide bot edits" ),
                     !wa.showBotEdits, ( on ) => ( { showBotEdits : !on } ) ) );
 
-                if ( conf.wgUserName ) {
+                if ( wa.permissions.loggedIn ) {
                     toggles.push( this.toggle( "hideMine",
                         wa.html( "wa-rail-hide-mine", "Hide my edits" ),
                         wa.hideMyEdits, ( on ) => ( { hideMyEdits : on } ) ) );
@@ -2395,25 +2461,26 @@
                 wa.isClassic( ), ( on ) => ( { themeName : on ? CLASSIC_THEME : modernTheme } ) ) );
 
             return wa.createModule( {
-                id : "FeedRail-options",
-                classes : [ "FeedRailModule", "FeedRailModule--options" ],
+                id : "activity-feed-rail-options",
+                classes : [ "activity-feed-rail-module", "activity-feed-rail-module-options" ],
+                icon : RAIL_ICONS.options,
                 title : wa.text( "wa-rail-options-title", "Options" ),
-                content : build( { type : "ul", classes : [ "FeedRailToggles" ], children : toggles } )
+                content : build( { type : "ul", classes : [ "activity-feed-rail-toggles" ], children : toggles } )
             } );
         }
 
-        // A switch; `change( checked )` returns the preferences to save
+        /** A switch; `change( checked )` returns the preferences to save */
         toggle( name, labelHTML, checked, change ) {
-            const id = "FeedToggle-" + name;
+            const id = "activity-feed-toggle-" + name;
 
             return {
                 type : "li",
-                classes : [ "FeedRailToggle" ],
+                classes : [ "activity-feed-rail-toggle" ],
                 children : [
                     {
                         type : "input",
                         id : id,
-                        classes : [ "FeedRailToggleInput" ],
+                        classes : [ "activity-feed-rail-toggle-input" ],
                         attr : { type : "checkbox", role : "switch" },
                         checked : Boolean( checked ),
                         events : {
@@ -2422,7 +2489,7 @@
                     },
                     {
                         type : "label",
-                        classes : [ "FeedRailToggleLabel" ],
+                        classes : [ "activity-feed-rail-toggle-label" ],
                         attr : { for : id },
                         html : labelHTML
                     }
@@ -2435,7 +2502,7 @@
         renderStats( ) {
             const wa = this.wa;
 
-            const load = ( ) => railCached( "stats", ( ) => apiPost( wa.api, {
+            const load = ( ) => railCached( "stats", ( ) => post( wa.api, {
                 action : "query",
                 meta : "siteinfo",
                 siprop : "statistics"
@@ -2444,22 +2511,22 @@
             return this.addModule( "stats", wa.text( "wa-rail-stats-title", "Wiki statistics" ), ( ) =>
                 load( ).then( ( stats ) => ( {
                     type : "div",
-                    classes : [ "FeedRailStats" ],
+                    classes : [ "activity-feed-rail-stats" ],
                     children : RAIL_STATS
                         .filter( ( [ key ] ) => stats[ key ] !== undefined )
                         .map( ( [ key, message, fallback ] ) => ( {
                             type : "div",
-                            classes : [ "FeedRailStat" ],
+                            classes : [ "activity-feed-rail-stat" ],
                             data : { stat : key },
                             children : [
                                 {
                                     type : "span",
-                                    classes : [ "FeedRailStatValue" ],
+                                    classes : [ "activity-feed-rail-stat-value" ],
                                     text : formatNumber( stats[ key ] )
                                 },
                                 {
                                     type : "span",
-                                    classes : [ "FeedRailStatLabel" ],
+                                    classes : [ "activity-feed-rail-stat-label" ],
                                     text : wa.text( message, fallback )
                                 }
                             ]
@@ -2467,14 +2534,121 @@
                 } ) ) );
         }
 
+        /* Recent images: a carousel of the newest files */
+
+        renderImages( ) {
+            const wa = this.wa;
+
+            const load = ( ) => railCached( "images", ( ) => post( wa.api, {
+                action : "query",
+                generator : "allimages",
+                gaisort : "timestamp",
+                gaidir : "descending",
+                gailimit : RAIL_IMAGES_SIZE,
+                prop : "imageinfo",
+                iiprop : [ "url", "timestamp" ],
+                iiurlwidth : 300
+            } ).then( ( data ) => ( ( data.query && data.query.pages ) || [ ] )
+                .map( ( page ) => {
+                    const ii = page.imageinfo && page.imageinfo[ 0 ];
+
+                    return ii && {
+                        title : page.title,
+                        name : page.title.replace( /^[^:]+:/, "" ),
+                        src : ii.thumburl || ii.url,
+                        url : ii.descriptionurl,
+                        timestamp : parseDate( ii.timestamp )
+                    };
+                } )
+                .filter( Boolean )
+                // Generator results are not ordered
+                .sort( ( a, b ) => ( b.timestamp || 0 ) - ( a.timestamp || 0 ) ) ) );
+
+            return this.addModule( "images", wa.text( "wa-rail-images-title", "Recent images" ), ( ) =>
+                load( ).then( ( images ) => images.length ? this.carousel( images ) : this.empty( ) ) );
+        }
+
+        /** A horizontally scrolling row of image cards, with arrows */
+        carousel( images ) {
+            const track = build( {
+                type : "ul",
+                classes : [ "activity-feed-rail-carousel-track" ],
+                children : images.map( ( image ) => this.imageCard( image ) )
+            } );
+
+            const arrow = ( dir ) => build( {
+                type : "button",
+                classes : [ "activity-feed-rail-carousel-arrow", "activity-feed-rail-carousel-" + dir ],
+                attr : {
+                    type : "button",
+                    "aria-label" : this.wa.text( "wa-rail-carousel-" + dir, dir === "next" ? "Next" : "Previous" )
+                },
+                events : {
+                    click : ( ) => track.scrollBy( {
+                        left : ( dir === "next" ? 1 : -1 ) * track.clientWidth * 0.8,
+                        behavior : "smooth"
+                    } )
+                }
+            } );
+
+            const prev = arrow( "prev" );
+            const next = arrow( "next" );
+
+            // Hides an arrow at its end of the track
+            const update = ( ) => {
+                const max = track.scrollWidth - track.clientWidth - 1;
+                prev.hidden = track.scrollLeft <= 0;
+                next.hidden = track.scrollLeft >= max;
+            };
+
+            track.addEventListener( "scroll", update, { passive : true } );
+            requestAnimationFrame( update );
+
+            return {
+                type : "div",
+                classes : [ "activity-feed-rail-carousel" ],
+                children : [ track, prev, next ]
+            };
+        }
+
+        imageCard( image ) {
+            return {
+                type : "li",
+                classes : [ "activity-feed-rail-card" ],
+                children : [ {
+                    type : "a",
+                    classes : [ "activity-feed-rail-card-link" ],
+                    attr : { href : image.url, title : image.name },
+                    children : [
+                        {
+                            type : "img",
+                            classes : [ "activity-feed-rail-card-image" ],
+                            attr : { src : image.src, alt : image.name, loading : "lazy" }
+                        },
+                        {
+                            type : "span",
+                            classes : [ "activity-feed-rail-card-title" ],
+                            text : image.name
+                        },
+                        image.timestamp ? {
+                            type : "time",
+                            classes : [ "activity-feed-rail-card-date" ],
+                            attr : { datetime : image.timestamp.toISOString( ) },
+                            text : formatDate( image.timestamp )
+                        } : null
+                    ]
+                } ]
+            };
+        }
+
         /* Top contributors and most edited pages */
 
-        // Recent changes over the last few days, shared by both modules
+        /** Recent changes over the last few days, shared by both modules */
         activity( ) {
             const wa = this.wa;
             const since = new Date( Date.now( ) - RAIL_ACTIVITY_DAYS * 24 * 3600 * 1000 );
 
-            return railCached( "activity", ( ) => apiPost( wa.api, {
+            return railCached( "activity", ( ) => post( wa.api, {
                 action : "query",
                 list : "recentchanges",
                 rcprop : [ "user", "userid", "title" ],
@@ -2486,7 +2660,7 @@
             } ).then( ( data ) => ( data.query && data.query.recentchanges ) || [ ] ) );
         }
 
-        // Counts items by key; returns the top entries
+        /** Counts items by key; returns the top entries */
         static top( items, getKey ) {
             const counts = new Map( );
 
@@ -2508,90 +2682,69 @@
             return this.wa.html( "wa-rail-edits", ( c ) => c === 1 ? "1 edit" : formatNumber( c ) + " edits", n );
         }
 
+        /**
+         * "Last 7 days", then a ranked list, or "No recent activity."
+         *
+         * @param {string} name "users" or "pages"
+         * @param {Object[]} items { href, text, count, avatar? }
+         */
+        rankedList( name, items ) {
+            if ( !items.length ) return [ this.period( ), this.empty( ) ];
+
+            return [
+                this.period( ),
+                {
+                    type : "ol",
+                    classes : [ "activity-feed-rail-list", "activity-feed-rail-" + name ],
+                    children : items.map( ( item ) => ( {
+                        type : "li",
+                        classes : [ "activity-feed-rail-list-item" ],
+                        children : [
+                            item.avatar ? avatar( "activity-feed-rail-avatar", item.avatar, "", 24 ) : null,
+                            {
+                                type : "a",
+                                classes : [ "activity-feed-rail-list-link" ],
+                                attr : { href : item.href },
+                                text : item.text
+                            },
+                            {
+                                type : "span",
+                                classes : [ "activity-feed-rail-list-count" ],
+                                html : this.editCount( item.count )
+                            }
+                        ]
+                    } ) )
+                }
+            ];
+        }
+
         renderUsers( ) {
             const wa = this.wa;
+            const userPage = ( name ) => mw.util.getUrl( MW_CONFIG.wgFormattedNamespaces[ 2 ] + ":" + name );
 
             return this.addModule( "users", wa.text( "wa-rail-users-title", "Top contributors" ), ( ) =>
-                this.activity( ).then( ( changes ) => {
+                this.activity( )
                     // Registered users only
-                    const top = Rail.top( changes, ( c ) => c.anon ? null : c.user );
-
-                    if ( !top.length ) return [ this.period( ), this.empty( ) ];
-
-                    return Promise.all( top.map( ( t ) =>
-                        fetchAvatar( t.item.userid, wa.timeout ).then( ( avatar ) => {
-                            t.avatar = avatar;
-                            return t;
-                        } ) ) ).then( ( users ) => [
-                        this.period( ),
-                        {
-                            type : "ol",
-                            classes : [ "FeedRailList", "FeedRailUsers" ],
-                            children : users.map( ( u ) => ( {
-                                type : "li",
-                                classes : [ "FeedRailListItem" ],
-                                children : [
-                                    {
-                                        type : "div",
-                                        classes : [ "FeedRailAvatar", "wds-avatar" ],
-                                        children : [ {
-                                            type : "img",
-                                            classes : [ "FeedRailAvatarImage", "wds-avatar__image" ],
-                                            attr : { src : u.avatar, alt : "", width : 24, height : 24, loading : "lazy" }
-                                        } ]
-                                    },
-                                    {
-                                        type : "a",
-                                        classes : [ "FeedRailListLink" ],
-                                        attr : { href : mw.util.getUrl( conf.wgFormattedNamespaces[ 2 ] + ":" + u.key ) },
-                                        text : u.key
-                                    },
-                                    {
-                                        type : "span",
-                                        classes : [ "FeedRailListCount" ],
-                                        html : this.editCount( u.count )
-                                    }
-                                ]
-                            } ) )
-                        }
-                    ] );
-                } ) );
+                    .then( ( changes ) => Promise.all( Rail.top( changes, ( c ) => c.anon ? null : c.user )
+                        .map( ( t ) => fetchAvatar( t.item.userid, wa.timeout ).then( ( src ) => ( {
+                            href : userPage( t.key ),
+                            text : t.key,
+                            count : t.count,
+                            avatar : src
+                        } ) ) ) ) )
+                    .then( ( users ) => this.rankedList( "users", users ) ) );
         }
 
         renderPages( ) {
             const wa = this.wa;
 
             return this.addModule( "pages", wa.text( "wa-rail-pages-title", "Most edited pages" ), ( ) =>
-                this.activity( ).then( ( changes ) => {
-                    const top = Rail.top( changes, ( c ) => c.title );
-
-                    if ( !top.length ) return [ this.period( ), this.empty( ) ];
-
-                    return [
-                        this.period( ),
-                        {
-                            type : "ol",
-                            classes : [ "FeedRailList", "FeedRailPages" ],
-                            children : top.map( ( p ) => ( {
-                                type : "li",
-                                classes : [ "FeedRailListItem" ],
-                                children : [
-                                    {
-                                        type : "a",
-                                        classes : [ "FeedRailListLink" ],
-                                        attr : { href : mw.util.getUrl( p.key ) },
-                                        text : p.key
-                                    },
-                                    {
-                                        type : "span",
-                                        classes : [ "FeedRailListCount" ],
-                                        html : this.editCount( p.count )
-                                    }
-                                ]
-                            } ) )
-                        }
-                    ];
-                } ) );
+                this.activity( ).then( ( changes ) => this.rankedList( "pages",
+                    Rail.top( changes, ( c ) => c.title ).map( ( t ) => ( {
+                        href : mw.util.getUrl( t.key ),
+                        text : t.key,
+                        count : t.count
+                    } ) ) ) ) );
         }
     }
 
@@ -2599,91 +2752,91 @@
      * WikiActivity: the controller
      * ------------------------------------------------------------------ */
 
+    /** The page name and subpage (Special:WikiActivity/watchlist) */
+    const [ PAGE_NAME, SUBPAGE = "" ] = MW_CONFIG.wgTitle.split( "/" );
+
     class WikiActivity {
+        /**
+         * @param {WikiActivityOptions} [options]
+         * @param {Object} i18n The script's I18n-js messages
+         */
         constructor( options, i18n ) {
             this.i18n = i18n;
-            this.options = Object.assign( { }, DEFAULTS );
-            this.storage = new WAStorage( );
             this.api = new mw.Api( { parameters : { formatversion : 2 } } );
-
-            this.loaded = false;
-            this.loading = false;
-            this.entries = [ ];
-            this.length = 0;
-            this.refreshTimeout = null;
-
-            // Permissions
-            this.canBlock = isMember( CAN_BLOCK );
-            this.isMod = this.canDelete = isMember( IS_MOD );
-            this.canRollback = isMember( CAN_ROLLBACK );
+            this.permissions = new Permissions( );
+            this.options = Object.assign( { }, DEFAULTS );
 
             // Message Walls are enabled when their namespace exists
-            this.wallsEnabled = conf.wgFormattedNamespaces.hasOwnProperty( NS_MESSAGE_WALL );
+            this.wallsEnabled = MW_CONFIG.wgFormattedNamespaces.hasOwnProperty( NS_MESSAGE_WALL );
+
+            // Feed state
+            this.source = null;
+            this.entries = [ ];
+            this.loading = false;
+            this.loaded = false;
+            this.refreshTimeout = null;
 
             this.configure( options );
 
-            // The current activity type
-            this.type = this.getType( conf.wgTitle.split( "/" )[ 1 ] || "" );
+            // "main", "watchlist", "feeds" or "images"
+            this.type = this.getType( SUBPAGE );
         }
 
-        /* Configuration */
+        /** The number of entries loaded */
+        get length( ) {
+            return this.entries.length;
+        }
 
-        // Sets options; undefined values keep their current value
+        /* Options and preferences */
+
+        /** Sets options; undefined values keep their current value */
         configure( o ) {
-            if ( o ) {
-                Object.keys( Object( o ) ).forEach( ( k ) => {
-                    if ( o[ k ] !== undefined ) this.options[ k ] = o[ k ];
-                } );
-            }
+            Object.keys( Object( o ) ).forEach( ( k ) => {
+                if ( o[ k ] !== undefined ) this.options[ k ] = o[ k ];
+            } );
 
             this.applyOptions( );
         }
 
+        /** Copies the options onto the instance, then the user's preferences */
         applyOptions( ) {
             const o = this.options;
 
+            Object.keys( DEFAULTS ).forEach( ( key ) => {
+                this[ key ] = o[ key ];
+            } );
+
             this.namespaces = [ ].concat( o.namespaces );
             this.limit = WikiActivity.clampLimit( o.limit );
-            this.autoInit = o.autoInit;
             this.customRendering = o.customRendering || { };
-            this.themeName = o.themeName;
-            this.showBotEdits = o.showBotEdits;
-            this.hideMyEdits = o.hideMyEdits;
-            this.showDeleted = o.showDeleted;
             this.railModules = o.railModules === false ? [ ] : [ ].concat( o.railModules || [ ] );
-            this.loadModule = o.loadModule;
-            this.headerLink = o.headerLink;
-            this.refresh = o.refresh;
-            this.refreshDelay = o.refreshDelay;
-            this.timeout = o.timeout;
 
             // The user's own choices override the wiki's defaults
             this.applyPreferences( );
         }
 
-        /* Preferences (options the user changes from the rail) */
-
+        /** The user's saved preferences */
         getPreferences( ) {
-            const prefs = this.storage.fetch( "preferences" );
-            return isPlainObject( prefs ) ? prefs : { };
+            return loadPreferences( );
         }
 
-        applyPreferences( prefs = this.getPreferences( ) ) {
+        /** Applies saved preferences (of the expected type) over the options */
+        applyPreferences( prefs = loadPreferences( ) ) {
             Object.keys( PREFERENCE_KEYS ).forEach( ( key ) => {
                 if ( typeof prefs[ key ] === PREFERENCE_KEYS[ key ] ) this[ key ] = prefs[ key ];
             } );
         }
 
-        // Saves preferences and reloads the feed if needed
+        /** Saves preferences, then reloads the feed or applies them live */
         setPreferences( changes ) {
-            const prefs = Object.assign( { }, this.getPreferences( ), changes );
+            const prefs = Object.assign( loadPreferences( ), changes );
 
-            this.storage.set( "preferences", prefs );
+            savePreferences( prefs );
             this.applyPreferences( prefs );
 
             mw.hook( "ucp.wikiactivity.preferences" ).fire( this, prefs );
 
-            // The theme and auto-refresh apply without a reload
+            // Only the theme and auto-refresh apply without a reload
             const reload = Object.keys( changes ).some( ( key ) => !LIVE_PREFERENCES.includes( key ) );
 
             if ( reload && this.target ) {
@@ -2700,93 +2853,98 @@
             }
         }
 
-        // Whether the classic (2019) look is on
-        isClassic( ) {
-            return this.getTheme( ) === CLASSIC_THEME;
-        }
-
+        /** Keeps a limit between 5 and 500 */
         static clampLimit( n ) {
             const limit = parseInt( n, 10 );
             return isNaN( limit ) ? DEFAULTS.limit : Math.max( 5, Math.min( limit, 500 ) );
         }
 
-        /* Helpers */
+        /* Messages */
 
-        msg( ) {
-            return this.i18n.msg.apply( this.i18n, arguments );
+        msg( ...args ) {
+            return this.i18n.msg( ...args );
         }
 
-        // Fills in $1, $2… in an English fallback (a string or function)
+        /** Fills in $1, $2… in an English fallback (a string or function) */
         static fallback( fallback, args ) {
             if ( typeof fallback === "function" ) return String( fallback.apply( null, args ) );
 
             return args.reduce( ( s, a, i ) => s.split( "$" + ( i + 1 ) ).join( String( a ) ), String( fallback ) );
         }
 
-        // A message as plain text, or the fallback if it does not exist
-        text( key, fallback ) {
-            const args = Array.prototype.slice.call( arguments, 2 );
-            const message = this.msg.apply( this, [ key ].concat( args ) );
+        /** A message as plain text, or the fallback if it does not exist */
+        text( key, fallback, ...args ) {
+            const message = this.msg( key, ...args );
 
             return message.exists ? message.plain( ) : WikiActivity.fallback( fallback, args );
         }
 
-        // A message as HTML (handles PLURAL), or the escaped fallback
-        html( key, fallback ) {
-            const args = Array.prototype.slice.call( arguments, 2 );
-            const message = this.msg.apply( this, [ key ].concat( args ) );
+        /** A message as HTML (handles PLURAL), or the escaped fallback */
+        html( key, fallback, ...args ) {
+            const message = this.msg( key, ...args );
 
             return message.exists ? message.parse( ) : mw.html.escape( WikiActivity.fallback( fallback, args ) );
         }
 
-        // Seconds since a date (kept for compatibility)
-        getTimeDiff( x ) {
-            return secondsSince( x );
+        /* The page */
+
+        /** The page's localized name ("WikiActivity" in English) */
+        pageName( ) {
+            return this.i18n.inContentLang( ).msg( "page-title" ).plain( );
         }
 
-        // Gets the activity type from the subpage name
-        getType( subpage ) {
-            const name = subpage.replace( /_/g, " " ).trim( ).toLowerCase( );
-
-            if ( !name ) return "main";
-
-            let found = "main";
-
-            SUBPAGE_TYPES.forEach( ( aliases, type ) => {
-                if ( found !== "main" ) return;
-
-                const match = aliases.some( ( alias ) =>
-                    alias === name ||
-                    this.msg( "page-" + alias + "-subpage" ).plain( ).toLowerCase( ) === name );
-
-                if ( match ) found = type;
-            } );
-
-            return found;
-        }
-
-        // The localized Special:WikiActivity title
+        /** The localized Special:WikiActivity title */
         getPageTitle( ) {
-            return conf.wgFormattedNamespaces[ -1 ] + ":" +
-                this.i18n.inContentLang( ).msg( "page-title" ).plain( );
+            return MW_CONFIG.wgFormattedNamespaces[ -1 ] + ":" + this.pageName( );
         }
 
         getURL( ) {
             return mw.util.getUrl( this.getPageTitle( ) );
         }
 
-        // Checks if the current page is Special:WikiActivity
+        /** Checks if the current page is Special:WikiActivity (localized or not) */
         matchPage( ) {
-            const title = this.i18n.inContentLang( ).msg( "page-title" ).plain( );
-            const mainTitle = conf.wgTitle.split( "/" )[ 0 ];
+            return MW_CONFIG.wgNamespaceNumber === -1 &&
+                ( PAGE_NAME === this.pageName( ) || PAGE_NAME === "WikiActivity" );
+        }
 
-            return conf.wgNamespaceNumber === -1 &&
-                ( mainTitle === title || mainTitle === "WikiActivity" );
+        /** Gets the activity type from the subpage name */
+        getType( subpage ) {
+            const name = subpage.replace( /_/g, " " ).trim( ).toLowerCase( );
+
+            if ( !name ) return "main";
+
+            const matches = ( alias ) => alias === name ||
+                this.msg( "page-" + alias + "-subpage" ).plain( ).toLowerCase( ) === name;
+
+            const found = Array.from( SUBPAGE_TYPES ).find( ( [ , aliases ] ) => aliases.some( matches ) );
+
+            return found ? found[ 0 ] : "main";
+        }
+
+        /** The messages for the document title and the page heading */
+        getTitles( ) {
+            if ( this.type === "main" ) return { doc : "doc-title", heading : "heading-title" };
+
+            return {
+                doc : `doc-${this.type}-title`,
+                heading : `doc-${this.type}-heading`
+            };
+        }
+
+        overwriteTitle( ) {
+            const titles = this.getTitles( );
+
+            document.title = this.msg( titles.doc, MW_CONFIG.wgSiteName ).plain( );
+
+            const heading = document.querySelector( ".page-header__title" );
+
+            if ( heading ) heading.textContent = this.msg( titles.heading ).plain( );
         }
 
         /* Running */
 
-        // Starts the script on the current page
+        /** Shows the feed on Special:WikiActivity, or adds links to it elsewhere */
         run( ) {
             if ( this.matchPage( ) ) {
                 this.start( );
@@ -2800,12 +2958,14 @@
         start( ) {
             mw.config.set( "wgCanonicalSpecialPageName", "WikiActivity" );
 
+            importUserFiles( );
+
             this.target = document.querySelector( "#mw-content-text" );
 
             if ( this.target ) this.load( );
         }
 
-        // (Re)loads the activity feed, optionally with a new limit
+        /** (Re)loads the activity feed, optionally with a new limit */
         load( limit ) {
             if ( limit !== undefined ) {
                 this.options.limit = this.limit = WikiActivity.clampLimit( limit );
@@ -2814,11 +2974,10 @@
             mw.hook( "ucp.wikiactivity.load" ).fire( this );
 
             this.stopRefresh( );
+            this.source = null;
+            this.entries = [ ];
             this.loading = true;
             this.loaded = false;
-            this.entries = [ ];
-            this.length = 0;
-            this.source = null;
 
             if ( this.ui ) this.ui.destroy( );
 
@@ -2828,6 +2987,7 @@
                 .then( ( ) => this.init( ) );
         }
 
+        /** Builds the header and rail, then loads the first entries */
         init( ) {
             mw.hook( "ucp.wikiactivity.init" ).fire( this );
 
@@ -2837,7 +2997,7 @@
             this.ui = new FeedUI( this );
 
             // The watchlist requires an account
-            const tabs = TAB_ORDER.filter( ( tab ) => tab !== "watchlist" || conf.wgUserName );
+            const tabs = TAB_ORDER.filter( ( tab ) => tab !== "watchlist" || this.permissions.loggedIn );
 
             this.ui.addHeaderTabs( tabs );
             this.ui.setType( this.type );
@@ -2847,16 +3007,31 @@
             this.rail.render( );
 
             this.overwriteTitle( );
+            this.applyColors( );
             this.setTheme( );
 
-            this.source = this.type === "feeds" ?
-                new DiscussionsSource( this ) :
-                new ChangesSource( this );
+            this.source = this.createSource( );
 
             return this.loadMore( );
         }
 
-        // Loads the next page of the current feed
+        /**
+         * Creates the data source for the current activity type.
+         *
+         * @return {ChangesSource|ImagesSource|DiscussionsSource}
+         */
+        createSource( ) {
+            switch ( this.type ) {
+                case "feeds":
+                    return new DiscussionsSource( this );
+                case "images":
+                    return new ImagesSource( this );
+                default:
+                    return new ChangesSource( this );
+            }
+        }
+
+        /** Loads the next page of the current feed */
         loadMore( ) {
             const source = this.source;
 
@@ -2869,29 +3044,22 @@
                     // The feed was reloaded in the meantime
                     if ( source !== this.source ) return [ ];
 
-                    this.entries.push.apply( this.entries, entries );
-                    this.length = this.entries.length;
+                    this.entries.push( ...entries );
                     this.render( entries );
 
                     return entries;
                 } )
                 .catch( ( e ) => {
-                    if ( source !== this.source ) return [ ];
-
-                    this.handleLoadException( e );
+                    if ( source === this.source ) this.handleLoadException( e );
 
                     return [ ];
                 } );
         }
 
-        // Renders a batch of entries
+        /** Renders a batch of entries, newest first */
         render( batch ) {
             const entries = batch.slice( ).sort( ( a, b ) =>
                 ( parseDate( b.timestamp ) || 0 ) - ( parseDate( a.timestamp ) || 0 ) );
-
-            if ( this.themeName !== "main" && this.themeName !== undefined ) {
-                this.ui.setTheme( this.themeName );
-            }
 
             this.ui.addEntries( entries );
             this.ui.toggleMore( this.source.hasMore );
@@ -2927,63 +3095,53 @@
 
             // Keep what is already shown if "see more" failed
             if ( this.entries.length ) {
-                console.error( "[" + NAME + "]", exception );
+                error( exception );
                 return;
             }
 
             this.renderException( "failed", exception );
         }
 
-        // Kept for compatibility
-        handleRCLoadException( exception ) {
-            this.handleLoadException( exception );
-        }
-
+        /** Shows an rwa-exception-* message in place of the feed */
         renderException( name, exception ) {
             const reason = exception && exception.message ? exception.message : String( exception );
             const message = this.msg( "rwa-exception-" + ( name || "main" ), reason ).plain( );
 
-            console.error( "[" + NAME + "] " + message, exception );
+            error( message, exception );
 
-            if ( this.ui ) {
-                this.ui.renderContent( build( { type : "p", classes : [ "FeedError" ], text : message } ) );
-            }
+            if ( this.ui ) this.ui.renderContent( build( { type : "p", classes : [ "activity-feed-error" ], text : message } ) );
         }
 
-        /* Page */
+        /* Look */
 
-        getTitles( ) {
-            if ( this.type === "main" ) return { doc : "doc-title", heading : "heading-title" };
-
-            return {
-                doc : "doc-" + this.type + "-title",
-                heading : "doc-" + this.type + "-heading"
-            };
-        }
-
-        overwriteTitle( ) {
-            const titles = this.getTitles( );
-
-            document.title = this.msg( titles.doc, conf.wgSiteName ).plain( );
-
-            const heading = document.querySelector( ".page-header__title" );
-
-            if ( heading ) heading.textContent = this.msg( titles.heading ).plain( );
-        }
-
+        /** The current theme ("main", or "classic" for the legacy look) */
         getTheme( ) {
             return typeof this.themeName === "string" ? this.themeName : "main";
         }
 
+        /** Whether the classic (2019) look is on */
+        isClassic( ) {
+            return this.getTheme( ) === CLASSIC_THEME;
+        }
+
+        /** Applies the current theme to the feed */
         setTheme( ) {
             this.themeName = this.getTheme( );
             this.ui.setTheme( this.themeName );
+        }
+
+        /**
+         * Sets the --wa-* color variables from the wiki's theme. The wiki's
+         * colors do not change while the page is open, so this runs once.
+         */
+        applyColors( ) {
+            if ( this.theme ) return;
 
             try {
                 const colors = this.colors;
                 const isBright = colors.parse( colors.fandom.page ).isBright( );
 
-                this.theme = {
+                const theme = {
                     link : colors.parse( colors.fandom.link ),
                     backgroundColor : colors.parse( colors.fandom.page ).lighten( isBright ? 45 : -45 ),
                     edit : colors.parse( "#feaf09" ),
@@ -2992,71 +3150,68 @@
                     categorize : colors.parse( "#b76801" )
                 };
 
-                colors.css( ":root { " +
-                    "--wa-edit: $edit;" +
-                    "--wa-comment: $comment;" +
-                    "--wa-new: $new;" +
-                    "--wa-categorize: $categorize;" +
-                    "--wa-background__color: $backgroundColor;" +
-                    "--wa-link__color: $link;" +
-                "}", this.theme );
+                colors.css( `:root {
+                    --wa-edit: $edit;
+                    --wa-comment: $comment;
+                    --wa-new: $new;
+                    --wa-categorize: $categorize;
+                    --wa-background__color: $backgroundColor;
+                    --wa-link__color: $link;
+                }`, theme );
+
+                this.theme = theme;
             } catch ( e ) {
-                console.warn( "[" + NAME + "] Failed to set theme colors", e );
+                warn( "Failed to set theme colors", e );
             }
         }
 
-        /* Rail modules */
+        /* Rail */
 
+        /**
+         * Adds a module to the rail.
+         *
+         * @param {Object} opts { id, classes, background, title, icon, content }
+         * @return {Element}
+         */
         createModule( opts ) {
-            return this.ui.createModule( this.configureModuleOptions( opts ) );
-        }
-
-        createRailModule( opts ) {
-            return this.createModule( opts );
-        }
-
-        configureModuleOptions( o ) {
-            return Object.assign( {
+            return this.ui.createModule( Object.assign( {
                 id : "",
                 classes : [ ],
                 background : true,
                 title : "",
                 icon : "",
                 content : ""
-            }, o );
+            }, opts ) );
         }
 
         /* Other pages */
 
+        /** Adds links to WikiActivity */
         startFallback( ) {
-            if ( this.matchPage( ) ) return;
-
             this.addLink( );
-        }
-
-        // Adds a link to the toolbar
-        addLink( ) {
-            const tools = document.querySelector( "#WikiaBarWrapper .tools" );
-
-            if ( tools ) {
-                tools.insertAdjacentElement( "afterbegin", build( {
-                    type : "li",
-                    classes : [ "overflow" ],
-                    children : [ {
-                        type : "a",
-                        attr : { href : this.getURL( ) },
-                        text : this.msg( "link-title" ).plain( )
-                    } ]
-                } ) );
-            }
 
             if ( this.headerLink ) this.convertHeaderLink( );
         }
 
-        // Changes the header's Recent Changes links to WikiActivity
-        convertHeaderLink( ) {
-            if ( !this.headerLink ) return;
+        /** Adds a link to the toolbar */
+        addLink( ) {
+            const tools = document.querySelector( "#WikiaBarWrapper .tools" );
 
+            if ( !tools ) return;
+
+            tools.prepend( build( {
+                type : "li",
+                classes : [ "overflow" ],
+                children : [ {
+                    type : "a",
+                    attr : { href : this.getURL( ) },
+                    text : this.msg( "link-title" ).plain( )
+                } ]
+            } ) );
+        }
+
+        /** Changes the header's Recent Changes links to WikiActivity */
+        convertHeaderLink( ) {
             const url = this.getURL( );
 
             const button = document.querySelector( ".wds-community-header__wiki-buttons [data-tracking='recent-changes']" );
@@ -3074,27 +3229,63 @@
                 explore.textContent = this.msg( "link-title" ).plain( );
             }
         }
+
+        /* Aliases kept for user scripts */
+
+        get canBlock( ) {
+            return this.permissions.canBlock;
+        }
+
+        get isMod( ) {
+            return this.permissions.isMod;
+        }
+
+        get canDelete( ) {
+            return this.permissions.canDelete;
+        }
+
+        get canRollback( ) {
+            return this.permissions.canRollback;
+        }
+
+        createRailModule( opts ) {
+            return this.createModule( opts );
+        }
+
+        handleRCLoadException( exception ) {
+            this.handleLoadException( exception );
+        }
+
+        /** Seconds since a date */
+        getTimeDiff( x ) {
+            return secondsSince( x );
+        }
     }
 
     /* ------------------------------------------------------------------ *
      * Bootstrapping
      * ------------------------------------------------------------------ */
 
-    // Imports dev scripts that are not loaded yet, and the stylesheet
-    const importDependencies = () => new Promise((resolve, reject) => {
-    	const scripts = SCRIPTS.map(script => {
-    		if (typeof script === "string") return importArticle({ type: "script", article: script });
-    		const [key, article] = script;
+    /**
+     * Imports the dev scripts that are not loaded yet, and the stylesheet.
+     * Readiness is signalled by each script's mw.hook, not by the import.
+     */
+    const importDependencies = ( ) => {
+        SCRIPTS.forEach( ( article, key ) => {
             if ( !window.dev[ key ] ) importArticle( { type : "script", article : article } );
-    	});
-    	
-    	const styles = STYLESHEETS.map(style => importArticle({ type: "style", article: style}));
-    	
-    	return Promise.all([
-    		...scripts,
-    		...styles
-    	]).then(resolve).reject(reject);
-    });
+        } );
+
+        importArticle( { type : "style", article : STYLESHEET } );
+    };
+
+    /**
+     * Imports the user's personal customization pages, after the main
+     * stylesheet so their styles take precedence.
+     */
+    const importUserFiles = ( ) => {
+        if ( USER_FILES.style ) importArticle( { type : "style", article : USER_FILES.style } );
+        if ( USER_FILES.script ) importArticle( { type : "script", article : USER_FILES.script } );
+    };
 
     mw.loader.using( "mediawiki.util" ).then( importDependencies );
 
@@ -3104,16 +3295,20 @@
     ] ).then( ( [ i18n ] ) => {
         const wa = new WikiActivity( window.rwaOptions, i18n );
 
-        window.WikiActivity = window.UCP.WikiActivity = wa;
-        window.UCP.WikiActivityController = WikiActivity;
-        window.UCP.WikiActivityUI = FeedUI;
-        window.UCP.WikiActivityRail = Rail;
-        window.UCP.WikiActivityVersion = VERSION;
+        // The public API
+        window.WikiActivity = wa;
+
+        Object.assign( window.UCP, {
+            WikiActivity : wa,
+            WikiActivityController : WikiActivity,
+            WikiActivityUI : FeedUI,
+            WikiActivityRail : Rail,
+            WikiActivityPermissions : Permissions,
+            WikiActivityVersion : VERSION
+        } );
 
         mw.hook( "ucp.wikiactivity" ).fire( wa );
 
         if ( wa.autoInit ) wa.run( );
-    } ).catch( ( e ) => {
-        console.error( "[" + NAME + "] Failed to start", e );
-    } );
-})(window, this.jQuery, this.mediaWiki);
+    } ).catch( ( e ) => error( "Failed to start", e ) );
+} )( window, window.jQuery, window.mw );

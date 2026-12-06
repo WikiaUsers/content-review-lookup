@@ -43,12 +43,12 @@
         NAMES: Object.freeze({
           CLASS_DROPDOWN_LI: "user-panel__list-item",
           DIR_DROPDOWN_LI: "auto",
-          ID_DROPDOWN: "bl-"
+          ID_DROPDOWN: "bl-",
         }),
         TARGETS: Object.freeze({
           NAVIGATION_PANEL: "#user-panel__content .navigation-panel",
           NAVIGATION_CONTRIBS: "a[data-label='account.contributions']",
-          DEFAULT_PLACEMENT: "a[data-label='account.preferences']"
+          DEFAULT_PLACEMENT: "a[data-label='account.preferences']",
         }),
       }),
     },
@@ -79,6 +79,10 @@
           NAME: "activity",
           DEFAULT: true,
         }),
+        SHOW_ACHIEVEMENTS: Object.freeze({
+          NAME: "achievements",
+          DEFAULT: false,
+        }),
       }),
     },
 
@@ -101,23 +105,24 @@
       value: Object.freeze({
         GLOBALS: Object.freeze([
           "wgUserLanguage",
-          "wgUserName"
+          "wgUserName",
         ]),
         MODULES: Object.freeze([
           "mediawiki.api",
-          "mediawiki.util"
+          "mediawiki.util",
         ]),
       })
     },
 
     /**
      * @description The <code>Tabs</code> pseudo-enum contains a pair of
-     * <code>string</code> arrays as properties that refer to the two possible
-     * nav tabs that can be added to the dropdown, namely "blog" and "user
-     * activity." Each object has a message property with a value corresponding
-     * to the internal name of the system message referring to that message's
-     * text and an address property that indicates where the associated link
-     * should point.
+     * <code>string</code> arrays as properties that refer to the three possible
+     * nav tabs that can be added to the dropdown, namely "blog", "user
+     * activity," and "achievements" (the latter of which is an alpha feature).
+     * Each object has a message property with a value corresponding to the
+     * internal name of the system message referring to that message's text and
+     * an address property that indicates where the associated link should
+     * point.
      *
      * @readonly
      * @enum {object}
@@ -129,11 +134,16 @@
       value: Object.freeze({
         BLOG: Object.freeze({
           MESSAGE: "userprofile-userprofilenavigation-link-user-blog",
-          ADDRESS: "User_blog:$1"
+          ADDRESS: "User_blog:$1",
         }),
         ACTIVITY: Object.freeze({
           MESSAGE: "userprofile-userprofilenavigation-link-activity",
-          ADDRESS: "Special:UserProfileActivity/$1"
+          ADDRESS: "Special:UserProfileActivity/$1",
+        }),
+        ACHIEVEMENTS: Object.freeze({
+          // There's no "userprofile-userprofilenavigation-link-achievements"
+          MESSAGE: "fd-notifications-achievement-earned", // PLACEHOLDER
+          ADDRESS: "Special:UserAchievements/$1",
         }),
       })
     },
@@ -436,19 +446,19 @@
         window.console.log("paramMessages", paramMessages);
       }
 
-      // Place BlogLink after contribs
-      $($(targets.NAVIGATION_CONTRIBS).length
-        ? targets.NAVIGATION_CONTRIBS
-        : targets.DEFAULT_PLACEMENT
-      ).parent().after(
-        this.assembleUserTab(paramMessages[0], tabs[0], addresses[0])
-      );
+      for (i = 0; i < paramMessages.length; i++) {
 
-      // Place Activity tab before contribs if user-selected
-      if (this.info.config.activity) {
-        $(targets.DEFAULT_PLACEMENT).parent().after(
-          this.assembleUserTab(paramMessages[1], tabs[1], addresses[1])
-        );
+        // Blog link is always added, but others are config-specific
+        if ((tab = tabs[i]) === "blog" || this.info.config[tab]) {
+
+          // Place BlogLink before contribs per profile tab order
+          $((tab === "blog" && $(targets.NAVIGATION_CONTRIBS).length)
+            ? targets.NAVIGATION_CONTRIBS
+            : targets.DEFAULT_PLACEMENT
+          ).parent().before(
+            this.assembleUserTab(paramMessages[i], tab, addresses[i])
+          );
+        }
       }
 
       // Hide contributions tab if option selected in user config

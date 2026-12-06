@@ -48,6 +48,7 @@ window.welcomeMessage = {
 importArticles({
 	type: 'script',
     articles: [
+    	'u:clodaghelm:MediaWiki:CategoriesBarLanguages.js',
         'u:clodaghelm:MediaWiki:Chronoa.js',
         'u:clodaghelm:MediaWiki:DiscordChat.js',
         'u:clodaghelm:MediaWiki:LastModified.js',

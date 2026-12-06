@@ -150,3 +150,31 @@ mw.hook('wikipage.content').add(function ($content) {
         }
     });
 });
+
+$(function () {
+    $('.vitrine-fdd').each(function () {
+        var $vitrine = $(this);
+        var $btns = $vitrine.find('.vitrine-avatar-btn');
+        var $slides = $vitrine.find('.vitrine-slide');
+        var total = $slides.length;
+        var atual = 0;
+
+        function mostrar(idx) {
+            atual = (idx + total) % total;
+            $btns.removeClass('ativo').eq(atual).addClass('ativo');
+            $slides.removeClass('ativo').eq(atual).addClass('ativo');
+        }
+
+        $btns.on('click', function () {
+            mostrar($(this).index());
+        });
+
+        $vitrine.find('.vitrine-prev').on('click', function () {
+            mostrar(atual - 1);
+        });
+
+        $vitrine.find('.vitrine-next').on('click', function () {
+            mostrar(atual + 1);
+        });
+    });
+});

@@ -962,6 +962,1578 @@ document.addEventListener("DOMContentLoaded", function() {
 })();
 /* === NADARE COLLAPSE :: FIM === */
 
+/* =====================================================================
+   SOLO LEVELING — PLAYER SYSTEM  ·  JavaScript (vanilla, ES5)
+   Destino (Fandom, desktop): MediaWiki:Common.js  ou  MediaWiki:Fandomdesktop.js
+   (para testar só na sua conta: User:SeuNome/common.js)
+
+   O que faz:
+     1. Ativa SOMENTE na página-alvo (mw.config.get('wgPageName')).
+     2. Mostra a sequência de abertura do Sistema (camada independente sobre o artigo).
+     3. Intercepta navegações reais que saem da página e pede confirmação.
+     4. Guarda a preferência "Não mostrar essa janela novamente." para [SIM] e [NÃO].
+
+   Princípios de tradução do navegador:
+     - Todo texto é um único nó de texto comum dentro de um elemento semântico.
+     - NUNCA se cria um elemento por letra; NUNCA se reescreve texto depois de criado.
+     - As mensagens já existem no DOM antes de aparecerem; só atributos/classes mudam.
+     - Sem translate="no", sem .notranslate, sem canvas/SVG/iframe/Shadow DOM com texto.
+   ===================================================================== */
+(function (window, document) {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+     CONFIGURAÇÃO
+     ------------------------------------------------------------------ */
+  var CONFIG = {
+    targetPage: 'Blog_de_usuário:Leon_e_Panqueca/Sung_Jin-Woo_(Light_Novel)',
+    storageKey: 'soloLevelingSystem_navigationWarningDisabled',
+    lang: 'pt-BR',
+
+    // tempo de leitura da 2ª mensagem antes do fechamento automático
+    holdAfterSecondMessageMs: 2600,
+    // pausa entre a saída da 1ª mensagem e a entrada da 2ª
+    gapBetweenMessagesMs: 150,
+    // proteção contra Enter "fantasma"/auto-repeat logo após abrir a confirmação
+    confirmInputGraceMs: 450,
+
+    // 'after-animation' (padrão, conforme especificado): a aba nova só abre depois da animação.
+    // 'immediate': abre abas novas no clique em [SIM] (use se algum navegador bloquear pop-ups).
+    newTabStrategy: 'after-animation',
+
+    text: {
+      title: 'SISTEMA',
+      subtitleIntro: 'NOTIFICAÇÃO',
+      subtitleConfirm: 'CONFIRMAÇÃO',
+      welcomeNamed: function (name) { return 'Seja Bem-Vindo, Jogador ' + name + '.'; },
+      welcomeAnonymous: 'Seja Bem-Vindo, Jogador.',
+      enter: '[ ENTER ]',
+      second: 'A seguir, aqui estão as informações de seus status e capacidades de hoje.',
+      confirm: 'Este redirecionamento o levará para fora de sua janela de informações pessoais. Deseja prosseguir?',
+      yes: '[SIM]',
+      no: '[NÃO]',
+      dontShow: 'Não mostrar essa janela novamente.'
+    }
+  };
+
+  /* ------------------------------------------------------------------
+     Guarda contra execução duplicada (Common.js + Fandomdesktop.js, etc.)
+     ------------------------------------------------------------------ */
+  if (window.SoloLevelingSystem) { return; }
+
+  var docEl = document.documentElement;
+
+  /* ------------------------------------------------------------------
+     Estado interno
+     ------------------------------------------------------------------ */
+  var started = false;
+  var globalListeners = [];
+  var lockCount = 0;
+  var lockX = 0;
+  var lockY = 0;
+  var bypassNavigation = false;
+  var memorySuppressed = false;
+
+  var intro = null;    // { root, panel, msg1, msg2, enter, phase, timers, prevFocus }
+  var confirmUi = null; // { root, panel, msg, yes, no, check, state, dest, busy, openedAt, prevFocus }
+
+  /* ------------------------------------------------------------------
+     Utilitários
+     ------------------------------------------------------------------ */
+  function log(err) {
+    if (window.console && console.warn) { console.warn('[SoloLevelingSystem]', err); }
+  }
+
+  function listen(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    globalListeners.push({ t: target, y: type, f: fn, o: opts });
+  }
+
+  function removeGlobalListeners() {
+    var i, l;
+    for (i = 0; i < globalListeners.length; i++) {
+      l = globalListeners[i];
+      l.t.removeEventListener(l.y, l.f, l.o);
+    }
+    globalListeners = [];
+  }
+
+  /** Cria um elemento. O texto vai como UM único nó de texto. */
+  function h(tag, className, attrs, text) {
+    var n = document.createElement(tag);
+    var k;
+    if (className) { n.className = className; }
+    if (attrs) {
+      for (k in attrs) {
+        if (Object.prototype.hasOwnProperty.call(attrs, k) && attrs[k] !== null) {
+          n.setAttribute(k, attrs[k]);
+        }
+      }
+    }
+    if (text !== undefined && text !== null) { n.textContent = text; }
+    return n;
+  }
+  function deco(tag, className, attrs) {
+    var a = attrs || {};
+    a['aria-hidden'] = 'true';
+    return h(tag, className, a);
+  }
+
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  /** Duração total da linha do tempo (ms), lida de --sls-k no CSS. */
+  function timelineMs(root) {
+    var k = parseFloat(window.getComputedStyle(root).getPropertyValue('--sls-k'));
+    if (!isFinite(k) || k <= 0) { k = 1; }
+    return Math.round(k * 2000);
+  }
+
+  /** Maior (duração+atraso) de transição do elemento, em ms. */
+  function transitionMs(el) {
+    var cs = window.getComputedStyle(el);
+    function toMs(list) {
+      return String(list).split(',').map(function (v) {
+        v = v.trim();
+        return v.indexOf('ms') > -1 ? parseFloat(v) : parseFloat(v) * 1000;
+      });
+    }
+    var d = toMs(cs.transitionDuration);
+    var dl = toMs(cs.transitionDelay);
+    var max = 0;
+    for (var i = 0; i < d.length; i++) {
+      var t = (d[i] || 0) + (dl[i % dl.length] || 0);
+      if (t > max) { max = t; }
+    }
+    return max;
+  }
+
+  /** Executa cb quando a animação do próprio elemento terminar (com plano B por timeout). */
+  function afterAnimation(el, fallbackMs, cb, bag) {
+    var finished = false;
+    var timer = null;
+    function done() {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(timer);
+      el.removeEventListener('animationend', onEnd);
+      el.removeEventListener('animationcancel', onEnd);
+      cb();
+    }
+    function onEnd(e) { if (e.target === el) { done(); } }
+    el.addEventListener('animationend', onEnd);
+    el.addEventListener('animationcancel', onEnd);
+    timer = setTimeout(done, fallbackMs);
+    if (bag) { bag.push(timer); }
+    // Se o navegador não está animando nada (animações desativadas), não esperar à toa
+    if (window.getComputedStyle(el).animationName === 'none') {
+      setTimeout(done, 30);
+    }
+  }
+
+  /** Executa cb quando a transição terminar (com plano B por timeout). */
+  function afterTransition(el, cb, bag) {
+    var finished = false;
+    var timer = null;
+    function done() {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(timer);
+      el.removeEventListener('transitionend', onEnd);
+      cb();
+    }
+    function onEnd(e) { if (e.target === el && e.propertyName === 'opacity') { done(); } }
+    el.addEventListener('transitionend', onEnd);
+    timer = setTimeout(done, transitionMs(el) + 250);
+    if (bag) { bag.push(timer); }
+  }
+
+  function later(bag, fn, ms) {
+    var id = setTimeout(fn, ms);
+    bag.push(id);
+    return id;
+  }
+  function clearTimers(bag) {
+    while (bag.length) { clearTimeout(bag.pop()); }
+  }
+
+  /* ------------------------------------------------------------------
+     Página-alvo e usuário
+     ------------------------------------------------------------------ */
+  function mwConfig(key) {
+    try {
+      if (window.mw && window.mw.config && typeof window.mw.config.get === 'function') {
+        return window.mw.config.get(key);
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function normalizeTitle(s) {
+    s = String(s || '');
+    try { s = decodeURIComponent(s); } catch (e) { /* título já decodificado */ }
+    s = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    return s.normalize ? s.normalize('NFC') : s;
+  }
+
+  function isTargetPage() {
+    var current = mwConfig('wgPageName');
+    return !!current && normalizeTitle(current) === normalizeTitle(CONFIG.targetPage);
+  }
+
+  /** Sempre o visitante ATUAL — nunca o autor do post. */
+  function currentUserName() {
+    var n = mwConfig('wgUserName');
+    return (typeof n === 'string' && n.replace(/\s+/g, '') !== '') ? n.trim() : null;
+  }
+
+  /**
+   * Correção de idioma limitada ao contêiner do artigo: só mexe se o idioma
+   * efetivo herdado NÃO for português. Não altera <html>, nem texto, nem
+   * elementos aninhados que já tenham seu próprio lang.
+   */
+  function ensureArticleLanguage() {
+    var node = document.querySelector('#mw-content-text .mw-parser-output') ||
+               document.querySelector('.mw-parser-output');
+    if (!node || !node.closest) { return; }
+    var holder = node.closest('[lang]');
+    var effective = holder ? (holder.getAttribute('lang') || '') : '';
+    if (!/^pt(\b|-|_)/i.test(effective)) {
+      node.setAttribute('lang', CONFIG.lang);
+      node.setAttribute('data-sls-lang', 'scoped');
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     Bloqueio de rolagem (contador compartilhado por intro e confirmação)
+     ------------------------------------------------------------------ */
+  function keepScroll() {
+    if (lockCount > 0 && (window.pageXOffset !== lockX || window.pageYOffset !== lockY)) {
+      window.scrollTo(lockX, lockY);
+    }
+  }
+  function lockPage() {
+    lockCount++;
+    if (lockCount > 1) { return; }
+    lockX = window.pageXOffset;
+    lockY = window.pageYOffset;
+    var sbw = Math.max(0, window.innerWidth - docEl.clientWidth);
+    docEl.style.setProperty('--sls-sbw', sbw + 'px');
+    docEl.classList.add('sls-locked');
+    window.addEventListener('scroll', keepScroll, { passive: true });
+  }
+  function unlockPage() {
+    if (lockCount === 0) { return; }
+    lockCount--;
+    if (lockCount > 0) { return; }
+    window.removeEventListener('scroll', keepScroll);
+    docEl.classList.remove('sls-locked');
+    docEl.style.removeProperty('--sls-sbw');
+    if (window.pageXOffset !== lockX || window.pageYOffset !== lockY) {
+      window.scrollTo(lockX, lockY);
+    }
+  }
+
+  /** Impede rolagem por roda/toque fora do conteúdo rolável do painel. */
+  function blockScroll(e) {
+    var content = e.target && e.target.closest ? e.target.closest('.sls-content') : null;
+    if (content && content.scrollHeight > content.clientHeight + 1) { return; }
+    if (e.cancelable) { e.preventDefault(); }
+  }
+
+  /* ------------------------------------------------------------------
+     Construção do DOM (texto = nós de texto comuns; decoração = aria-hidden)
+     ------------------------------------------------------------------ */
+  function buildParticles() {
+    var wrap = deco('div', 'sls-particles');
+    var i, x, y, s, d, dl;
+    for (i = 0; i < 16; i++) {
+      // pseudo-aleatório determinístico (sem Math.random → resultado estável)
+      x = (i * 37 + 11) % 97;
+      y = (i * 53 + 7) % 91;
+      s = (i % 3 === 0) ? 3 : 2;
+      d = 4 + (i % 5);
+      dl = ((i * 7) % 11) / 4;
+      wrap.appendChild(deco('i', 'sls-dot', {
+        style: '--x:' + x + '%;--y:' + y + '%;--s:' + s + 'px;--d:' + d + 's;--dl:' + dl + 's'
+      }));
+    }
+    return wrap;
+  }
+
+  function buildShell(kind, id, subtitle) {
+    var root = h('div', 'sls-root sls-root--' + kind, {
+      id: id,
+      lang: CONFIG.lang,
+      'data-state': kind === 'intro' ? 'opening' : 'idle'
+    });
+    var backdrop = deco('div', 'sls-backdrop');
+
+    var panel = h('div', 'sls-panel', {
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': id + '-title',
+      tabindex: '-1'
+    });
+
+    var frame = deco('div', 'sls-frame');
+    frame.appendChild(deco('div', 'sls-inner'));
+    frame.appendChild(deco('div', 'sls-trace'));
+    frame.appendChild(deco('div', 'sls-edge sls-edge--t'));
+    frame.appendChild(deco('div', 'sls-edge sls-edge--r'));
+    frame.appendChild(deco('div', 'sls-edge sls-edge--b'));
+    frame.appendChild(deco('div', 'sls-edge sls-edge--l'));
+    frame.appendChild(deco('div', 'sls-corner sls-corner--tl'));
+    frame.appendChild(deco('div', 'sls-corner sls-corner--tr'));
+    frame.appendChild(deco('div', 'sls-corner sls-corner--bl'));
+    frame.appendChild(deco('div', 'sls-corner sls-corner--br'));
+
+    var content = h('div', 'sls-content');
+    var head = h('header', 'sls-head');
+    head.appendChild(deco('span', 'sls-head__icon'));
+    var headText = h('div', 'sls-head__text');
+    headText.appendChild(h('h2', 'sls-title', { id: id + '-title' }, CONFIG.text.title));
+    headText.appendChild(h('p', 'sls-sub', null, subtitle));
+    head.appendChild(headText);
+    content.appendChild(head);
+
+    panel.appendChild(frame);
+    panel.appendChild(deco('div', 'sls-holo'));
+    panel.appendChild(buildParticles());
+    panel.appendChild(deco('div', 'sls-scan'));
+    panel.appendChild(content);
+
+    root.appendChild(backdrop);
+    root.appendChild(panel);
+
+    // rolagem/toque bloqueados na camada do Sistema (não-passivo de propósito)
+    root.addEventListener('wheel', blockScroll, { passive: false });
+    root.addEventListener('touchmove', blockScroll, { passive: false });
+
+    return { root: root, panel: panel, content: content, backdrop: backdrop };
+  }
+
+  function buildIntro() {
+    var name = currentUserName();
+    var shell = buildShell('intro', 'sls-system', CONFIG.text.subtitleIntro);
+
+    var body = h('div', 'sls-body', { 'aria-live': 'polite' });
+    // Frase completa em UM nó de texto, com o nome do visitante dentro da frase.
+    var msg1 = h('p', 'sls-msg', { 'data-show': 'false', 'aria-hidden': 'true' },
+      name ? CONFIG.text.welcomeNamed(name) : CONFIG.text.welcomeAnonymous);
+    var msg2 = h('p', 'sls-msg', { 'data-show': 'false', 'aria-hidden': 'true' }, CONFIG.text.second);
+    body.appendChild(msg1);
+    body.appendChild(msg2);
+
+    var foot = h('footer', 'sls-foot sls-foot--intro');
+    var enter = h('button', 'sls-cmd sls-enter', { type: 'button', 'data-show': 'false', disabled: 'disabled' }, CONFIG.text.enter);
+    foot.appendChild(enter);
+
+    shell.content.appendChild(body);
+    shell.content.appendChild(foot);
+
+    return {
+      root: shell.root, panel: shell.panel, backdrop: shell.backdrop,
+      msg1: msg1, msg2: msg2, enter: enter,
+      phase: 'opening', timers: [], prevFocus: null
+    };
+  }
+
+  function buildConfirm() {
+    var shell = buildShell('confirm', 'sls-confirm', CONFIG.text.subtitleConfirm);
+    shell.root.setAttribute('aria-hidden', 'true');
+    if ('inert' in shell.root) { shell.root.inert = true; }
+
+    var body = h('div', 'sls-body');
+    var msg = h('p', 'sls-msg', { 'data-show': 'false' }, CONFIG.text.confirm);
+    body.appendChild(msg);
+
+    var foot = h('footer', 'sls-foot');
+    var actions = h('div', 'sls-actions');
+    var yes = h('button', 'sls-cmd sls-yes', { type: 'button', disabled: 'disabled' }, CONFIG.text.yes);
+    var no = h('button', 'sls-cmd sls-no', { type: 'button', disabled: 'disabled' }, CONFIG.text.no);
+    actions.appendChild(yes);
+    actions.appendChild(no);
+
+    var label = h('label', 'sls-check');
+    var check = h('input', 'sls-check__input', { type: 'checkbox', id: 'sls-confirm-check', disabled: 'disabled' });
+    label.appendChild(check);
+    label.appendChild(deco('span', 'sls-check__box'));
+    label.appendChild(h('span', 'sls-check__text', null, CONFIG.text.dontShow));
+
+    foot.appendChild(actions);
+    foot.appendChild(label);
+
+    shell.content.appendChild(body);
+    shell.content.appendChild(foot);
+
+    var ui = {
+      root: shell.root, panel: shell.panel, backdrop: shell.backdrop,
+      msg: msg, yes: yes, no: no, check: check,
+      state: 'idle', dest: null, busy: false, openedAt: 0, prevFocus: null, timers: []
+    };
+
+    yes.addEventListener('click', function () { chooseConfirm('yes'); });
+    no.addEventListener('click', function () { chooseConfirm('no'); });
+    return ui;
+  }
+
+  function setControls(ui, enabled) {
+    var list = ui.root.querySelectorAll('button, input');
+    for (var i = 0; i < list.length; i++) {
+      if (enabled) { list[i].removeAttribute('disabled'); } else { list[i].setAttribute('disabled', 'disabled'); }
+    }
+  }
+
+  function focusSafe(el) {
+    if (!el || !el.focus) { return; }
+    try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+  }
+
+  /* ------------------------------------------------------------------
+     SEQUÊNCIA INICIAL
+     ------------------------------------------------------------------ */
+  function startIntro() {
+    if (intro || document.getElementById('sls-system')) { return; }
+    intro = buildIntro();
+    var ui = intro;
+
+    ui.prevFocus = document.activeElement;
+    lockPage();
+    document.body.appendChild(ui.root);
+    focusSafe(ui.panel);
+
+    // Fim da ABERTURA = fim da animação do painel (plano B: linha do tempo + margem)
+    afterAnimation(ui.panel, timelineMs(ui.root) + 800, function () {
+      if (!intro || intro !== ui) { return; }
+      ui.root.setAttribute('data-state', 'open');
+      ui.phase = 'message1';
+      showMessage(ui.msg1, function () {
+        if (intro !== ui) { return; }
+        ui.phase = 'await';
+        ui.enter.removeAttribute('disabled');
+        ui.enter.setAttribute('data-show', 'true');
+        focusSafe(ui.enter);
+      });
+    }, ui.timers);
+
+    ui.enter.addEventListener('click', advanceIntro);
+  }
+
+  function showMessage(el, cb) {
+    el.removeAttribute('aria-hidden');
+    // força o estado inicial a ser calculado antes de ligar a transição
+    void el.offsetWidth;
+    el.setAttribute('data-show', 'true');
+    afterTransition(el, function () { if (cb) { cb(); } }, intro ? intro.timers : null);
+  }
+
+  function advanceIntro() {
+    var ui = intro;
+    if (!ui || ui.phase !== 'await') { return; }
+    ui.phase = 'message2';
+
+    ui.enter.setAttribute('data-show', 'false');
+    ui.enter.setAttribute('disabled', 'disabled');
+    focusSafe(ui.panel);
+
+    ui.msg1.setAttribute('data-show', 'out');
+    ui.msg1.setAttribute('aria-hidden', 'true');
+
+    afterTransition(ui.msg1, function () {
+      if (intro !== ui) { return; }
+      later(ui.timers, function () {
+        if (intro !== ui) { return; }
+        showMessage(ui.msg2, function () {
+          if (intro !== ui) { return; }
+          ui.phase = 'hold';
+          later(ui.timers, function () { closeIntro(); }, CONFIG.holdAfterSecondMessageMs);
+        });
+      }, CONFIG.gapBetweenMessagesMs);
+    }, ui.timers);
+  }
+
+  function closeIntro() {
+    var ui = intro;
+    if (!ui || ui.phase === 'closing') { return; }
+    ui.phase = 'closing';
+    ui.root.setAttribute('data-state', 'closing');
+
+    // Fim do FECHAMENTO = fim da animação do fundo (é a última a terminar)
+    afterAnimation(ui.backdrop, timelineMs(ui.root) + 800, function () {
+      finishIntro(ui);
+    }, ui.timers);
+  }
+
+  function finishIntro(ui) {
+    if (intro !== ui) { return; }
+    clearTimers(ui.timers);
+    if (ui.root.parentNode) { ui.root.parentNode.removeChild(ui.root); }
+    intro = null;
+    unlockPage();
+    if (ui.prevFocus && document.contains(ui.prevFocus)) { focusSafe(ui.prevFocus); }
+  }
+
+  /* ------------------------------------------------------------------
+     PERSISTÊNCIA DA PREFERÊNCIA
+     localStorage → cookie → memória (esta última só dura até recarregar)
+     ------------------------------------------------------------------ */
+  function cookieGet() {
+    try {
+      var m = document.cookie.match(new RegExp('(?:^|; )' + CONFIG.storageKey + '=([^;]*)'));
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch (e) { return null; }
+  }
+  function cookieSet() {
+    try {
+      document.cookie = CONFIG.storageKey + '=1; max-age=31536000; path=/; SameSite=Lax';
+    } catch (e) { /* ignore */ }
+  }
+
+  function isSuppressed() {
+    try {
+      if (window.localStorage && window.localStorage.getItem(CONFIG.storageKey) === '1') { return true; }
+    } catch (e) { /* localStorage indisponível */ }
+    if (cookieGet() === '1') { return true; }
+    return memorySuppressed;
+  }
+
+  function saveSuppressed() {
+    var ok = false;
+    try {
+      window.localStorage.setItem(CONFIG.storageKey, '1');
+      ok = window.localStorage.getItem(CONFIG.storageKey) === '1';
+    } catch (e) { ok = false; }
+    if (!ok) { cookieSet(); }          // plano B: cookie do navegador
+    memorySuppressed = true;           // último recurso: vale até a página recarregar
+  }
+
+  function clearSuppressed() {
+    memorySuppressed = false;
+    try { window.localStorage.removeItem(CONFIG.storageKey); } catch (e) { /* ignore */ }
+    try { document.cookie = CONFIG.storageKey + '=; max-age=0; path=/'; } catch (e2) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------------
+     CONFIRMAÇÃO DE NAVEGAÇÃO
+     ------------------------------------------------------------------ */
+  function openConfirm(dest) {
+    if (!confirmUi) { confirmUi = buildConfirm(); document.body.appendChild(confirmUi.root); }
+    var ui = confirmUi;
+    if (ui.state !== 'idle') { return; }
+
+    ui.dest = dest;
+    ui.busy = false;
+    ui.check.checked = false;
+    ui.msg.setAttribute('data-show', 'false');
+    ui.prevFocus = document.activeElement;
+    ui.openedAt = Date.now();
+    ui.state = 'opening';
+
+    ui.root.removeAttribute('aria-hidden');
+    if ('inert' in ui.root) { ui.root.inert = false; }
+    lockPage();
+    ui.root.setAttribute('data-state', 'opening');
+    focusSafe(ui.panel);
+
+    afterAnimation(ui.panel, timelineMs(ui.root) + 800, function () {
+      if (confirmUi !== ui || ui.state !== 'opening') { return; }
+      ui.state = 'open';
+      ui.root.setAttribute('data-state', 'open');
+      setControls(ui, true);
+      ui.msg.setAttribute('data-show', 'true');
+      focusSafe(ui.no); // foco no comando seguro ([NÃO])
+    }, ui.timers);
+  }
+
+  /** answer: 'yes' | 'no' | 'esc'. A preferência vale para 'yes' E 'no'. */
+  function chooseConfirm(answer) {
+    var ui = confirmUi;
+    if (!ui || ui.state !== 'open' || ui.busy) { return; }
+    if (answer !== 'esc' && Date.now() - ui.openedAt < CONFIG.confirmInputGraceMs) { return; }
+    ui.busy = true;
+
+    // 1) salvar a preferência ANTES de qualquer outra coisa — para [SIM] e para [NÃO]
+    var remember = (answer === 'yes' || answer === 'no') && ui.check.checked;
+    if (remember) { saveSuppressed(); }
+
+    var dest = ui.dest;
+    var navigatedEarly = false;
+    if (answer === 'yes' && dest.newTab && CONFIG.newTabStrategy === 'immediate') {
+      navigatedEarly = true;
+      performNavigation(dest);
+    }
+
+    // 2) fechar com a animação completa
+    ui.state = 'closing';
+    setControls(ui, false);
+    focusSafe(ui.panel);
+    ui.root.setAttribute('data-state', 'closing');
+
+    afterAnimation(ui.backdrop, timelineMs(ui.root) + 800, function () {
+      // 3) só agora: voltar ao ocioso, liberar a página e (se [SIM]) navegar
+      ui.state = 'idle';
+      ui.root.setAttribute('data-state', 'idle');
+      ui.root.setAttribute('aria-hidden', 'true');
+      if ('inert' in ui.root) { ui.root.inert = true; }
+      ui.msg.setAttribute('data-show', 'false');
+      ui.check.checked = false;
+      ui.dest = null;
+      clearTimers(ui.timers);
+      unlockPage();
+      if (ui.prevFocus && document.contains(ui.prevFocus)) { focusSafe(ui.prevFocus); }
+
+      if (remember) { destroyConfirm(); }   // preferência ativa → o painel deixa de existir
+      if (answer === 'yes' && !navigatedEarly) { performNavigation(dest); }
+    }, ui.timers);
+  }
+
+  function destroyConfirm() {
+    if (!confirmUi) { return; }
+    clearTimers(confirmUi.timers);
+    if (confirmUi.root.parentNode) { confirmUi.root.parentNode.removeChild(confirmUi.root); }
+    confirmUi = null;
+  }
+
+  /** Reexecuta a navegação com um <a> temporário que preserva href/target/rel/download. */
+  function performNavigation(dest) {
+    var a = document.createElement('a');
+    a.href = dest.url;
+    if (dest.target) { a.target = dest.target; } else if (dest.newTab) { a.target = '_blank'; }
+    if (dest.rel) { a.rel = dest.rel; }
+    if (dest.download !== null) { a.setAttribute('download', dest.download); }
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    bypassNavigation = true;
+    try { a.click(); } finally { bypassNavigation = false; }
+    setTimeout(function () { if (a.parentNode) { a.parentNode.removeChild(a); } }, 0);
+  }
+
+  /* ------------------------------------------------------------------
+     INTERCEPTAÇÃO DE LINKS
+     ------------------------------------------------------------------ */
+  function findLink(target) {
+    if (!target || !target.closest) { return null; }
+    return target.closest('a[href], area[href]');
+  }
+
+  /** Retorna os dados do destino se for uma navegação real para fora da página; senão null. */
+  function describeNavigation(link, e) {
+    if (link.closest && link.closest('.sls-root')) { return null; }
+    var url;
+    try { url = new URL(link.href, window.location.href); } catch (err) { return null; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') { return null; }
+
+    var here = window.location;
+    // mesmo documento (âncoras, sumário, citações, link para a própria página)
+    if (url.origin === here.origin && url.pathname === here.pathname && url.search === here.search) {
+      return null;
+    }
+
+    var target = link.getAttribute('target') || '';
+    var framed = target !== '' && target !== '_self' && target !== '_top' && target !== '_parent';
+    var modifier = !!(e.ctrlKey || e.metaKey || e.shiftKey) || e.button === 1;
+
+    return {
+      url: url.href,
+      target: framed ? target : '',
+      newTab: framed || modifier,
+      rel: link.getAttribute('rel') || '',
+      download: link.hasAttribute('download') ? (link.getAttribute('download') || '') : null
+    };
+  }
+
+  function onLinkActivation(e) {
+    if (bypassNavigation) { return; }
+    if (e.type === 'click' && e.button !== 0) { return; }
+    if (e.type === 'auxclick' && e.button !== 1) { return; }
+    // Se algum componente do Fandom (tabber, lightbox, menus) já tratou o clique,
+    // não é uma navegação real: não interferir.
+    if (e.defaultPrevented) { return; }
+
+    var link = findLink(e.target);
+    if (!link) { return; }
+    var dest = describeNavigation(link, e);
+    if (!dest) { return; }
+
+    // Sequência do Sistema ou confirmação em andamento: nenhuma navegação passa.
+    if (intro || (confirmUi && confirmUi.state !== 'idle')) {
+      e.preventDefault();
+      return;
+    }
+
+    // Preferência salva → não criar painel, não atrasar, deixar o navegador seguir.
+    if (isSuppressed()) { return; }
+
+    e.preventDefault();
+    openConfirm(dest);
+  }
+
+  /* ------------------------------------------------------------------
+     TECLADO E FOCO
+     ------------------------------------------------------------------ */
+  function activeUi() {
+    if (confirmUi && confirmUi.state !== 'idle') { return confirmUi; }
+    return intro;
+  }
+
+  function focusables(ui) {
+    return Array.prototype.slice.call(ui.root.querySelectorAll('button:not([disabled]), input:not([disabled])'));
+  }
+
+  function onKeydown(e) {
+    var ui = activeUi();
+    if (!ui) { return; }
+
+    if (e.key === 'Tab') {
+      var items = focusables(ui);
+      if (!items.length) { e.preventDefault(); focusSafe(ui.panel); return; }
+      var first = items[0];
+      var last = items[items.length - 1];
+      var active = document.activeElement;
+      if (e.shiftKey && (active === first || active === ui.panel || !ui.root.contains(active))) {
+        e.preventDefault(); focusSafe(last);
+      } else if (!e.shiftKey && (active === last || !ui.root.contains(active))) {
+        e.preventDefault(); focusSafe(first);
+      }
+      return;
+    }
+
+    if (ui === intro && (e.key === 'Enter')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) { advanceIntro(); }
+      return;
+    }
+
+    if (ui === confirmUi && ui.state === 'open') {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault(); e.stopPropagation(); chooseConfirm('esc');
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        focusSafe(document.activeElement === ui.yes ? ui.no : ui.yes);
+      }
+    }
+  }
+
+  function onFocusIn(e) {
+    var ui = activeUi();
+    if (!ui || ui.root.contains(e.target)) { return; }
+    var items = focusables(ui);
+    focusSafe(items.length ? items[0] : ui.panel);
+  }
+
+  function onStorage(e) {
+    if (e.key === CONFIG.storageKey && e.newValue === '1' && confirmUi && confirmUi.state === 'idle') {
+      destroyConfirm();
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     CICLO DE VIDA
+     ------------------------------------------------------------------ */
+  function start() {
+    if (started) { return false; }
+    if (!isTargetPage() || !document.body) { return false; }
+    started = true;
+    try {
+      ensureArticleLanguage();
+
+      listen(window, 'click', onLinkActivation, false);       // bolha na janela: roda DEPOIS dos
+      listen(window, 'auxclick', onLinkActivation, false);    // componentes do Fandom
+      listen(document, 'keydown', onKeydown, true);
+      listen(document, 'focusin', onFocusIn, true);
+      listen(window, 'storage', onStorage, false);
+
+      if (!isSuppressed()) {
+        confirmUi = buildConfirm();
+        document.body.appendChild(confirmUi.root);
+      }
+      startIntro();
+    } catch (err) {
+      log(err);
+      destroy();
+      return false;
+    }
+    return true;
+  }
+
+  function destroy() {
+    removeGlobalListeners();
+    if (intro) {
+      clearTimers(intro.timers);
+      if (intro.root.parentNode) { intro.root.parentNode.removeChild(intro.root); }
+      intro = null;
+    }
+    destroyConfirm();
+    while (lockCount > 0) { unlockPage(); }
+    started = false;
+  }
+
+  function replay() {
+    destroy();
+    return start();
+  }
+
+  window.SoloLevelingSystem = {
+    version: '1.0.0',
+    start: start,
+    destroy: destroy,
+    replay: replay,
+    isSuppressed: isSuppressed,
+    clearSuppression: clearSuppressed,
+    isReducedMotion: reducedMotion
+  };
+
+  function ready(fn) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fn, { once: true });
+    } else {
+      fn();
+    }
+  }
+  ready(start);
+
+}(window, document));
+/* Fim SL Sistema */
+
+/* =====================================================================
+   INVOCAÇÃO DE MAHORAGA — MediaWiki:Common.js
+   ES5 puro (o validador de JS da Fandom não aceita arrow functions,
+   template strings, let, async/await). Sem bibliotecas externas.
+   O código só “acorda” se existir um elemento .mh-wheel na página.
+   ===================================================================== */
+(function () {
+  'use strict';
+  if (window.MahoragaRitual) { return; }
+
+  /* ------------------------------------------------------------------
+     RECURSOS (exatamente os três arquivos indicados)
+     ------------------------------------------------------------------ */
+  var URL_GIF = 'https://static.wikia.nocookie.net/animeverso/images/9/90/Skjeyz5p0z2c1.gif/revision/latest?cb=20261203191548&path-prefix=pt-br';
+  var URL_A1 = 'https://static.wikia.nocookie.net/animeverso/images/6/68/VID_20261203_154802.mp3/revision/latest?cb=20261203191346&path-prefix=pt-br';
+  var URL_A2 = 'https://static.wikia.nocookie.net/animeverso/images/f/fc/VID_20261203_153840.mp3/revision/latest?cb=20261203191337&path-prefix=pt-br';
+
+  /* ------------------------------------------------------------------
+     MARCAÇÕES VERIFICADAS (análise dos MP3 originais, não estimativas)
+     ------------------------------------------------------------------
+     Áudio 1 — 12,167 s. Canto em japonês (transcrição com timestamps):
+       0,30–0,70  pancada de abertura (sem voz)
+       2,20 fu · 2,68 ru · 2,84 be             → 布瑠部  Furube
+       4,06 yu · 4,26 ra · 4,46 yu · 4,62 ra   → 由良由良 Yurayura
+       4,82–7,00  ya-tsu-ka-no-tsu-ru-ni       → 八握剣 (Espada de Oito Punhos)
+       ~7,90–9,40 i-kai · shō-gun              → 異戒神将 (General Divino dos Preceitos Divergentes)
+       10,2–11,3  ma-ho-ra-ga (pico em 10,90)  → Mahoraga
+     ENV1: envelope RMS normalizado (0–99), passo de 50 ms.                */
+  var DUR1 = 12.167;
+  var ENV1 = [0,3,6,7,6,6,10,18,25,30,29,24,20,15,12,10,10,9,8,9,11,11,8,7,6,8,8,8,10,10,8,8,9,8,6,6,6,7,8,6,7,8,8,11,9,6,7,10,13,16,21,26,27,28,26,21,24,22,23,30,19,10,9,8,10,11,8,7,8,9,8,7,6,6,6,6,7,8,8,8,7,9,14,27,37,34,32,43,56,59,49,43,43,47,52,34,12,8,8,8,8,7,6,17,23,14,14,17,13,21,28,22,30,42,39,37,30,20,22,27,28,29,34,31,25,27,22,16,24,34,33,33,34,34,31,29,31,28,25,26,27,23,22,27,26,19,19,20,18,23,21,15,25,26,15,16,16,14,19,22,15,18,23,18,18,25,26,37,53,44,31,40,52,57,58,50,46,58,62,53,47,50,45,50,61,53,36,26,24,19,29,29,24,37,37,24,35,44,25,26,49,38,25,43,41,27,32,30,23,33,31,23,36,34,19,31,53,62,83,99,77,41,52,68,51,40,25,21,34,30,15,22,23,14,17,17,17,26,25,17,27,33,20,12];
+
+  /* Áudio 2 — 3,366 s. Pulsos de roda (impactos) e envelope.
+     ONS2: [tempo em s, força 0–99] · ENV2: passo de 25 ms.
+     SEG: ponto onde cada ciclo começa a tocar; TODOS terminam no fim do
+     arquivo (clímax). O ciclo 1 toca o arquivo inteiro; os seguintes tocam
+     só a parte final (o “batido”), cada vez mais curta — sem mexer na
+     velocidade de reprodução (playbackRate) do áudio.                     */
+  var DUR2 = 3.366;
+  var ONS2 = [[0.02,85],[0.1,76],[0.22,25],[0.29,28],[0.37,93],[0.48,99],[0.6,67],[0.68,26],[0.77,32],[0.87,37],[0.95,31],[1.03,25],[1.14,44],[1.25,65],[1.34,32],[1.45,36],[1.57,84],[1.67,38],[1.75,71],[1.85,51],[1.92,52],[2.02,31],[2.1,28],[2.17,28],[2.34,25],[2.51,32]];
+  var ENV2 = [0,56,57,44,72,91,71,42,35,41,53,76,61,30,28,32,36,64,76,54,45,34,29,58,74,72,55,25,22,34,67,90,69,43,28,25,72,99,69,55,41,31,48,61,56,32,21,25,39,72,77,48,27,20,17,53,68,45,39,25,19,64,77,53,40,15,8,35,67,69,54,34,30,38,57,52,38,39,37,33,49,71,68,63,61,60,60,54,61,72,65,62,68,71,62,63,78,87,90,83,67,56,43,61,63,58,58,60,72,57,49,55,49,41,39,50,60,53,45,42,55,56,46,36,27,34,39,35,32,29,26,32,48,40,34];
+  var SEG = [0, 1.57, 1.92, 2.17, 2.34, 2.51, 2.70, 2.85];
+
+  /* ------------------------------------------------------------------
+     utilidades
+     ------------------------------------------------------------------ */
+  var doc = document;
+  var html = doc.documentElement;
+  var S = { phase: 'idle' };      // estado da sequência
+  var A = null;                   // recursos (áudios/imagem), criados sob demanda
+  var runReg = [];                // listeners da execução atual (limpos no fim)
+  var timers = [];
+  var hovered = null;
+  var srEl = null;
+  var LABEL = 'Roda do Dharma de Mahoraga. Ative para iniciar a invocação.';
+
+  function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+  function sm(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+  function nowMs() { return (window.performance && performance.now) ? performance.now() : +new Date(); }
+  function samp(arr, step, t) {
+    var f = t / step, i = Math.floor(f);
+    if (i < 0) { return arr[0] / 99; }
+    if (i >= arr.length - 1) { return arr[arr.length - 1] / 99; }
+    var u = f - i;
+    return (arr[i] * (1 - u) + arr[i + 1] * u) / 99;
+  }
+  function mk(tag, cls, inner) {
+    var e = doc.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (inner) { e.innerHTML = inner; }
+    return e;
+  }
+  function on(target, type, fn, opt) {
+    target.addEventListener(type, fn, opt || false);
+    runReg.push([target, type, fn, opt || false]);
+  }
+  function later(fn, ms) { var id = setTimeout(fn, ms); timers.push(id); return id; }
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function closest(el, sel) {
+    while (el && el.nodeType === 1) {
+      if (el.matches ? el.matches(sel) : (el.msMatchesSelector && el.msMatchesSelector(sel))) { return el; }
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  /* ------------------------------------------------------------------
+     recursos: HTMLAudioElement + imagem pré-carregada
+     ------------------------------------------------------------------ */
+  function mkAudio(url) {
+    var a = new Audio();
+    a.preload = 'auto';
+    a.src = url;
+    return a;
+  }
+  function assets() {
+    if (A) { return A; }
+    A = { a1: mkAudio(URL_A1), a2: [mkAudio(URL_A2), mkAudio(URL_A2)], img: new Image() };
+    A.img.src = URL_GIF;
+    return A;
+  }
+
+  /* ------------------------------------------------------------------
+     acessibilidade: a roda vira um controle semântico sem aparência de botão
+     ------------------------------------------------------------------ */
+  function decorate() {
+    var list = doc.querySelectorAll('.mh-wheel');
+    var i, w;
+    for (i = 0; i < list.length; i++) {
+      w = list[i];
+      if (closest(w, '.mh-overlay')) { continue; }
+      if (w.getAttribute('data-mh-ready')) { continue; }
+      w.setAttribute('data-mh-ready', '1');
+      w.setAttribute('role', 'button');
+      w.setAttribute('tabindex', '0');
+      w.setAttribute('aria-label', LABEL);
+      watch(w);
+    }
+    if (list.length) { html.className += (/\bmh-js\b/.test(html.className) ? '' : ' mh-js'); }
+  }
+  function watch(w) { /* pré-carrega quando a roda chega perto da tela */
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) {
+        if (es[0] && es[0].isIntersecting) { assets(); io.disconnect(); }
+      }, { rootMargin: '500px' });
+      io.observe(w);
+    }
+  }
+  function announce(msg) {
+    if (!srEl) {
+      srEl = mk('div', 'mh-sr');
+      srEl.setAttribute('role', 'status');
+      srEl.setAttribute('aria-live', 'polite');
+      doc.body.appendChild(srEl);
+    }
+    srEl.textContent = msg;
+  }
+
+  /* ------------------------------------------------------------------
+     construção do palco
+     ------------------------------------------------------------------ */
+  function chantHTML() {
+    function g(ch, at, hit) { return '<span class="mh-g" data-at="' + at + '" data-hit="' + (hit || 0) + '">' + ch + '</span>'; }
+    function r(tx, at) { return '<span class="mh-r" data-at="' + at + '">' + tx + '</span>'; }
+    function w(tx, at, dur, hit) { return '<span class="mh-w" data-at="' + at + '" data-dur="' + dur + '" data-hit="' + (hit || 0) + '">' + tx + '</span>'; }
+    function s(tx, at, hit) { return '<span class="mh-syl" data-at="' + at + '" data-hit="' + hit + '">' + tx + '</span>'; }
+
+    var jp = '<div class="mh-c-jp" lang="ja">' +
+      '<ruby class="mh-c-ruby">' + g('布', 2.20, 0.4) + g('瑠', 2.68, 0.3) + g('部', 2.84, 0.5) +
+      '<rp>(</rp><rt>' + r('Fu', 2.20) + r('ru', 2.68) + r('be', 2.84) + '</rt><rp>)</rp></ruby>' +
+      '<ruby class="mh-c-ruby">' + g('由', 4.06, 0.55) + g('良', 4.26, 0.55) + g('由', 4.46, 0.6) + g('良', 4.62, 0.7) +
+      '<rp>(</rp><rt>' + r('Yu', 4.06) + r('ra', 4.26) + r('yu', 4.46) + r('ra', 4.62) + '</rt><rp>)</rp></ruby></div>';
+
+    var pt = '<div class="mh-c-pt">' + w('Com este tesouro,', 4.35, 0.95) + ' ' + w('eu invoco...', 4.82, 1.5) + '</div>';
+    var rule = '<span class="mh-c-rule" data-at="4.70"></span>';
+    var sw1 = '<div class="mh-c-sw">' + w('Espada', 4.85, 0.85, 0.35) + ' ' + w('de', 5.74, 0.24) + ' ' + w('Oito', 5.98, 0.32, 0.3) + ' ' + w('Punhos,', 6.30, 0.75, 0.4) + '</div>';
+    var sw2 = '<div class="mh-c-sw">' + w('General', 7.95, 0.4, 0.35) + ' ' + w('Divino', 8.35, 0.42, 0.4) + ' ' + w('dos', 8.78, 0.14) + ' ' + w('Preceitos', 8.9, 0.24, 0.35) + ' ' + w('Divergentes,', 9.12, 0.5, 0.5) + '</div>';
+    var nm = '<div class="mh-c-name">' + s('Ma', 10.30, 0.5) + s('ho', 10.62, 0.6) + s('ra', 10.90, 1) + s('ga', 11.12, 0.8) + s('.', 11.30, 0.5) + '</div>';
+
+    return '<div class="mh-c-glow"></div><div class="mh-c-rows">' + jp + pt + rule + sw1 + sw2 + nm + '</div>';
+  }
+
+  function buildOverlay() {
+    var ov = mk('div', 'mh-overlay' + (S.rm ? ' mh-rm' : ''));
+    ov.setAttribute('aria-hidden', 'true');
+    var motes = '', i;
+    for (i = 0; i < 26; i++) {
+      motes += '<i style="--x:' + (Math.random() * 100).toFixed(1) + '%;--s:' + (2 + Math.random() * 4).toFixed(1) + 'px;--d:' +
+        (9 + Math.random() * 10).toFixed(1) + 's;--dl:-' + (Math.random() * 14).toFixed(1) + 's;--dx:' + ((Math.random() - 0.5) * 12).toFixed(1) + 'vw"></i>';
+    }
+    ov.innerHTML =
+      '<div class="mh-veil"></div>' +
+      '<div class="mh-aura"><i class="mh-aura-depth"></i><i class="mh-aura-mist"></i><i class="mh-aura-beams"></i><i class="mh-aura-edge"></i></div>' +
+      '<div class="mh-motes">' + motes + '</div>' +
+      '<div class="mh-stage-wheel"></div>' +
+      '<div class="mh-chant">' + chantHTML() + '</div>' +
+      '<div class="mh-flash"></div>';
+    doc.body.appendChild(ov);
+    S.ov = ov;
+    S.chant = ov.querySelector('.mh-chant');
+    S.rows = ov.querySelector('.mh-c-rows');
+    S.sw = ov.querySelector('.mh-stage-wheel');
+
+    var clone = S.wheelEl.cloneNode(true);
+    clone.removeAttribute('role'); clone.removeAttribute('tabindex'); clone.removeAttribute('aria-label');
+    clone.removeAttribute('data-mh-ready'); clone.removeAttribute('style');
+    clone.className = 'mh-wheel mh-wheel--stage';
+    clone.setAttribute('aria-hidden', 'true');
+    S.sw.appendChild(clone);
+    S.cw = clone;
+    S.orbs = clone.querySelectorAll('.mh-w-orb');
+
+    /* cues dos elementos do encantamento, ordenados pelo tempo do áudio */
+    var nodes = ov.querySelectorAll('[data-at]'), cues = [], n;
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i];
+      if (n.getAttribute('data-dur')) { n.style.setProperty('--mh-dur', n.getAttribute('data-dur') + 's'); }
+      cues.push({ t: parseFloat(n.getAttribute('data-at')), el: n, hit: parseFloat(n.getAttribute('data-hit') || '0') });
+    }
+    S.elCues = cues.sort(function (a, b) { return a.t - b.t; });
+    S.ei = 0;
+  }
+
+  /* ------------------------------------------------------------------
+     efeitos
+     ------------------------------------------------------------------ */
+  function addHit(v) { S.hit = Math.max(S.hit, clamp(v, 0, 1)); }
+  function addFlash(v) { S.flash = Math.max(S.flash, S.rm ? Math.min(v, 0.25) : v); }
+  function shock() {
+    if (S.rm || !S.ov) { return; }
+    var d = mk('div', 'mh-shock');
+    S.ov.appendChild(d);
+    d.addEventListener('animationend', function () { if (d.parentNode) { d.parentNode.removeChild(d); } });
+  }
+
+  /* linha do tempo do áudio 1 (tempo = áudio.currentTime) */
+  var TL = [
+    { t: 0.00, fn: function () { gifIn(); } },
+    { t: 0.30, fn: function () { addHit(0.6); addFlash(0.3); } },
+    { t: 0.74, fn: function () { gifOut(); } },
+    { t: 1.16, fn: function () { gifRemove(); stageIn(); } },
+    { t: 10.90, fn: function () { addHit(1); addFlash(0.85); shock(); } },
+    { t: 11.32, fn: function () { var nm = S.ov && S.ov.querySelector('.mh-c-name'); if (nm) { nm.className += ' is-final'; } } },
+    { t: 11.40, fn: function () { if (S.chant) { S.chant.classList.add('is-out'); } if (S.rows) { S.rows.classList.remove('is-trembling'); } } }
+  ];
+
+  function gifIn() {
+    if (S.rm || S.gifDone) { return; }
+    var box = mk('div', 'mh-gif');
+    var im = new Image();
+    im.alt = '';
+    im.onerror = function () { gifRemove(); };
+    im.src = URL_GIF;
+    box.appendChild(im);
+    S.ov.appendChild(box);
+    S.gif = box;
+    void box.offsetWidth;
+    box.className += ' is-in';
+  }
+  function gifOut() {
+    if (S.gif) { S.gif.className = 'mh-gif is-out'; }
+  }
+  function gifRemove() {
+    S.gifDone = true;
+    if (S.gif && S.gif.parentNode) { S.gif.parentNode.removeChild(S.gif); }
+    S.gif = null;
+  }
+
+  /* a roda sai do quote e vai para o centro do palco (FLIP) */
+  function stageIn() {
+    if (S.flown) { return; }
+    S.flown = true;
+    S.chant.classList.add('is-on');
+    var from = S.wheelEl.getBoundingClientRect();
+    var to = S.sw.getBoundingClientRect();
+    var s = from.width / to.width;
+    var dx = (from.left + from.width / 2) - (to.left + to.width / 2);
+    var dy = (from.top + from.height / 2) - (to.top + to.height / 2);
+    S.wheelEl.className += ' is-away';
+    S.sw.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) scale(' + s.toFixed(4) + ')';
+    void S.sw.offsetWidth;
+    S.sw.className += ' is-flying';
+    S.sw.style.transform = 'translate3d(0,0,0) scale(1)';
+    S.woT0 = S.t;
+  }
+
+  /* ------------------------------------------------------------------
+     relógio do áudio 1 — o tempo real de reprodução é a referência
+     ------------------------------------------------------------------ */
+  function failAudio1() {
+    if (!S.a1ok) { return; }
+    S.a1ok = false;         // cai para relógio virtual (a sequência segue, em silêncio)
+    S.v1 = null;
+    try { A.a1.pause(); } catch (e) {}
+  }
+  function chantTime(ts) {
+    if (S.a1ok) {
+      if (S.a1playing) { return A.a1.currentTime; }
+      if (ts - S.tStart > 2800) { failAudio1(); }
+      return -1;
+    }
+    if (S.v1 === null || S.v1 === undefined) { S.v1 = ts; }
+    return (ts - S.v1) / 1000;
+  }
+
+  function stepChant(ts, dt) {
+    var t = chantTime(ts);
+    S.t = t;
+    var base = sm((ts - S.tStart) / 1500) * 0.62;
+    if (t < 0) { S.aura = base; return; }
+
+    if (S.a1ended || (!S.a1ok && t >= S.dur1)) { enterWheel(ts); return; }
+
+    while (S.ci < TL.length && TL[S.ci].t <= t) { TL[S.ci].fn(); S.ci++; }
+    while (S.ei < S.elCues.length && S.elCues[S.ei].t <= t) {
+      var c = S.elCues[S.ei];
+      c.el.className += ' is-on';
+      if (c.hit) { addHit(c.hit); }
+      S.ei++;
+    }
+
+    /* envelope real da voz → brilho e tremor */
+    var env = samp(ENV1, 0.05, t);
+    var voice = sm((env - 0.08) / 0.5);
+    var rise = env - (S.prevEnv || 0);
+    if (rise > 0.1 && t > 1.5) { addHit(Math.min(1, rise * 2.6)); }
+    S.prevEnv = env;
+    S.voice = voice;
+    S.aura = base + voice * 0.22 + S.hit * 0.12;
+
+    if (!S.rm) {
+      if (voice > 0.52 && !S.trem) { S.trem = true; S.rows.classList.add('is-trembling'); }
+      else if (voice < 0.36 && S.trem) { S.trem = false; S.rows.classList.remove('is-trembling'); }
+    }
+
+    /* opacidade da roda atrás das falas */
+    var wo = 0;
+    if (S.flown) { wo = 0.34 * sm((t - S.woT0) / 0.9); }
+    if (t > 11.4) { wo = 0.34 + 0.66 * sm((t - 11.4) / 0.75); }
+    S.wo = wo + ((S.flown && t < 11.4) ? voice * 0.1 : 0);
+    S.glow = 0.2 + voice * 0.35 + S.hit * 0.4 + (t > 11.4 ? sm((t - 11.4) / 0.75) * 0.3 : 0);
+    S.shakeAmp = (S.hit * 0.55 + voice * 0.12);
+    S.speed = 0;
+  }
+
+  /* ------------------------------------------------------------------
+     fase da roda — áudio 2: 1 ciclo de áudio = 1 revolução de 360°
+     ------------------------------------------------------------------ */
+  function hermite(p, m0, m1) {
+    var p2 = p * p, p3 = p2 * p;
+    return (p3 - 2 * p2 + p) * m0 + (-2 * p3 + 3 * p2) + (p3 - p2) * m1;
+  }
+
+  function unlockAudio2() {
+    /* Navegadores móveis só liberam o áudio para elementos “tocados” num gesto
+       do usuário. Os dois elementos do áudio 2 fazem um play MUDO e instantâneo
+       durante o clique (inaudível) para poderem tocar depois, sem novo clique. */
+    var i;
+    S.a2ok = true;
+    for (i = 0; i < 2; i++) {
+      (function (el, idx) {
+        try {
+          el.muted = true;
+          var p = el.play();
+          var done = function () {
+            try { el.pause(); el.muted = false; el.currentTime = SEG[idx]; } catch (e) {}
+          };
+          if (p && p.then) { p.then(done, function () { el.muted = false; S.a2ok = false; }); }
+          else { done(); }
+        } catch (e) { S.a2ok = false; }
+      })(A.a2[i], i);
+    }
+  }
+
+  function enterWheel(ts) {
+    S.phase = 'wheel';
+    try { A.a1.pause(); } catch (e) {}
+    gifRemove();
+    S.dur2 = (A.a2[0].duration && isFinite(A.a2[0].duration)) ? A.a2[0].duration : DUR2;
+    var i, len = [], rate = [];
+    for (i = 0; i < 8; i++) { len.push(S.dur2 - SEG[i]); rate.push(1 / len[i]); }
+    S.len = len;
+    S.m0 = []; S.m1 = [];
+    var bound = [0];
+    for (i = 1; i < 8; i++) { bound.push(Math.sqrt(rate[i - 1] * rate[i])); }
+    bound.push(rate[7]);                       // velocidade final = velocidade do último ciclo
+    for (i = 0; i < 8; i++) { S.m0.push(bound[i] * len[i]); S.m1.push(bound[i + 1] * len[i]); }
+    S.endRate = rate[7];
+    S.chant.classList.add('is-out');
+    S.wo = 1;
+    startCycle(0, ts);
+  }
+
+  function prep(el, t) {
+    try {
+      if (Math.abs(el.currentTime - t) > 0.02) { el.currentTime = t; }
+      el.volume = 1;
+    } catch (e) {}
+  }
+
+  function startCycle(k, ts) {
+    S.k = k;
+    S.lastP = 0;
+    S.igd = false;
+    S.cEnded = false;
+    S.cPlaying = false;
+    S.cTs = ts;
+    S.vStart = ts;
+    S.lead = Math.min(0.14, S.len[k] * 0.3);
+    var oi = 0;
+    while (oi < ONS2.length && ONS2[oi][0] < SEG[k]) { oi++; }
+    S.oi = oi;
+    var el = A.a2[k % 2];
+    S.el = el;
+    if (S.a2ok) {
+      try {
+        prep(el, SEG[k]);
+        if (k > 0) { el.volume = 0; }
+        var p = el.play();
+        if (p && p.catch) { p.catch(function () { S.a2ok = false; S.vStart = nowMs() - S.lastP * S.len[S.k] * 1000; }); }
+      } catch (e) { S.a2ok = false; }
+    }
+    /* o próximo elemento já fica posicionado (sem latência de seek) */
+    if (k < 7 && S.a2ok) {
+      var nx = A.a2[(k + 1) % 2];
+      try { nx.pause(); prep(nx, SEG[k + 1]); } catch (e2) {}
+    }
+  }
+
+  function ignite(k) {
+    var orb = S.orbs[k];
+    if (orb) {
+      orb.className += ' is-lit is-igniting';
+      later(function () { orb.className = orb.className.replace(' is-igniting', ''); }, 1300);
+    }
+    S.lit = k + 1;
+    addHit(1);
+    addFlash(0.28 + 0.05 * k);
+    shock();
+  }
+
+  function stepWheel(ts, dt) {
+    var k = S.k, len = S.len[k], p, el = S.el;
+    if (S.a2ok) {
+      if (S.cEnded) { p = 1; }
+      else if (S.cPlaying) { p = (el.currentTime - SEG[k]) / len; }
+      else {
+        p = S.lastP;
+        if (ts - S.cTs > 1500) { S.a2ok = false; S.vStart = ts - S.lastP * len * 1000; }  // falha: relógio virtual
+      }
+      if (S.cPlaying && k > 0 && !S.cEnded) {
+        var v = clamp((el.currentTime - SEG[k]) / 0.03, 0, 1);
+        try { el.volume = v; } catch (e) {}
+      }
+    } else {
+      p = (ts - S.vStart) / (len * 1000);
+    }
+    p = Math.max(S.lastP, Math.min(1, p));
+    S.lastP = p;
+
+    /* ângulo ACUMULATIVO: k voltas completas + curva de Hermite (sem saltos,
+       velocidade contínua entre ciclos, 360° exatos ao fim de cada áudio) */
+    var h = hermite(p, S.m0[k], S.m1[k]);
+    var ang = S.rm ? 45 * (k + sm(p)) : 360 * (k + h);
+    var inst = (ang - S.angle) / Math.max(dt, 0.001);
+    S.accel = (inst - S.speed) / Math.max(dt, 0.001);
+    S.speed = S.speed * 0.78 + inst * 0.22;
+    S.angle = ang;
+
+    /* impactos reais do áudio 2 → tremor da roda */
+    var ct = SEG[k] + p * len;
+    while (S.oi < ONS2.length && ONS2[S.oi][0] <= ct) {
+      addHit((ONS2[S.oi][1] / 99) * (0.5 + 0.5 * k / 7));
+      S.oi++;
+    }
+    var env = samp(ENV2, 0.025, ct);
+
+    if (!S.igd && len * (1 - p) <= S.lead) { S.igd = true; ignite(k); }
+
+    S.glow = 0.22 + S.lit * 0.095 + S.hit * 0.45;
+    S.aura = 0.58 + S.lit * 0.045 + S.hit * 0.18;
+    S.voice = Math.min(1, 0.25 + env * 0.4 + S.lit * 0.04);
+    S.shakeAmp = (0.2 + env * 0.5 + S.hit * 0.9) * (0.5 + 0.5 * (k / 7));
+
+    if (p >= 1 && (S.cEnded || !S.a2ok || el.ended)) { completeCycle(ts); }
+    else if (p >= 1 && !S.pDone) { S.pDone = ts; }
+    else if (S.pDone && ts - S.pDone > 400) { S.pDone = 0; completeCycle(ts); }
+  }
+
+  function completeCycle(ts) {
+    S.pDone = 0;
+    if (!S.igd) { S.igd = true; ignite(S.k); }
+    try { S.el.pause(); } catch (e) {}
+    if (S.k < 7) { startCycle(S.k + 1, ts); } else { enterCoda(ts); }
+  }
+
+  /* ------------------------------------------------------------------
+     coda: as 8 esferas acesas → clarão → última volta com inércia → fecha
+     ------------------------------------------------------------------ */
+  function enterCoda(ts) {
+    S.phase = 'coda';
+    S.cd0 = ts;
+    S.cdA0 = S.angle;
+    S.cdW0 = S.endRate * 360;                    // °/s no instante final
+    S.cdT = (2 * 720) / S.cdW0;                  // desacelera linearmente por 2 voltas e para em 0° exatos
+    addHit(1); addFlash(1); shock();
+    later(shock, 260);
+    announce('Mahoraga se adaptou. Invocação concluída.');
+  }
+  function codaAngle(ts) {
+    var t = (ts - S.cd0) / 1000, T = S.cdT, a;
+    if (t < T) {
+      a = S.cdA0 + S.cdW0 * (t - (t * t) / (2 * T));
+      S.speed = S.cdW0 * (1 - t / T);
+    } else {
+      a = S.cdA0 + 720; S.speed = 0;
+    }
+    if (S.rm) { a = S.cdA0 + (a - S.cdA0) / 8; }
+    S.angle = a;
+  }
+  function stepCoda(ts, dt) {
+    codaAngle(ts);
+    var t = (ts - S.cd0) / 1000;
+    S.glow = 0.95 + S.hit * 0.1;
+    S.aura = 0.85 + S.hit * 0.15;
+    S.shakeAmp = S.hit * 0.8 + 0.12 * (1 - sm(t / S.cdT));
+    S.voice = 0.8 * (1 - sm(t / 2));
+    if (t >= S.cdT * 0.55) { beginClose(ts, true); }
+  }
+
+  function beginClose(ts, fly) {
+    if (S.phase === 'closing') { return; }
+    S.phase = 'closing';
+    S.cl0 = ts;
+    S.clFly = fly;
+    S.clDur = fly ? 2.0 : 0.9;
+    S.clAura0 = S.aura;
+    if (!fly) { S.speed = 0; S.accel = 0; }
+    S.ov.className += ' is-closing';
+    if (fly) {
+      var from = S.wheelEl.getBoundingClientRect();
+      var to = S.sw.getBoundingClientRect();
+      var s = from.width / to.width;
+      var dx = (from.left + from.width / 2) - (to.left + to.width / 2);
+      var dy = (from.top + from.height / 2) - (to.top + to.height / 2);
+      S.sw.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) scale(' + s.toFixed(4) + ')';
+    }
+    if (S.gif) { gifRemove(); }
+  }
+  function stepClosing(ts, dt) {
+    var t = (ts - S.cl0) / 1000, u = clamp(t / S.clDur, 0, 1);
+    if (S.cd0 !== undefined && S.cd0 !== null && S.clFly) { codaAngle(ts); }
+    S.aura = S.clAura0 * (1 - sm(u));
+    S.glow = Math.max(0.2, S.glow - dt * 0.35);
+    S.voice = 0;
+    S.shakeAmp = S.hit * 0.5;
+    S.wo = S.clFly ? 1 - sm((u - 0.72) / 0.28) : 1 - sm(u / 0.9);
+    if (S.clFly && u > 0.7 && !S.restored) {
+      S.restored = true;
+      S.wheelEl.className = S.wheelEl.className.replace(' is-away', '') + ' is-awakened';
+    }
+    if (u >= 1) { cleanup(); }
+  }
+
+  /* ------------------------------------------------------------------
+     laço principal (requestAnimationFrame) + aplicação das variáveis CSS
+     ------------------------------------------------------------------ */
+  function loop(ts) {
+    if (S.phase === 'idle') { return; }
+    S.raf = requestAnimationFrame(loop);
+    var dt = S.last ? Math.min(0.1, (ts - S.last) / 1000) : 0.016;
+    S.last = ts;
+    var ph = S.phase;
+    if (ph === 'chant') { stepChant(ts, dt); }
+    else if (ph === 'wheel') { stepWheel(ts, dt); }
+    else if (ph === 'coda') { stepCoda(ts, dt); }
+    else if (ph === 'closing') { stepClosing(ts, dt); }
+    if (S.phase === 'idle') { return; }
+    render(ts, dt);
+  }
+
+  function render(ts, dt) {
+    S.hit *= Math.exp(-dt * 6.5);
+    S.flash *= Math.exp(-dt * 4.2);
+    if (S.hit < 0.002) { S.hit = 0; }
+    if (S.flash < 0.002) { S.flash = 0; }
+
+    var ov = S.ov, w = S.cw, rm = S.rm;
+    if (!S.size || (S.frame = (S.frame || 0) + 1) % 45 === 0) { S.size = S.sw.offsetWidth || 600; }
+    var size = S.size;
+    var t = ts / 1000, a = rm ? 0 : S.shakeAmp * size * 0.0065;
+    var sx = (Math.sin(t * 83.1) + Math.sin(t * 131.7 + 1.3)) * 0.5 * a;
+    var sy = (Math.sin(t * 97.3 + 0.4) + Math.sin(t * 151.9 + 2.1)) * 0.5 * a;
+    var sr = rm ? 0 : Math.sin(t * 71.7 + 0.8) * S.shakeAmp * 0.6;
+
+    /* peso e inércia: a roda “precessiona” com a velocidade e inclina ao acelerar */
+    var sp = clamp(Math.abs(S.speed) / 700, 0, 1.2);
+    var rad = S.angle * Math.PI / 180;
+    var tx = rm ? 0 : clamp(Math.sin(rad) * 4.5 * sp - clamp((S.accel || 0) * 0.0012, -4, 4), -9, 9);
+    var ty = rm ? 0 : Math.cos(rad) * 4.5 * sp;
+
+    ov.style.setProperty('--mh-aura', clamp(S.aura, 0, 1).toFixed(3));
+    ov.style.setProperty('--mh-voice', clamp(S.voice, 0, 1).toFixed(3));
+    ov.style.setProperty('--mh-flash', (clamp(S.flash, 0, 1) * 0.85).toFixed(3));
+    w.style.setProperty('--mh-rot', S.angle.toFixed(2) + 'deg');
+    w.style.setProperty('--mh-glow', clamp(S.glow, 0, 1.2).toFixed(3));
+    w.style.setProperty('--mh-sx', sx.toFixed(2) + 'px');
+    w.style.setProperty('--mh-sy', sy.toFixed(2) + 'px');
+    w.style.setProperty('--mh-sr', sr.toFixed(2) + 'deg');
+    w.style.setProperty('--mh-tx', tx.toFixed(2) + 'deg');
+    w.style.setProperty('--mh-ty', ty.toFixed(2) + 'deg');
+    S.sw.style.opacity = clamp(S.wo, 0, 1).toFixed(3);
+  }
+
+  /* ------------------------------------------------------------------
+     início, cancelamento e limpeza
+     ------------------------------------------------------------------ */
+  function start(wheel) {
+    if (S.phase !== 'idle') { return; }                 // bloqueia ativações acidentais
+    S = {
+      phase: 'chant', wheelEl: wheel, rm: reducedMotion(),
+      hit: 0, flash: 0, aura: 0, glow: 0.2, voice: 0, wo: 0, shakeAmp: 0,
+      angle: 0, speed: 0, accel: 0, lit: 0, ci: 0, ei: 0, t: -1,
+      a1ok: true, a1playing: false, a1ended: false, dur1: DUR1, last: 0, tStart: nowMs(), lastTap: 0
+    };
+    assets();
+    S.dur1 = (A.a1.duration && isFinite(A.a1.duration)) ? A.a1.duration : DUR1;
+    html.className += ' mh-ritual';
+    buildOverlay();
+    void S.ov.offsetWidth;
+    S.ov.className += ' is-on';
+    wheel.setAttribute('aria-disabled', 'true');
+    announce('Invocação iniciada.');
+
+    /* ---- tudo abaixo roda DENTRO do gesto do usuário (política de autoplay) ---- */
+    var a1 = A.a1;
+    try { a1.pause(); a1.currentTime = 0; a1.muted = false; a1.volume = 1; } catch (e) {}
+    on(a1, 'playing', function () { if (!S.a1ok) { try { a1.pause(); } catch (e) {} return; } S.a1playing = true; });
+    on(a1, 'ended', function () { S.a1ended = true; });
+    on(a1, 'error', function () { failAudio1(); });
+    on(a1, 'loadedmetadata', function () { if (isFinite(a1.duration)) { S.dur1 = a1.duration; } });
+    var i;
+    for (i = 0; i < 2; i++) {
+      (function (el) {
+        on(el, 'playing', function () { if (el === S.el) { S.cPlaying = true; } });
+        on(el, 'ended', function () { if (el === S.el) { S.cEnded = true; } });
+        on(el, 'error', function () { S.a2ok = false; S.vStart = nowMs() - (S.lastP || 0) * ((S.len && S.len[S.k]) || 1) * 1000; });
+      })(A.a2[i]);
+    }
+    try {
+      var pr = a1.play();
+      if (pr && pr.catch) { pr.catch(function () { failAudio1(); }); }
+    } catch (e1) { failAudio1(); }
+    unlockAudio2();
+
+    /* cancelamento: Esc, toque duplo, aba oculta */
+    on(doc, 'keydown', function (e) { if (e.key === 'Escape' || e.keyCode === 27) { cancel(); } });
+    on(doc, 'visibilitychange', function () { if (doc.hidden) { cancel(); } });
+    on(window, 'pagehide', function () { cancel(); });
+    on(S.ov, 'pointerdown', function () {
+      var n = nowMs();
+      if (n - S.lastTap < 380) { cancel(); }
+      S.lastTap = n;
+    });
+    var stop = function (e) { if (e.cancelable) { e.preventDefault(); } };
+    on(S.ov, 'wheel', stop, { passive: false });
+    on(S.ov, 'touchmove', stop, { passive: false });
+
+    S.raf = requestAnimationFrame(loop);
+  }
+
+  function cancel() {
+    if (S.phase === 'idle' || S.phase === 'closing') { return; }
+    try { A.a1.pause(); } catch (e) {}
+    try { A.a2[0].pause(); A.a2[1].pause(); } catch (e2) {}
+    if (S.phase === 'coda') { return; }
+    S.wheelEl.className = S.wheelEl.className.replace(' is-away', '');
+    S.restored = true;
+    beginClose(nowMs(), false);
+  }
+
+  function cleanup() {
+    var i, r;
+    if (S.raf) { cancelAnimationFrame(S.raf); }
+    for (i = 0; i < runReg.length; i++) {
+      r = runReg[i];
+      r[0].removeEventListener(r[1], r[2], r[3]);
+    }
+    runReg = [];
+    for (i = 0; i < timers.length; i++) { clearTimeout(timers[i]); }
+    timers = [];
+    try {
+      A.a1.pause(); A.a1.currentTime = 0;
+      A.a2[0].pause(); A.a2[1].pause();
+      A.a2[0].muted = false; A.a2[1].muted = false;
+    } catch (e) {}
+    var wheel = S.wheelEl;
+    if (S.ov && S.ov.parentNode) { S.ov.parentNode.removeChild(S.ov); }
+    html.className = html.className.replace(/\s*\bmh-ritual\b/, '');
+    if (wheel) {
+      wheel.className = wheel.className.replace(' is-away', '');
+      wheel.removeAttribute('aria-disabled');
+      try { wheel.focus({ preventScroll: true }); } catch (e3) {}
+    }
+    S = { phase: 'idle' };
+  }
+
+  /* ------------------------------------------------------------------
+     entrada: clique / teclado na própria roda + reação ao ponteiro
+     ------------------------------------------------------------------ */
+  function onClick(e) {
+    var w = closest(e.target, '.mh-wheel');
+    if (!w || closest(w, '.mh-overlay')) { return; }
+    e.preventDefault();
+    start(w);
+  }
+  function onKey(e) {
+    var w = closest(e.target, '.mh-wheel');
+    if (!w || closest(w, '.mh-overlay')) { return; }
+    if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32) {
+      e.preventDefault();
+      start(w);
+    }
+  }
+  function onMove(e) {
+    if (S.phase !== 'idle' || e.pointerType === 'touch') { return; }
+    var w = closest(e.target, '.mh-wheel');
+    if (hovered && hovered !== w) {
+      hovered.style.removeProperty('--mh-tx'); hovered.style.removeProperty('--mh-ty'); hovered = null;
+    }
+    if (!w || closest(w, '.mh-overlay')) { return; }
+    var r = w.getBoundingClientRect();
+    var x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    w.style.setProperty('--mh-ty', (x * 16).toFixed(2) + 'deg');
+    w.style.setProperty('--mh-tx', (-y * 16).toFixed(2) + 'deg');
+    hovered = w;
+    assets();
+  }
+
+  function init() {
+    decorate();
+    if (init.done) { return; }
+    init.done = true;
+    doc.addEventListener('click', onClick);
+    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('pointermove', onMove);
+  }
+
+  window.MahoragaRitual = { refresh: decorate, cancel: cancel };
+
+  /* MediaWiki/Fandom: roda quando o conteúdo da página é (re)inserido */
+  if (window.mw && mw.hook) { mw.hook('wikipage.content').add(init); }
+  if (doc.readyState === 'loading') { doc.addEventListener('DOMContentLoaded', init); } else { init(); }
+})();
+/* Fim Mahoraga */
 
 /* ===================================================================
    MAKIMA — Camada interativa (MODO INTENSO)
@@ -4296,3 +5868,680 @@ mw.hook('wikipage.content').add(function ($c) {
   document.body.prepend(v);
 });
 /** video de fundo fim **/
+
+
+(function () {
+  var paginaAlvo = "SCP-001_(Proposta_Ori's)";
+
+  if (mw.config.get('wgPageName') === paginaAlvo) {
+    document.body.classList.add('pagina-com-estrelas');
+  }
+})();
+$(function () {
+  if (!document.body.classList.contains('pagina-com-estrelas')) return;
+
+  var INICIO_DO_FADE = 0.25; // 25% da rolagem — diminua para começar antes
+
+  function atualizarStarfade() {
+    var rolavel = document.documentElement.scrollHeight - window.innerHeight;
+    var progresso = rolavel > 0 ? window.scrollY / rolavel : 0;
+    var opacidade = progresso <= INICIO_DO_FADE
+      ? 1
+      : 1 - (progresso - INICIO_DO_FADE) / (1 - INICIO_DO_FADE);
+    if (opacidade < 0) opacidade = 0;
+    document.body.style.setProperty('--starfade-opacidade', opacidade.toFixed(3));
+  }
+
+  window.addEventListener('scroll', atualizarStarfade, { passive: true });
+  window.addEventListener('resize', atualizarStarfade);
+  atualizarStarfade();
+});
+
+/* ============================================================
+   NATAL CROSSVERSE 2026 — módulo isolado (MediaWiki:Common.js)
+   Colar como BLOCO NOVO no FIM de MediaWiki:Common.js, depois do
+   último módulo original (e depois de restaurar o final do módulo
+   Death Note, que está truncado no arquivo .txt recebido).
+
+   - Liga sozinho de 1 de dezembro a 6 de janeiro.
+   - ?xmas=on / ?xmas=off força a escolha (guardada em localStorage).
+   - Só roda em leitura (action=view), fora de iframes e de páginas especiais.
+   - Não altera nenhum módulo, ID ou classe original.
+   ============================================================ */
+
+/* === NATAL :: INÍCIO === */
+(function () {
+  'use strict';
+  try {
+    if (window.__xmasCrossverse) return;
+    window.__xmasCrossverse = true;
+    if (window.top !== window.self) return;
+
+    var HAS_MW = !!(window.mw && window.mw.config);
+    if (HAS_MW) {
+      if (String(mw.config.get('wgAction') || 'view').toLowerCase() !== 'view') return;
+      if (mw.config.get('wgNamespaceNumber') < 0) return;
+    }
+
+    /* Páginas com atmosfera própria (Makima, teste do Nadare): sem decoração natalina. */
+    var QUIET_PAGES = ['Makima', 'Blog_de_usuário:MAUBRUTO/Comandos_legais'];
+    if (HAS_MW) {
+      var pn = String(mw.config.get('wgPageName') || '').replace(/ /g, '_');
+      try { if (pn.normalize) pn = pn.normalize('NFC'); } catch (e) {}
+      if (QUIET_PAGES.indexOf(pn) !== -1) return;
+    }
+
+    var PREF_KEY = 'xmasCrossverse::pref';
+    var SVGNS = 'http://www.w3.org/2000/svg';
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var small = false;
+    var built = false;
+    var host = null;
+    var nodes = {};
+    var rafId = 0;
+    var resizeTimer = 0;
+    var lastWidth = 0;
+    var audioCtx = null;
+
+    /* ---------- utilidades ---------- */
+    function readPref() { try { return localStorage.getItem(PREF_KEY); } catch (e) { return null; } }
+    function writePref(v) { try { localStorage.setItem(PREF_KEY, v); } catch (e) {} }
+
+    function inSeason() {
+      var d = new Date();
+      return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+    }
+
+    function enabled() {
+      if (window.__XMAS_FORCE === true) return true;
+      var m = /[?&]xmas=(on|off)\b/.exec(location.search);
+      if (m) { writePref(m[1]); }
+      var p = readPref();
+      if (p === 'on') return true;
+      if (p === 'off') return false;
+      return inSeason();
+    }
+
+    function hash(s) {
+      var h = 2166136261;
+      for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return h >>> 0;
+    }
+    function makeRng(seed) {
+      var a = seed >>> 0;
+      return function () {
+        a += 0x6D2B79F5;
+        var t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function pageSeed() {
+      return hash(HAS_MW ? String(mw.config.get('wgPageName') || 'x') : location.pathname);
+    }
+
+    function el(tag, cls, parent) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+    function svg(tag, attrs, parent) {
+      var n = document.createElementNS(SVGNS, tag);
+      if (attrs) Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+
+    function findHost() {
+      var sels = ['.page__main', '#content', '.mw-body'];
+      for (var i = 0; i < sels.length; i++) {
+        var e = document.querySelector(sels[i]);
+        if (e) return e;
+      }
+      return null;
+    }
+
+    function isLightBackground() {
+      try {
+        var c = getComputedStyle(document.body).backgroundColor;
+        var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(c);
+        if (!m || (m[4] !== undefined && parseFloat(m[4]) === 0)) {
+          c = getComputedStyle(document.documentElement).backgroundColor;
+          m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+        }
+        if (!m) return false;
+        return (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255 > 0.62;
+      } catch (e) { return false; }
+    }
+
+    /* ============================================================
+       DEFINIÇÕES SVG (gradientes de cada material)
+       ============================================================ */
+    function addDefs(s, pfx) {
+      var d = svg('defs', null, s);
+      function grad(type, id, attrs, stops) {
+        var g = svg(type, Object.assign({ id: pfx + id }, attrs), d);
+        stops.forEach(function (st) {
+          svg('stop', { offset: st[0], 'stop-color': st[1], 'stop-opacity': st[2] == null ? 1 : st[2] }, g);
+        });
+      }
+      grad('radialGradient', 'red', { cx: '.35', cy: '.3', r: '.85' },
+        [[0, '#ff8a80'], [.32, '#d2141f'], [.78, '#7d0610'], [1, '#3b0206']]);
+      grad('radialGradient', 'green', { cx: '.35', cy: '.3', r: '.85' },
+        [[0, '#7ad1a0'], [.4, '#14724a'], [1, '#062f20']]);
+      grad('linearGradient', 'gold', { x1: 0, y1: 0, x2: 0, y2: 1 },
+        [[0, '#fff1b0'], [.3, '#d9a93a'], [.52, '#8a6218'], [.72, '#f0cf6e'], [1, '#7a5412']]);
+      grad('radialGradient', 'silver', { cx: '.35', cy: '.3', r: '.9' },
+        [[0, '#ffffff'], [.4, '#cfd8e3'], [.8, '#8795a8'], [1, '#4a5668']]);
+      grad('linearGradient', 'snow', { x1: 0, y1: 0, x2: 0, y2: 1 },
+        [[0, '#fbfdff'], [1, '#cfdcf0']]);
+      ['#ffd166', '#ff4d5a', '#7be0a5', '#fff4d6'].forEach(function (c, i) {
+        grad('radialGradient', 'glow' + i, { cx: '.5', cy: '.5', r: '.5' },
+          [[0, c, .55], [.45, c, .18], [1, c, 0]]);
+      });
+    }
+
+    /* ============================================================
+       GUIRLANDA — ramos procedurais, pérolas, laços, luzes e enfeites
+       ============================================================ */
+    var NEEDLES = ['#0b3d2a', '#12603f', '#1b7a52', '#0e4a33', '#2a9163'];
+    var BULBS = ['#ffd166', '#ff4d5a', '#7be0a5', '#fff4d6'];
+
+    function star5(cx, cy, ro, ri) {
+      var pts = [];
+      for (var i = 0; i < 10; i++) {
+        var a = -Math.PI / 2 + i * Math.PI / 5;
+        var r = i % 2 ? ri : ro;
+        pts.push((cx + Math.cos(a) * r).toFixed(2) + ',' + (cy + Math.sin(a) * r).toFixed(2));
+      }
+      return pts.join(' ');
+    }
+
+    function cap(g, p) {
+      svg('rect', { x: -3.5, y: 0, width: 7, height: 4, rx: 1, fill: 'url(#' + p + 'gold)', stroke: '#6b4a10', 'stroke-width': .4 }, g);
+    }
+
+    var ORNAMENTS = {
+      glossy: { h: 28, draw: function (g, p) {
+        cap(g, p);
+        svg('circle', { cx: 0, cy: 16, r: 12, fill: 'url(#' + p + 'red)', stroke: '#4a0408', 'stroke-width': .6 }, g);
+        svg('ellipse', { cx: -4.5, cy: 10, rx: 4, ry: 2.6, fill: '#fff', 'fill-opacity': .72, transform: 'rotate(-35 -4.5 10)' }, g);
+        svg('circle', { cx: 5, cy: 22, r: 1.4, fill: '#fff', 'fill-opacity': .35 }, g);
+      } },
+      stripe: { h: 28, draw: function (g, p) {
+        cap(g, p);
+        svg('circle', { cx: 0, cy: 16, r: 12, fill: 'url(#' + p + 'green)', stroke: '#041f15', 'stroke-width': .6 }, g);
+        svg('path', { d: 'M-11.3 12 Q0 18 11.3 12', stroke: '#e2bd62', 'stroke-width': 2.2, fill: 'none' }, g);
+        svg('path', { d: 'M-11.7 19 Q0 25 11.7 19', stroke: '#e2bd62', 'stroke-width': 2.2, fill: 'none' }, g);
+        svg('ellipse', { cx: -4.5, cy: 9.5, rx: 3.4, ry: 2.1, fill: '#fff', 'fill-opacity': .4, transform: 'rotate(-35 -4.5 9.5)' }, g);
+      } },
+      finial: { h: 34, draw: function (g, p) {
+        cap(g, p);
+        svg('path', { d: 'M0 4 C9 10 11 20 8 28 C6 33 -6 33 -8 28 C-11 20 -9 10 0 4Z', fill: 'url(#' + p + 'gold)', stroke: '#6b4a10', 'stroke-width': .5 }, g);
+        svg('path', { d: 'M-9.5 16 Q0 20 9.5 16', stroke: '#7a5412', 'stroke-width': 1, fill: 'none' }, g);
+        svg('path', { d: 'M-8.6 24 Q0 28 8.6 24', stroke: '#7a5412', 'stroke-width': 1, fill: 'none' }, g);
+        svg('circle', { cx: 0, cy: 32.5, r: 2.4, fill: 'url(#' + p + 'gold)', stroke: '#6b4a10', 'stroke-width': .4 }, g);
+      } },
+      frost: { h: 28, draw: function (g, p) {
+        cap(g, p);
+        svg('circle', { cx: 0, cy: 16, r: 12, fill: 'url(#' + p + 'silver)', stroke: '#2f3a49', 'stroke-width': .6 }, g);
+        for (var k = 0; k < 3; k++) {
+          var gg = svg('g', { transform: 'translate(0 16) rotate(' + (k * 60) + ')', stroke: '#fff', 'stroke-opacity': .88, 'stroke-width': 1, fill: 'none', 'stroke-linecap': 'round' }, g);
+          svg('path', { d: 'M0 -8 L0 8 M-2.2 -5.4 L0 -3.4 L2.2 -5.4 M-2.2 5.4 L0 3.4 L2.2 5.4' }, gg);
+        }
+      } },
+      star: { h: 28, draw: function (g, p) {
+        svg('polygon', { points: star5(0, 14, 13.5, 5.8), fill: 'url(#' + p + 'gold)', stroke: '#6b4a10', 'stroke-width': .6, 'stroke-linejoin': 'round' }, g);
+        svg('circle', { cx: 0, cy: 14, r: 1.9, fill: '#c1121f', stroke: '#4a0408', 'stroke-width': .4 }, g);
+      } },
+      bell: { h: 30, draw: function (g, p) {
+        svg('circle', { cx: 0, cy: 2.5, r: 2.2, fill: 'none', stroke: '#c79a3a', 'stroke-width': 1 }, g);
+        svg('path', { d: 'M0 5 C7 5 9 12 10 19 C10.5 22 12 23.5 13 25 L-13 25 C-12 23.5 -10.5 22 -10 19 C-9 12 -7 5 0 5Z', fill: 'url(#' + p + 'gold)', stroke: '#6b4a10', 'stroke-width': .5 }, g);
+        svg('ellipse', { cx: 0, cy: 25, rx: 13, ry: 2, fill: '#8a6218' }, g);
+        svg('circle', { cx: 0, cy: 28, r: 2.8, fill: '#b98a2a', stroke: '#6b4a10', 'stroke-width': .4 }, g);
+        svg('path', { d: 'M0 7 q-8 -4 -12 2 q8 4 12 -2z', fill: '#1b7a52' }, g);
+        svg('path', { d: 'M0 7 q8 -4 12 2 q-8 4 -12 -2z', fill: '#12603f' }, g);
+        [[-1.8, 8], [1.8, 8.4], [0, 11]].forEach(function (b) {
+          svg('circle', { cx: b[0], cy: b[1], r: 1.9, fill: '#d2141f' }, g);
+        });
+      } }
+    };
+    var ORN_ORDER = ['glossy', 'finial', 'frost', 'stripe', 'star', 'bell'];
+
+    function bow(parent, x, y) {
+      var g = svg('g', { transform: 'translate(' + x.toFixed(1) + ' ' + y + ')' }, parent);
+      var loop = 'M0 0 C-14 -12 -26 -4 -22 8 C-20 15 -8 10 0 2 Z';
+      svg('path', { d: 'M-1 4 L-9 26 L-3.5 22.5 L-0.5 29 L2 4Z', fill: '#8c0e18', stroke: '#4a0408', 'stroke-width': .5 }, g);
+      svg('path', { d: 'M1 4 L9 25 L3.5 21.5 L1 28 L-1 4Z', fill: '#a30f1a', stroke: '#4a0408', 'stroke-width': .5 }, g);
+      svg('path', { d: loop, fill: '#b0121f', stroke: '#4a0408', 'stroke-width': .6 }, g);
+      svg('path', { d: loop, fill: '#b0121f', stroke: '#4a0408', 'stroke-width': .6, transform: 'scale(-1 1)' }, g);
+      svg('path', { d: 'M-4 -1 C-12 -6 -19 -2 -18 4', fill: 'none', stroke: '#ff7b7b', 'stroke-opacity': .55, 'stroke-width': 1 }, g);
+      svg('path', { d: 'M4 -1 C12 -6 19 -2 18 4', fill: 'none', stroke: '#ff7b7b', 'stroke-opacity': .55, 'stroke-width': 1 }, g);
+      svg('rect', { x: -4, y: -3, width: 8, height: 8, rx: 2.4, fill: '#c81724', stroke: '#4a0408', 'stroke-width': .6 }, g);
+      svg('path', { d: 'M-2.4 -1 L2.4 -1', stroke: '#ffb0b0', 'stroke-opacity': .6, 'stroke-width': 1, 'stroke-linecap': 'round' }, g);
+    }
+
+    function chime(index) {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        var base = [784, 880, 988, 1175, 1319][index % 5];
+        var now = audioCtx.currentTime;
+        [1, 2.76].forEach(function (mult, i) {
+          var o = audioCtx.createOscillator();
+          var g = audioCtx.createGain();
+          o.type = 'sine';
+          o.frequency.value = base * mult;
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.exponentialRampToValueAtTime(i ? 0.012 : 0.045, now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + (i ? 0.7 : 1.5));
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(now); o.stop(now + 1.6);
+        });
+      } catch (e) {}
+    }
+
+    function drawGarland() {
+      var box = nodes.garland;
+      if (!box || !host) return;
+      small = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+      var w = Math.max(300, Math.round(box.clientWidth || host.clientWidth || window.innerWidth));
+      var h = small ? 68 : 82;
+      var sag = small ? 15 : 22;
+      var y0 = 7;
+      var swagLen = small ? 120 : 340;
+      var n = Math.max(2, Math.round(w / swagLen));
+      var L = w / n;
+      var rnd = makeRng(pageSeed());
+      var pfx = 'xmg' + '-';
+
+      box.textContent = '';
+      box.style.height = h + 'px';
+      var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + h, preserveAspectRatio: 'xMidYMin meet', focusable: 'false' }, box);
+      addDefs(s, pfx);
+
+      function P(i, t) { return { x: i * L + t * L, y: y0 + 4 * sag * t * (1 - t) }; }
+      function tangent(t) { return Math.atan2(4 * sag * (1 - 2 * t), L); }
+
+      /* arame-base */
+      var wire = '';
+      for (var i = 0; i < n; i++) {
+        wire += 'M' + (i * L).toFixed(1) + ' ' + y0 + ' Q' + (i * L + L / 2).toFixed(1) + ' ' + (y0 + 2 * sag) + ' ' + ((i + 1) * L).toFixed(1) + ' ' + y0 + ' ';
+      }
+      svg('path', { d: wire, fill: 'none', stroke: '#06291c', 'stroke-width': 4.2, 'stroke-linecap': 'round' }, s);
+
+      /* agulhas de pinheiro */
+      var buckets = NEEDLES.map(function () { return ''; });
+      var dust = '';
+      for (i = 0; i < n; i++) {
+        var steps = Math.round(L / 4.5);
+        for (var k = 0; k <= steps; k++) {
+          var t = k / steps;
+          var p = P(i, t);
+          var a = tangent(t) + Math.PI / 2;
+          for (var q = 0; q < 4; q++) {
+            var ang = a + (rnd() - 0.5) * 2.3;
+            var len = 8 + rnd() * 9;
+            var bi = Math.floor(rnd() * NEEDLES.length);
+            buckets[bi] += 'M' + p.x.toFixed(1) + ' ' + p.y.toFixed(1) + 'l' + (Math.cos(ang) * len).toFixed(1) + ' ' + (Math.sin(ang) * len).toFixed(1);
+          }
+          for (q = 0; q < 2; q++) {
+            var up = a + Math.PI + (rnd() - 0.5) * 1.7;
+            var ul = 5 + rnd() * 6;
+            var bj = Math.floor(rnd() * NEEDLES.length);
+            buckets[bj] += 'M' + p.x.toFixed(1) + ' ' + p.y.toFixed(1) + 'l' + (Math.cos(up) * ul).toFixed(1) + ' ' + (Math.sin(up) * ul).toFixed(1);
+            if (rnd() < 0.4) {
+              dust += 'M' + (p.x + Math.cos(up) * ul * 0.45).toFixed(1) + ' ' + (p.y + Math.sin(up) * ul * 0.45).toFixed(1) + 'l' + (Math.cos(up) * ul * 0.5).toFixed(1) + ' ' + (Math.sin(up) * ul * 0.5).toFixed(1);
+            }
+          }
+        }
+      }
+      buckets.forEach(function (d, idx) {
+        svg('path', { d: d, fill: 'none', stroke: NEEDLES[idx], 'stroke-width': 2.1, 'stroke-linecap': 'round' }, s);
+      });
+      svg('path', { d: dust, fill: 'none', stroke: '#f6fbff', 'stroke-opacity': .85, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, s);
+
+      /* fio de pérolas douradas */
+      var pearls = '', pearlHi = '';
+      for (i = 0; i < n; i++) {
+        var pc = Math.round(L / 9);
+        for (k = 1; k < pc; k++) {
+          var pp = P(i, k / pc);
+          pearls += 'M' + pp.x.toFixed(1) + ' ' + (pp.y + 3).toFixed(1) + 'h.01';
+          pearlHi += 'M' + (pp.x - .6).toFixed(1) + ' ' + (pp.y + 2.3).toFixed(1) + 'h.01';
+        }
+      }
+      svg('path', { d: pearls, fill: 'none', stroke: '#c9993a', 'stroke-width': 3.6, 'stroke-linecap': 'round' }, s);
+      svg('path', { d: pearlHi, fill: 'none', stroke: '#fff2b8', 'stroke-width': 1.3, 'stroke-linecap': 'round' }, s);
+
+      /* laços nas junções */
+      for (i = 1; i < n; i++) bow(s, i * L, y0);
+
+      /* luzes */
+      var lightIdx = 0;
+      for (i = 0; i < n; i++) {
+        var lc = Math.max(4, Math.round(L / 36));
+        for (k = 0; k < lc; k++) {
+          var lt = (k + 0.5) / lc;
+          var lp = P(i, lt);
+          var skip = Math.abs(lt - 0.5) < 0.06;
+          if (skip) continue;
+          var col = lightIdx % 4;
+          var phase = 'xm-t' + (lightIdx % 3);
+          svg('path', { d: 'M' + lp.x.toFixed(1) + ' ' + (lp.y + 2).toFixed(1) + 'v5', stroke: '#06291c', 'stroke-width': 1 }, s);
+          svg('circle', { cx: lp.x.toFixed(1), cy: (lp.y + 12).toFixed(1), r: 11, fill: 'url(#' + pfx + 'glow' + col + ')', 'class': 'xm-glow ' + phase }, s);
+          svg('rect', { x: (lp.x - 1.7).toFixed(1), y: (lp.y + 6).toFixed(1), width: 3.4, height: 3, rx: .8, fill: '#1c3b2e' }, s);
+          svg('ellipse', { cx: lp.x.toFixed(1), cy: (lp.y + 12.2).toFixed(1), rx: 3, ry: 4.4, fill: BULBS[col], 'class': 'xm-bulb ' + phase }, s);
+          svg('ellipse', { cx: (lp.x - 1).toFixed(1), cy: (lp.y + 10.6).toFixed(1), rx: .9, ry: 1.5, fill: '#fff', 'fill-opacity': .7 }, s);
+          lightIdx++;
+        }
+      }
+
+      /* enfeites pendurados (um tipo por posição; ordem embaralhada por página) */
+      var order = ORN_ORDER.slice();
+      for (i = order.length - 1; i > 0; i--) {
+        var j = Math.floor(rnd() * (i + 1));
+        var tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+      }
+      var oi = 0, ringIdx = 0;
+      function hang(i2, t2, scale, minLen) {
+        var type = order[oi++ % order.length];
+        var def = ORNAMENTS[type];
+        var wp = P(i2, t2);
+        var len = minLen + rnd() * 5;
+        var room = h - wp.y - def.h * scale - 3;
+        if (len > room) len = Math.max(4, room);
+        var og = svg('g', { 'class': 'xm-orn', transform: 'translate(' + wp.x.toFixed(1) + ' ' + wp.y.toFixed(1) + ')' }, s);
+        og.setAttribute('data-i', String(ringIdx++));
+        var sw = svg('g', { 'class': 'xm-sway' }, og);
+        sw.style.animationDuration = (4.4 + rnd() * 2.4).toFixed(2) + 's';
+        sw.style.animationDelay = '-' + (rnd() * 5).toFixed(2) + 's';
+        svg('path', { d: 'M0 0 V' + len.toFixed(1), stroke: '#d9b25a', 'stroke-width': .9 }, sw);
+        var body = svg('g', { transform: 'translate(0 ' + len.toFixed(1) + ') scale(' + scale + ')' }, sw);
+        def.draw(body, pfx);
+        svg('rect', { x: -14, y: 0, width: 28, height: len + def.h * scale, fill: 'transparent' }, sw);
+      }
+      for (i = 0; i < n; i++) {
+        hang(i, 0.5, small ? 0.82 : 1, 8);
+        if (!small && L > 300) {
+          hang(i, 0.2, 0.7, 6);
+          hang(i, 0.8, 0.7, 6);
+        }
+      }
+    }
+
+    function onGarlandClick(e) {
+      var t = e.target;
+      while (t && t !== nodes.garland) {
+        if (t.classList && t.classList.contains('xm-orn')) {
+          var sw = t.querySelector('.xm-sway');
+          if (sw) {
+            sw.classList.remove('xm-ring');
+            void sw.getBoundingClientRect();
+            sw.classList.add('xm-ring');
+            sw.addEventListener('animationend', function done(ev) {
+              if (ev.animationName === 'xm-ring') { sw.classList.remove('xm-ring'); sw.removeEventListener('animationend', done); }
+            });
+          }
+          chime(parseInt(t.getAttribute('data-i') || '0', 10));
+          return;
+        }
+        t = t.parentNode;
+      }
+    }
+
+    function buildGarland() {
+      var box = el('div', 'xmas-garland');
+      box.setAttribute('aria-hidden', 'true');
+      host.insertBefore(box, host.firstChild);
+      nodes.garland = box;
+      box.addEventListener('click', onGarlandClick);
+      drawGarland();
+    }
+
+    /* ============================================================
+       RODAPÉ — montes de neve, pinheiros com luzes
+       ============================================================ */
+    function drawDrift() {
+      var box = nodes.drift;
+      if (!box || !host) return;
+      var w = Math.max(300, Math.round(box.clientWidth || host.clientWidth || window.innerWidth));
+      var h = small ? 54 : 70;
+      var rnd = makeRng(pageSeed() ^ 0x9e3779b9);
+      var pfx = 'xmd-';
+      box.textContent = '';
+      box.style.height = h + 'px';
+      var s = svg('svg', { viewBox: '0 0 ' + w + ' ' + h, preserveAspectRatio: 'xMidYMax meet', focusable: 'false' }, box);
+      addDefs(s, pfx);
+
+      function ridge(base, amp, f1, f2, ph) {
+        var d = 'M0 ' + h;
+        for (var x = 0; x <= w + 12; x += 12) {
+          d += 'L' + x + ' ' + (base + Math.sin(x / f1 + ph) * amp + Math.sin(x / f2 + ph * 2) * amp * .45).toFixed(1);
+        }
+        return d + 'L' + w + ' ' + h + 'Z';
+      }
+      function ridgeY(x, base, amp, f1, f2, ph) { return base + Math.sin(x / f1 + ph) * amp + Math.sin(x / f2 + ph * 2) * amp * .45; }
+
+      var back = [h * .52, 5, 110, 41, 1.2];
+      svg('path', { d: ridge.apply(null, back), fill: '#9fb4d3' }, s);
+
+      /* pinheiros sobre o monte de trás */
+      var count = Math.max(3, Math.round(w / (small ? 120 : 150)));
+      for (var i = 0; i < count; i++) {
+        var x = (i + 0.3 + rnd() * 0.4) * (w / count);
+        var base = ridgeY(x, back[0], back[1], back[2], back[3], back[4]) + 3;
+        var sz = (small ? 26 : 32) + rnd() * 14;
+        var g = svg('g', { transform: 'translate(' + x.toFixed(1) + ' ' + base.toFixed(1) + ')' }, s);
+        svg('rect', { x: -2, y: -4, width: 4, height: 6, fill: '#4a2f1d' }, g);
+        [0, 1, 2].forEach(function (tier) {
+          var tw = sz * (0.62 - tier * 0.17) ;
+          var ty = -4 - tier * sz * 0.3;
+          var th = sz * 0.42;
+          svg('polygon', { points: (-tw) + ',' + ty + ' ' + tw + ',' + ty + ' 0,' + (ty - th), fill: tier % 2 ? '#14603f' : '#0e4a33' }, g);
+          svg('path', { d: 'M' + (-tw * .62) + ' ' + (ty - th * .38) + ' Q' + (-tw * .25) + ' ' + (ty - th * .28) + ' 0 ' + (ty - th * .46) + ' Q' + (tw * .25) + ' ' + (ty - th * .28) + ' ' + (tw * .62) + ' ' + (ty - th * .38) + ' L0 ' + (ty - th) + 'Z', fill: '#f6fbff', 'fill-opacity': .92 }, g);
+        });
+        var topY = -4 - 2 * sz * 0.3 - sz * 0.42;
+        svg('polygon', { points: star5(0, topY - 1, 4.4, 1.9), fill: 'url(#' + pfx + 'gold)' }, g);
+        for (var l = 0; l < 4; l++) {
+          var lx = (rnd() - 0.5) * sz * 0.7;
+          var ly = -4 - rnd() * sz * 0.8;
+          svg('circle', { cx: lx.toFixed(1), cy: ly.toFixed(1), r: 1.6, fill: BULBS[(i + l) % 4], 'class': 'xm-tree-light', style: 'animation-delay:-' + (rnd() * 3).toFixed(2) + 's' }, g);
+        }
+      }
+
+      svg('path', { d: ridge(h * .68, 4, 90, 33, 2.4), fill: 'url(#' + pfx + 'snow)' }, s);
+      for (i = 0; i < Math.round(w / 38); i++) {
+        svg('circle', { cx: (rnd() * w).toFixed(0), cy: (h * .74 + rnd() * h * .22).toFixed(0), r: (.5 + rnd() * .9).toFixed(1), fill: '#fff', 'fill-opacity': .9 }, s);
+      }
+    }
+
+    function buildDrift() {
+      var box = el('div', 'xmas-drift');
+      box.setAttribute('aria-hidden', 'true');
+      host.appendChild(box);
+      nodes.drift = box;
+      drawDrift();
+    }
+
+    /* ============================================================
+       ESTRELA DOS TÍTULOS H2
+       ============================================================ */
+    function scanHeadings() {
+      if (!built) return;
+      var hs = document.querySelectorAll('.mw-parser-output h2');
+      Array.prototype.forEach.call(hs, function (h) {
+        if (h.querySelector('.xm-h2star')) return;
+        var sp = el('span', 'xm-h2star', h);
+        sp.setAttribute('aria-hidden', 'true');
+        var s = svg('svg', { viewBox: '0 0 24 24', focusable: 'false' }, sp);
+        svg('polygon', { points: star5(12, 13, 10.5, 4.6), fill: '#d9b25a', stroke: '#7a5412', 'stroke-width': .8, 'stroke-linejoin': 'round' }, s);
+        svg('polygon', { points: star5(12, 13, 6.2, 2.7), fill: '#f3dc9a', 'fill-opacity': .8 }, s);
+        svg('path', { d: 'M7 5.2 Q12 2.2 17 5.2 Q12 4.6 7 5.2Z', fill: '#fff' }, s);
+      });
+    }
+
+    /* ============================================================
+       NEVE (canvas) — leve, pausa fora de foco, estática em movimento reduzido
+       ============================================================ */
+    function startSnow() {
+      if (nodes.snow) return;
+      var c = el('canvas', null, document.body);
+      c.id = 'xmas-snow';
+      c.setAttribute('aria-hidden', 'true');
+      var ctx = c.getContext && c.getContext('2d');
+      if (!ctx) { c.remove(); return; }
+      nodes.snow = c;
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      var W = 0, H = 0, flakes = [];
+      var light = isLightBackground();
+      var rgb = light ? '150,172,205' : '255,255,255';
+      var rnd = Math.random;
+
+      function size() {
+        W = window.innerWidth; H = window.innerHeight;
+        c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+        c.style.width = W + 'px'; c.style.height = H + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      function seed() {
+        var count = reduce ? 26 : (small || W < 700 ? 22 : Math.min(70, Math.round(W / 22)));
+        flakes = [];
+        for (var i = 0; i < count; i++) {
+          var depth = rnd();
+          flakes.push({
+            x: rnd() * W, y: rnd() * H,
+            r: .8 + depth * depth * 2.2,
+            v: .25 + depth * .75,
+            a: .3 + depth * .5,
+            ph: rnd() * 6.28, sw: .3 + rnd() * .9
+          });
+        }
+      }
+      function draw(tick) {
+        ctx.clearRect(0, 0, W, H);
+        for (var i = 0; i < flakes.length; i++) {
+          var f = flakes[i];
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(' + rgb + ',' + f.a.toFixed(2) + ')';
+          ctx.arc(f.x, f.y, f.r, 0, 6.2832);
+          ctx.fill();
+          if (!reduce) {
+            f.y += f.v;
+            f.x += Math.sin(tick / 900 + f.ph) * f.sw * .35;
+            if (f.y > H + 4) { f.y = -4; f.x = rnd() * W; }
+            if (f.x > W + 4) f.x = -4; else if (f.x < -4) f.x = W + 4;
+          }
+        }
+      }
+      var frame = 0, covered = false;
+      function loop(ts) {
+        rafId = requestAnimationFrame(loop);
+        /* pausa a neve sob introduções em tela cheia (Death Note, Nadare) */
+        if ((frame++ & 31) === 0) {
+          covered = !!(document.getElementById('dn-master-root') || document.getElementById('nadare-collapse-stage'));
+          c.style.visibility = covered ? 'hidden' : '';
+        }
+        if (!covered) draw(ts);
+      }
+      size(); seed(); draw(0);
+      if (!reduce) rafId = requestAnimationFrame(loop);
+
+      nodes.snowVis = function () {
+        if (reduce) return;
+        if (document.hidden) { cancelAnimationFrame(rafId); rafId = 0; }
+        else if (!rafId) rafId = requestAnimationFrame(loop);
+      };
+      nodes.snowSize = function () { size(); seed(); if (reduce) draw(0); };
+      document.addEventListener('visibilitychange', nodes.snowVis);
+    }
+
+    /* ============================================================
+       BOTÃO, MONTAGEM E DESMONTAGEM
+       ============================================================ */
+    function onResize() {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        var w = window.innerWidth;
+        if (Math.abs(w - lastWidth) < 24) return;
+        lastWidth = w;
+        if (nodes.snowSize) nodes.snowSize();
+        drawGarland();
+        drawDrift();
+      }, 220);
+    }
+
+    function updateToggle() {
+      if (nodes.toggle) {
+        nodes.toggle.textContent = built ? '\u2744 NATAL: LIGADO' : '\u2744 NATAL: DESLIGADO';
+        nodes.toggle.setAttribute('aria-pressed', built ? 'true' : 'false');
+      }
+    }
+
+    function mountToggle() {
+      if (nodes.toggle || !document.body) return;
+      if (!(inSeason() || readPref() || window.__XMAS_FORCE === true)) return;
+      var b = el('button', null, document.body);
+      b.id = 'xmas-toggle';
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Alternar decoração natalina da wiki');
+      b.addEventListener('click', function () {
+        if (built) { writePref('off'); teardown(); } else { writePref('on'); build(); }
+        updateToggle();
+      });
+      nodes.toggle = b;
+      updateToggle();
+    }
+
+    function build() {
+      if (built) return;
+      built = true;
+      small = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+      lastWidth = window.innerWidth;
+      document.documentElement.classList.add('xmas-on');
+      host = findHost();
+      if (host) { buildGarland(); buildDrift(); }
+      var glow = el('div', null, document.body);
+      glow.id = 'xmas-glow';
+      glow.setAttribute('aria-hidden', 'true');
+      nodes.glow = glow;
+      scanHeadings();
+      startSnow();
+      window.addEventListener('resize', onResize, { passive: true });
+    }
+
+    function teardown() {
+      if (!built) return;
+      built = false;
+      cancelAnimationFrame(rafId); rafId = 0;
+      clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+      if (nodes.snowVis) document.removeEventListener('visibilitychange', nodes.snowVis);
+      ['garland', 'drift', 'snow', 'glow'].forEach(function (k) {
+        if (nodes[k] && nodes[k].parentNode) nodes[k].parentNode.removeChild(nodes[k]);
+        nodes[k] = null;
+      });
+      nodes.snowVis = null; nodes.snowSize = null;
+      Array.prototype.forEach.call(document.querySelectorAll('.xm-h2star'), function (n) { n.remove(); });
+      document.documentElement.classList.remove('xmas-on');
+    }
+
+    function init() {
+      if (enabled()) build();
+      mountToggle();
+      updateToggle();
+    }
+
+    if (HAS_MW && mw.hook) mw.hook('wikipage.content').add(scanHeadings);
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+    else init();
+  } catch (err) {
+    if (window.console && console.warn) console.warn('[Natal Crossverse] módulo desativado:', err);
+  }
+})();
+/* === NATAL :: FIM === */

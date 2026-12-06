@@ -123,13 +123,13 @@ mw.hook('wikipage.content').add(($content) => {
 		"<tr>" + 
 			"<td class='bg-light4'>Attack Up</td>" + 
 			"<td class='bg-light2'>" + 
-				"<input type='number' style='width:200px' class='cat_stats_talent_atk' min='0' value='0'" + disable_talent_input + " /> % (addictive with Attack Up+)" +
+				"<input type='number' style='width:200px' class='cat_stats_talent_atk' min='0' value='0' /> % (addictive with Attack Up+)" +
 			"</td>" +
 		"</tr>" +
 		"<tr>" + 
 			"<td class='bg-light4'>Defense Up</td>" + 
 			"<td class='bg-light2'>" + 
-				"<input type='number' style='width:200px' class='cat_stats_talent_def' min='0' value='0'" + disable_talent_input + " /> % (addictive with Defense Up+)" +
+				"<input type='number' style='width:200px' class='cat_stats_talent_def' min='0' value='0' /> % (addictive with Defense Up+)" +
 			"</td>" +
 		"</tr>" +
 		"<tr>" +
@@ -518,6 +518,8 @@ mw.hook('wikipage.content').add(($content) => {
 			if (talent_orb_mult.boost_legend_stage != 1) {
 				ability_atk_mult = ability_atk_mult * talent_orb_mult.boost_legend_stage;
 				explain_atk.push(["Boost SoL/UL", "x" + String(talent_orb_mult.boost_legend_stage)]);
+				ability_def_mult = ability_def_mult * talent_orb_mult.boost_legend_stage;
+				explain_def.push(["Boost SoL/UL", "x" + String(talent_orb_mult.boost_legend_stage)]);
 			}
 			/* attack up talent orb, if any */
 			if (talent_orb_mult.attack_up[0] != 0)

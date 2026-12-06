@@ -24,7 +24,7 @@
 	var busy = false;
 
 	function getStartOfYesterday() {
-		var now = new Date();
+		var now = new Date($wgDefaultUserOptions['.timecorrection'] = 'ZoneInfo|0|' . $wgLocaltimezone);
 		return new Date(Date.UTC(
 			now.getUTCFullYear(),
 			now.getUTCMonth(),

@@ -181,16 +181,26 @@ $('.centralhelpbox').click(function() {
 	});
 })();
 
-$(function() {
-	if ($('.wikicard-back a').attr('href') != undefined) {
-	$('.pi-theme-wikicard').css({
-		"--wiki-bg": "url(" + $('.wikicard-back a').attr('href') + ")"
-	});
+mw.hook('wikipage.content').add(function($content) {
+	// 1. Фон карточки
+	var $bgLink = $content.find('.wikicard-back a');
+	if ($bgLink.length) {
+		$content.find('.pi-theme-wikicard').css({
+			"--wiki-bg": "url(" + $bgLink.attr('href') + ")"
+		});
 	} else {
-$('.pi-theme-wikicard').css({
-		"--wiki-bg": "url(" + $('.wikicard-back img').attr('src') + ")"
-	});	
+		$content.find('.pi-theme-wikicard').css({
+			"--wiki-bg": "url(" + $content.find('.wikicard-back img').attr('src') + ")"
+		});
 	}
+
+	// 2. Логотип
+	$content.find('.pi-theme-wikicard .pi-data-value[data-source="Логотип"] a').each(function() {
+		var logoUrl = $(this).attr('href');
+		if (logoUrl) {
+			$(this).replaceWith('<img src="' + logoUrl + '" alt="Логотип">');
+		}
+	});
 });
 
 // Конфигурация страницы Запросы на принятие вики

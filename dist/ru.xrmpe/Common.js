@@ -1,3 +1,5 @@
+/* Размещённый здесь код JavaScript будет загружаться пользователям при обращении к каждой странице */
+
 /* xrMPE MAP */
 mw.loader.load('/ru/wiki/MediaWiki:Map.js?action=raw&ctype=text/javascript');
 
@@ -5,8 +7,6 @@ mw.loader.load('/ru/wiki/MediaWiki:Map.js?action=raw&ctype=text/javascript');
 // MediaWiki:Common.js
 importScript('MediaWiki:MapEditor.js');
 
-
-/* Размещённый здесь код JavaScript будет загружаться пользователям при обращении к каждой странице */
 
 if (document.querySelector("body").classList.contains('theme-fandomdesktop-dark')){
     mw.loader.load( '/ru/wiki/Mediawiki:' + mw.config.get( 'wgPageName' ).replace(/:/g,'_') + '.css?action=raw&ctype=text/css', 'text/css' );
@@ -487,4 +487,63 @@ initChronicles();
         init();
     }
 
+})();
+
+
+/* XRMPE Quest Chain loader — add to the END of MediaWiki:Common.js.
+ * CSS is stored in MediaWiki:InterMap.css as requested; QuestChain JS remains separate.
+ * Do not replace Common.js or the existing InterMap.css contents.
+ */
+(function () {
+  'use strict';
+  var FLAG = 'XRMPEQuestChainAssetsRequested_v011';
+  var ROOT = '.xrmpe-winter-map-v2';
+  function rawUrl(title, type) {
+    var url;
+    if (window.mw && mw.util && mw.util.wikiScript) {
+      url = new URL(mw.util.wikiScript('index'), window.location.origin);
+    } else {
+      url = new URL('/ru/index.php', window.location.origin);
+    }
+    url.searchParams.set('title', title);
+    url.searchParams.set('action', 'raw');
+    url.searchParams.set('ctype', type);
+    return url.toString();
+  }
+  function stylesheetAlreadyPresent(title) {
+    var needle = String(title || '').toLowerCase();
+    for (var i = 0; i < document.styleSheets.length; i++) {
+      var href = document.styleSheets[i] && document.styleSheets[i].href;
+      if (href && decodeURIComponent(href).toLowerCase().indexOf(needle) !== -1) return true;
+    }
+    return false;
+  }
+  function boot() {
+    if (window[FLAG] || !document.querySelector(ROOT)) return;
+    window[FLAG] = true;
+    if (!document.querySelector('link[data-xrmpe-questchain="css"]') && !stylesheetAlreadyPresent('InterMap.css')) {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = rawUrl('MediaWiki:InterMap.css', 'text/css');
+      css.setAttribute('data-xrmpe-questchain', 'css');
+      css.onerror = function () { console.error('[XRMPE QuestChain] Не удалось загрузить MediaWiki:InterMap.css'); };
+      document.head.appendChild(css);
+    }
+    if (!document.querySelector('script[data-xrmpe-questchain="js"]')) {
+      var js = document.createElement('script');
+      js.src = rawUrl('MediaWiki:QuestChain.js', 'text/javascript');
+      js.async = true;
+      js.setAttribute('data-xrmpe-questchain', 'js');
+      js.onerror = function () { window[FLAG] = false; console.error('[XRMPE QuestChain] Не удалось загрузить MediaWiki:QuestChain.js'); };
+      document.head.appendChild(js);
+    }
+  }
+  boot();
+  if (window.mw && mw.hook) mw.hook('wikipage.content').add(boot);
+  if (!window[FLAG] && window.MutationObserver && document.body) {
+    var observer = new MutationObserver(function () {
+      if (document.querySelector(ROOT)) { boot(); if (window[FLAG]) observer.disconnect(); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 })();

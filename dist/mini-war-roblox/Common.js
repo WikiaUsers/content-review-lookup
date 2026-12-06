@@ -1,3 +1,115 @@
+/* =====================================================================
+   MINI WAR WIKI: MediaWiki:Common.js  (paste this whole file, replacing the old one)
+   ORDER OF THE PARTS
+    1. Release gate .............. hides the Christmas Hunt + Golden theme until Sat Dec 12 2026, 2:00 PM EST
+    2. Theme picker .............. themes, Achievements tab, Golden unlock
+    3. Wiki data feed, Lua buildings, tool data
+    4. Event countdown (.mw-countdown)
+    5. Search, Calculator, theme decorations, Trade checker, Black Market, tables
+    6. Advent Calendar + Research Tree
+    7. Upcoming Update "Notify me" button
+    8. Christmas Scavenger Hunt
+    9. Admin panel (owner only, last)
+   ===================================================================== */
+
+/* ===== Release gate: the Christmas Scavenger Hunt and the Golden theme stay hidden until Saturday, December 12, 2026 at 2:00 PM EST (19:00 UTC).
+   Admin debug mode bypasses it. Everyone else sees nothing new until that moment. Other scripts read window.mwRelease. ===== */
+(function () {
+  try {
+    var UNLOCK = Date.UTC(2026, 11, 12, 19, 0, 0); // month 11 = December. To change the time, edit this line only.
+    var root = document.documentElement;
+    var off = 0;
+    try {
+      off = parseInt(sessionStorage.getItem('mwSrvOff'), 10) || 0;
+    } catch (e) {}
+    function now() {
+      return Date.now() + off;
+    }
+    function natural() {
+      return now() >= UNLOCK;
+    }
+    function bypass() {
+      try {
+        return (
+          localStorage.getItem('mwAdminDebug') === '1' &&
+          sessionStorage.getItem('mwAdminViewAs') !== '1'
+        );
+      } catch (e) {
+        return false;
+      }
+    }
+    function open() {
+      return natural() || bypass();
+    }
+    var wasNatural = natural();
+    function apply() {
+      root.classList.toggle('mw-hunt-open', open());
+    }
+    function leaks() {
+      var all = document.querySelectorAll('.mw-leak'),
+        any = false,
+        i;
+      for (i = 0; i < all.length; i++) {
+        var r = Date.parse(all[i].getAttribute('data-reveal') || '');
+        var on = isNaN(r) || now() >= r || bypass();
+        all[i].classList.toggle('is-on', on);
+        if (on) {
+          any = true;
+        }
+      }
+      var box = document.querySelectorAll('.mw-leaks');
+      for (i = 0; i < box.length; i++) {
+        box[i].classList.toggle('is-on', any);
+      }
+    }
+    function fire() {
+      try {
+        var ev = document.createEvent('Event');
+        ev.initEvent('mwrelease', true, true);
+        document.dispatchEvent(ev);
+      } catch (e) {}
+    }
+    window.mwRelease = { at: UNLOCK, now: now, natural: natural, open: open, bypass: bypass };
+    apply();
+    var iv = setInterval(function () {
+      apply();
+      if (!wasNatural && natural()) {
+        wasNatural = true;
+        fire();
+      }
+      if (wasNatural) {
+        clearInterval(iv);
+      }
+    }, 1000);
+    setInterval(leaks, 30000);
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', leaks);
+    } else {
+      leaks();
+    }
+    window.addEventListener('load', leaks);
+    // get the real server time once per visit so a wrong device clock cannot open it early
+    if (window.mw && mw.loader && mw.loader.using) {
+      mw.loader.using('mediawiki.api').then(function () {
+        new mw.Api().get({ action: 'query', curtimestamp: 1, formatversion: 2 }).then(function (d) {
+          var t = Date.parse(d.curtimestamp);
+          if (t) {
+            off = t - Date.now();
+            try {
+              sessionStorage.setItem('mwSrvOff', String(off));
+            } catch (e) {}
+            wasNatural = natural();
+            apply();
+            leaks();
+          }
+        });
+      });
+    }
+  } catch (err) {
+    console.error('[Release gate] failed:', err);
+  }
+})();
+
 /* ===== Theme picker (kept at the very top so it runs first) ===== */
 (function () {
   try {
@@ -9,8 +121,20 @@
 
     // 'autumn' is the default look. 'classic' and 'autumn' both use the mw-classic base; autumn then recolors it.
     // group = which section of the picker the theme is listed under
-    var GROUPS = ['Seasonal', 'Standard', 'Locked', 'Coming soon'];
+    var GROUPS = ['Seasonal', 'Secret', 'Standard', 'Locked', 'Coming soon'];
     var THEMES = [
+      {
+        id: 'christmas',
+        group: 'Seasonal',
+        name: 'Christmas',
+        desc: 'Red, green and gold with snow and a lit tree'
+      },
+      {
+        id: 'golden',
+        group: 'Secret',
+        name: 'Golden',
+        desc: 'Find every present in the Christmas Scavenger Hunt to unlock'
+      },
       {
         id: 'coldwar',
         group: 'Seasonal',
@@ -46,17 +170,18 @@
         group: 'Standard',
         name: 'Radioactive',
         desc: 'Toxic green with glowing hazards'
-      },
-      {
-        id: 'christmas',
-        group: 'Coming soon',
-        name: 'Christmas',
-        desc: 'Coming soon',
-        soon: true
       }
     ];
     // Theme colors (including the swatches in the picker) live in Common.css, not here.
-    var USES_CLASSIC_BASE = { classic: true, autumn: true, coldwar: true, frosted: true, radioactive: true };
+    var USES_CLASSIC_BASE = {
+      classic: true,
+      autumn: true,
+      coldwar: true,
+      christmas: true,
+      golden: true,
+      frosted: true,
+      radioactive: true
+    };
 
     // ---- Halloween lock ----
     // Halloween is locked until Halloween. It unlocks by itself at 9:00 AM (visitor's local time) on October 31
@@ -79,11 +204,68 @@
       if (now < start) {
         return { open: false, target: start };
       }
-      return { open: false, target: new Date(year + 1, HALLOWEEN_MONTH, HALLOWEEN_DAY, HALLOWEEN_HOUR, 0, 0) };
+      return {
+        open: false,
+        target: new Date(year + 1, HALLOWEEN_MONTH, HALLOWEEN_DAY, HALLOWEEN_HOUR, 0, 0)
+      };
+    }
+    // ---- Scavenger hunt (Christmas) ----
+    var HUNT_KEY = 'mwHuntXmas26';
+    var HUNT_PAGE = 'Christmas Scavenger Hunt';
+    var HUNT_ACH = [
+      ['first', 'First Find', 'Find your first hidden present.'],
+      ['half', 'Halfway There', 'Find 6 of the 12 presents.'],
+      ['combo', 'Combo Elf', 'Find two presents within 2 minutes of each other.'],
+      ['nohint', 'No Hints Needed', 'Find all 12 without asking an elf for a hint.'],
+      ['speed', 'Speed Runner', 'Finish the whole hunt in under 15 minutes.'],
+      ['golden', 'Golden Ticket', 'Find all 12 presents. Unlocks the secret Golden theme.']
+    ];
+    function huntState() {
+      try {
+        var o = JSON.parse(localStorage.getItem(HUNT_KEY));
+        if (o && typeof o === 'object') {
+          return o;
+        }
+      } catch (e) {}
+      return { found: {}, ach: {}, hints: {}, score: 0, time: 0, done: 0 };
+    }
+    function huntFound(st) {
+      var n = 0,
+        k;
+      for (k in st.found || {}) {
+        if (st.found[k]) {
+          n++;
+        }
+      }
+      return n;
+    }
+    function released() {
+      return !!(window.mwRelease && window.mwRelease.open());
+    }
+    function debugOn() {
+      try {
+        return (
+          localStorage.getItem('mwAdminDebug') === '1' &&
+          sessionStorage.getItem('mwAdminViewAs') !== '1'
+        );
+      } catch (e) {
+        return false;
+      }
+    }
+    function goldenOpen() {
+      if (debugOn()) {
+        return true;
+      }
+      try {
+        if (localStorage.getItem('mwHuntGolden') === '1') {
+          return true;
+        }
+      } catch (e) {}
+      return !!huntState().done;
     }
     function isLocked(id) {
-      if (id === 'christmas') {
-        return true; // not released yet
+      if (id === 'golden') {
+        return !released() || !goldenOpen();
       }
       if (id === 'autumn') {
         return true; // locked
@@ -208,15 +390,32 @@
           el.classList.toggle('mw-theme-' + t.id, t.id === id);
         });
         el.classList.toggle('mw-classic', !!USES_CLASSIC_BASE[id]);
+        // Golden is the Christmas theme recolored, so it keeps the Christmas class underneath
+        if (id === 'golden') {
+          el.classList.add('mw-theme-christmas');
+        }
       });
       // Cold War is built on the Autumn layout, so it also carries the autumn class. Real Autumn never gets the coldwar class.
-      if (id === 'coldwar') {
-        targets.forEach(function (el) { el.classList.add('mw-theme-autumn'); });
+      if (id === 'coldwar' || id === 'christmas' || id === 'golden') {
+        targets.forEach(function (el) {
+          el.classList.add('mw-theme-autumn');
+        });
       }
       root.classList.add('mw-has-cw');
       root.setAttribute('data-mw-theme', id);
       updateUI(id);
     }
+
+    // used by the admin panel to preview a theme without saving it
+    window.mwThemeAPI = {
+      apply: function (id) {
+        apply(id);
+      },
+      read: read,
+      themes: THEMES.map(function (t) {
+        return { id: t.id, name: t.name };
+      })
+    };
 
     // Apply right now, as soon as this file runs
     apply(read());
@@ -240,60 +439,123 @@
         '#mw-theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;' +
         'width:auto;min-width:0;max-width:max-content;height:auto;flex:none;box-sizing:border-box;' +
         'padding:9px 16px;border-radius:999px;' +
-        'border:2px solid rgba(255,255,255,.35);background:rgba(30,20,40,.92);color:#fff;font:600 14px/1 sans-serif;' +
-        'cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:transform .15s,box-shadow .15s,border-color .15s;user-select:none;' +
+        'border:2px solid rgba(255,255,255,.35);background:rgba(30,20,40,.92);color:#fff;' +
+        'font:600 14px/1 sans-serif;' +
+        'cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);' +
+        'transition:transform .15s,box-shadow .15s,border-color .15s;user-select:none;' +
         'visibility:visible;opacity:1;margin:0;text-decoration:none;}' +
-        '#mw-theme-btn:hover{transform:translateY(-1px);border-color:var(--mw-accent,#ff9a3c);box-shadow:0 4px 14px rgba(255,122,24,.45);}' +
+        '#mw-theme-btn:hover{transform:translateY(-1px);border-color:var(--mw-accent,#ff9a3c);' +
+        'box-shadow:0 4px 14px rgba(255,122,24,.45);}' +
         '#mw-theme-btn:active{transform:scale(.97);}' +
         '#mw-theme-btn:focus-visible{outline:3px solid var(--mw-accent,#ff9a3c);outline-offset:2px;}' +
         '#mw-theme-btn .mw-theme-caret{font-size:11px;opacity:.8;}' +
-        '#mw-theme-btn:not(.mw-theme-inline){position:fixed;left:16px;bottom:16px;right:auto;top:auto;z-index:99998;}' +
-        '.mw-theme-modal{position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);}' +
+        '#mw-theme-btn:not(.mw-theme-inline){position:fixed;left:16px;bottom:16px;right:auto;top:auto;' +
+        'z-index:99998;}' +
+        '.mw-theme-modal{position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;display:none;' +
+        'align-items:center;justify-content:center;background:rgba(0,0,0,.6);}' +
         '.mw-theme-modal.is-open{display:flex;}' +
-        '.mw-theme-box{position:relative;width:min(94vw,760px);max-height:88vh;overflow-y:auto;box-sizing:border-box;padding:0 20px 20px;border-radius:16px;background:#1b2036;color:#fff;' +
-        'border:1px solid rgba(255,255,255,.2);box-shadow:0 10px 40px rgba(0,0,0,.6);font-family:sans-serif;}' +
-        '.mw-theme-title{position:sticky;top:0;z-index:2;display:flex;align-items:center;min-height:48px;margin:0 -20px 4px;padding:0 60px 0 20px;font-size:16px;font-weight:700;color:#fff;background:#232a44;border-bottom:1px solid rgba(255,255,255,.14);border-radius:16px 16px 0 0;}' +
-        '.mw-theme-cat{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mw-accent-2,#ffb347);margin:12px 2px 6px;opacity:.9;}' +
+        '.mw-theme-box{position:relative;width:min(94vw,760px);max-height:88vh;overflow-y:auto;' +
+        'box-sizing:border-box;padding:0 20px 20px;border-radius:16px;background:#1b2036;color:#fff;' +
+        'border:1px solid rgba(255,255,255,.2);box-shadow:0 10px 40px rgba(0,0,0,.6);' +
+        'font-family:sans-serif;}' +
+        '.mw-theme-title{position:sticky;top:0;z-index:2;display:flex;align-items:center;' +
+        'min-height:48px;margin:0 -20px 4px;padding:0 60px 0 20px;font-size:16px;font-weight:700;' +
+        'color:#fff;background:#232a44;border-bottom:1px solid rgba(255,255,255,.14);' +
+        'border-radius:16px 16px 0 0;}' +
+        '.mw-theme-cat{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;' +
+        'color:var(--mw-accent-2,#ffb347);margin:12px 2px 6px;opacity:.9;}' +
         '.mw-theme-cat:first-of-type{margin-top:4px;}' +
-        '.mw-theme-close{position:absolute;top:10px;right:14px;z-index:3;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:15px;line-height:1;cursor:pointer;padding:0;margin:0;}' +
+        '.mw-theme-close{position:absolute;top:10px;right:14px;z-index:3;width:32px;height:32px;' +
+        'display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;' +
+        'background:rgba(255,255,255,.14);color:#fff;font-size:15px;line-height:1;cursor:pointer;' +
+        'padding:0;margin:0;}' +
         '.mw-theme-close:hover{background:rgba(255,255,255,.25);}' +
-        '.mw-theme-opt{border-radius:16px !important;border-width:2px !important;box-shadow:0 4px 0 rgba(0,0,0,.35) !important;transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .18s !important;}' +
-        '.mw-theme-opt:not(.is-locked):hover{transform:translateY(-3px) rotate(-1.2deg) !important;box-shadow:0 8px 0 rgba(0,0,0,.35) !important;}' +
-        '.mw-theme-opt:not(.is-locked):active{transform:translateY(1px) scale(.97) !important;box-shadow:0 2px 0 rgba(0,0,0,.35) !important;}' +
+        '.mw-theme-opt{border-radius:16px !important;border-width:2px !important;' +
+        'box-shadow:0 4px 0 rgba(0,0,0,.35) !important;' +
+        'transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .18s !important;}' +
+        '.mw-theme-opt:not(.is-locked):hover{transform:translateY(-3px) rotate(-1.2deg) !important;' +
+        'box-shadow:0 8px 0 rgba(0,0,0,.35) !important;}' +
+        '.mw-theme-opt:not(.is-locked):active{transform:translateY(1px) scale(.97) !important;' +
+        'box-shadow:0 2px 0 rgba(0,0,0,.35) !important;}' +
         '.mw-theme-opt.is-active{animation:mwPop .4s cubic-bezier(.34,1.56,.64,1);}' +
         '.mw-theme-switch{border-radius:16px !important;box-shadow:0 4px 0 rgba(0,0,0,.35) !important;}' +
-        '.mw-theme-swatch{border-radius:12px !important;transform:rotate(-6deg);transition:transform .25s cubic-bezier(.34,1.56,.64,1);}' +
+        '.mw-theme-swatch{border-radius:12px !important;transform:rotate(-6deg);' +
+        'transition:transform .25s cubic-bezier(.34,1.56,.64,1);}' +
         '.mw-theme-opt:hover .mw-theme-swatch{transform:rotate(8deg) scale(1.15);}' +
-        '.mw-theme-box{border-radius:22px !important;border:2px solid rgba(255,255,255,.18) !important;animation:mwPop .35s cubic-bezier(.34,1.56,.64,1);}' +
+        '.mw-theme-box{border-radius:22px !important;border:2px solid rgba(255,255,255,.18) !important;' +
+        'animation:mwPop .35s cubic-bezier(.34,1.56,.64,1);}' +
         '.mw-theme-title{font-size:18px !important;letter-spacing:.02em;}' +
         '.mw-theme-knob{transition:transform .25s cubic-bezier(.34,1.56,.64,1) !important;}' +
         '@keyframes mwPop{0%{transform:scale(.9);}100%{transform:scale(1);}}' +
         '.mw-theme-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}' +
-        '.mw-theme-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px;}' +
+        '.mw-theme-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;' +
+        'margin-top:18px;}' +
         '@media (max-width:640px){.mw-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}' +
         '@media (max-width:420px){.mw-theme-grid,.mw-theme-switches{grid-template-columns:1fr;}}' +
-        '.mw-theme-opt{display:flex;align-items:center;gap:10px;width:100%;min-width:0;box-sizing:border-box;margin:0;padding:10px 12px;border-radius:10px;' +
-        'border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;text-align:left;cursor:pointer;font:inherit;transition:border-color .15s,background .15s;}' +
+        '.mw-theme-opt{display:flex;align-items:center;gap:10px;width:100%;min-width:0;' +
+        'box-sizing:border-box;margin:0;padding:10px 12px;border-radius:10px;' +
+        'border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;' +
+        'text-align:left;cursor:pointer;font:inherit;transition:border-color .15s,background .15s;}' +
         '.mw-theme-opt:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.4);}' +
-        '.mw-theme-opt.is-active{border-color:var(--mw-accent,#ff9a3c);background:var(--mw-accent-soft,rgba(255,154,60,.15));}' +
-        '.mw-theme-swatch{flex:0 0 auto;width:38px;height:38px;border-radius:8px;border:1px solid rgba(255,255,255,.3);}' +
-        '.mw-theme-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.25;}' +
+        '.mw-theme-opt.is-active{border-color:var(--mw-accent,#ff9a3c);' +
+        'background:var(--mw-accent-soft,rgba(255,154,60,.15));}' +
+        '.mw-theme-swatch{flex:0 0 auto;width:38px;height:38px;border-radius:8px;' +
+        'border:1px solid rgba(255,255,255,.3);}' +
+        '.mw-theme-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;' +
+        'line-height:1.25;}' +
         '.mw-theme-text b{font-size:15px;color:#fff;}' +
         '.mw-theme-text span{font-size:11.5px;line-height:1.25;opacity:.75;color:#fff;}' +
         '.mw-theme-check{flex:0 0 auto;font-size:18px;color:var(--mw-accent,#ff9a3c);visibility:hidden;}' +
         '.mw-theme-opt.is-active .mw-theme-check{visibility:visible;}' +
-        '.mw-theme-cat-locked{margin-top:20px;padding-top:14px;border-top:1px dashed rgba(255,255,255,.25);color:#9a9a9a;}' +
+        '.mw-theme-cat-locked{margin-top:20px;padding-top:14px;' +
+        'border-top:1px dashed rgba(255,255,255,.25);color:#9a9a9a;}' +
         '.mw-theme-opt.is-locked{opacity:.5;filter:grayscale(1);cursor:not-allowed;}' +
-        '.mw-theme-opt.is-locked:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.15);}' +
-        '.mw-theme-opt.is-locked .mw-theme-text span{font-variant-numeric:tabular-nums;opacity:1;color:#d8d8d8;}' +
-        '.mw-theme-switch{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;margin:0;padding:10px 12px;border-radius:10px;' +
-        'border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;text-align:left;cursor:pointer;font:inherit;}' +
+        '.mw-theme-opt.is-locked:hover{background:rgba(255,255,255,.06);' +
+        'border-color:rgba(255,255,255,.15);}' +
+        '.mw-theme-opt.is-locked .mw-theme-text span{font-variant-numeric:tabular-nums;opacity:1;' +
+        'color:#d8d8d8;}' +
+        '.mw-theme-switch{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;' +
+        'margin:0;padding:10px 12px;border-radius:10px;' +
+        'border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff;' +
+        'text-align:left;cursor:pointer;font:inherit;}' +
         '.mw-theme-switch:hover{background:rgba(255,255,255,.14);}' +
         '.mw-theme-switch .mw-theme-text{flex:1 1 auto;}' +
-        '.mw-theme-track{flex:0 0 auto;position:relative;width:42px;height:24px;border-radius:999px;background:rgba(255,255,255,.25);transition:background .15s;}' +
-        '.mw-theme-knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;}' +
+        '.mw-theme-track{flex:0 0 auto;position:relative;width:42px;height:24px;border-radius:999px;' +
+        'background:rgba(255,255,255,.25);transition:background .15s;}' +
+        '.mw-theme-knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;' +
+        'background:#fff;transition:left .15s;}' +
         '.mw-theme-switch.is-on .mw-theme-track{background:var(--mw-accent,#ff9a3c);}' +
-        '.mw-theme-switch.is-on .mw-theme-knob{left:21px;}';
+        '.mw-theme-switch.is-on .mw-theme-knob{left:21px;}' +
+        '.mw-theme-swatch-golden{background:linear-gradient(135deg,#f6d36a,#b8860b 55%,#14100a);}' +
+        '.mw-theme-tabs{display:flex;gap:6px;margin:10px 0 6px;}' +
+        '.mw-theme-tab{cursor:pointer;border:2px solid rgba(255,255,255,.18);' +
+        'background:rgba(255,255,255,.06);color:#fff;border-radius:999px;padding:6px 16px;' +
+        'font:700 13px/1 sans-serif;}' +
+        '.mw-theme-tab.is-on{background:var(--mw-accent,#ff9a3c);border-color:var(--mw-accent,#ff9a3c);' +
+        'color:#111;}' +
+        '.mw-theme-pane[hidden]{display:none;}' +
+        '.mw-ach-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 12px;}' +
+        '.mw-ach-box{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.07);' +
+        'text-align:center;}' +
+        '.mw-ach-box small{display:block;font-size:9px;letter-spacing:.15em;opacity:.65;}' +
+        '.mw-ach-box b{font-size:17px;color:#ffd36b;}' +
+        '.mw-ach-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;' +
+        'margin-bottom:12px;}' +
+        '.mw-ach-fill{height:100%;background:linear-gradient(90deg,#d7263d,#ff8a3a,#f3c01c);}' +
+        '.mw-ach-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}' +
+        '.mw-ach-it{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;' +
+        'border:2px dashed rgba(255,255,255,.2);background:rgba(255,255,255,.04);opacity:.55;}' +
+        '.mw-ach-it.is-on{opacity:1;border:2px solid #f3c01c;background:rgba(243,192,28,.13);}' +
+        '.mw-ach-ic{flex:0 0 32px;height:32px;border-radius:50%;display:flex;align-items:center;' +
+        'justify-content:center;background:rgba(255,255,255,.12);font-weight:900;}' +
+        '.mw-ach-it.is-on .mw-ach-ic{background:#f3c01c;color:#3a2600;}' +
+        '.mw-ach-it b{display:block;font-size:13px;}' +
+        '.mw-ach-it span.d{font-size:11px;opacity:.8;line-height:1.3;}' +
+        '.mw-ach-gold{margin-top:12px;padding:10px 12px;border-radius:12px;font-size:12px;' +
+        'border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);}' +
+        '.mw-ach-gold a{color:#ffd36b;font-weight:700;}' +
+        '@media (max-width:520px){.mw-ach-list{grid-template-columns:1fr;}' +
+        '.mw-ach-sum{grid-template-columns:repeat(2,minmax(0,1fr));}}';
       var s = document.createElement('style');
       s.id = 'mw-theme-styles';
       s.textContent = css.replace(/;/g, ' !important;');
@@ -310,6 +572,19 @@
         var ad = au.querySelector('.mw-theme-desc');
         if (ad) {
           ad.textContent = 'Locked';
+        }
+      }
+      var go = optionEls.golden;
+      if (go) {
+        var gl = isLocked('golden');
+        go.classList.toggle('is-locked', gl);
+        go.disabled = gl;
+        go.setAttribute('aria-disabled', gl ? 'true' : 'false');
+        var gd = go.querySelector('.mw-theme-desc');
+        if (gd) {
+          gd.textContent = gl
+            ? 'Locked: find all 12 presents in the Christmas Scavenger Hunt'
+            : 'Black and gold. You earned it.';
         }
       }
       var el = optionEls.halloween;
@@ -329,6 +604,7 @@
       if (modal) {
         modal.classList.add('is-open');
         refreshLock();
+        renderAch();
         // the countdown only ticks while the box is open
         lockTimer = setInterval(refreshLock, 1000);
       }
@@ -340,6 +616,110 @@
       if (lockTimer) {
         clearInterval(lockTimer);
         lockTimer = null;
+      }
+    }
+
+    var achPane, themePane, tabThemes, tabAch;
+    function esc(t) {
+      return String(t).replace(/[<>&"]/g, '');
+    }
+    function renderAch() {
+      if (!achPane) {
+        return;
+      }
+      var st = huntState(),
+        n = huntFound(st),
+        hints = 0,
+        k;
+      for (k in st.hints || {}) {
+        if (st.hints[k]) {
+          hints++;
+        }
+      }
+      var onCount = 0;
+      HUNT_ACH.forEach(function (a) {
+        if (st.ach && st.ach[a[0]]) {
+          onCount++;
+        }
+      });
+      var ranks = [
+          [0, 'Rookie Elf'],
+          [3, 'Junior Elf'],
+          [6, 'Head Elf'],
+          [9, "Santa's Helper"],
+          [12, 'Polar Conductor']
+        ],
+        rk = ranks[0][1];
+      ranks.forEach(function (r) {
+        if (n >= r[0]) {
+          rk = r[1];
+        }
+      });
+      var tm = '--:--';
+      if (st.time) {
+        var s = Math.floor(st.time / 1000);
+        tm =
+          (Math.floor(s / 60) < 10 ? '0' : '') +
+          Math.floor(s / 60) +
+          ':' +
+          (s % 60 < 10 ? '0' : '') +
+          (s % 60);
+      }
+      var h =
+        '<div class="mw-ach-sum"><div class="mw-ach-box"><small>RANK</small><b>' +
+        rk +
+        '</b></div><div class="mw-ach-box"><small>PRESENTS</small><b>' +
+        n +
+        '/12</b></div><div class="mw-ach-box"><small>SCORE</small><b>' +
+        (st.score || 0) +
+        '</b></div><div class="mw-ach-box"><small>BEST TIME</small><b>' +
+        tm +
+        '</b></div></div>';
+      h +=
+        '<div class="mw-ach-bar"><div class="mw-ach-fill" style="width:' +
+        (n / 12) * 100 +
+        '%"></div></div><div class="mw-ach-list">';
+      HUNT_ACH.forEach(function (a) {
+        var on = !!(st.ach && st.ach[a[0]]);
+        h +=
+          '<div class="mw-ach-it' +
+          (on ? ' is-on' : '') +
+          '"><div class="mw-ach-ic">' +
+          (on ? '&#10003;' : '?') +
+          '</div><div><b>' +
+          esc(a[1]) +
+          '</b><span class="d">' +
+          esc(a[2]) +
+          '</span></div></div>';
+      });
+      h +=
+        '</div><div class="mw-ach-gold">' +
+        (goldenOpen()
+          ? '<b>Golden theme unlocked.</b> Pick it under the Themes tab.'
+          : '<b>Golden theme is locked.</b> ' +
+            onCount +
+            ' of ' +
+            HUNT_ACH.length +
+            ' achievements earned. Find all 12 presents to unlock it.') +
+        ' <a href="' +
+        (window.mw && mw.util
+          ? mw.util.getUrl(HUNT_PAGE)
+          : '/wiki/' + HUNT_PAGE.replace(/ /g, '_')) +
+        '">' +
+        (n ? 'Back to the hunt' : 'Start the hunt') +
+        '</a></div>';
+      achPane.innerHTML = h;
+    }
+    function showTab(which) {
+      if (!themePane || !achPane) {
+        return;
+      }
+      themePane.hidden = which !== 'themes';
+      achPane.hidden = which !== 'ach';
+      tabThemes.classList.toggle('is-on', which === 'themes');
+      tabAch.classList.toggle('is-on', which === 'ach');
+      if (which === 'ach') {
+        renderAch();
       }
     }
 
@@ -455,34 +835,71 @@
       title.textContent = 'Pick your theme';
       box.appendChild(title);
 
+      // two tabs: Themes and Hunt achievements
+      var tabs = document.createElement('div');
+      tabs.className = 'mw-theme-tabs';
+      tabThemes = document.createElement('button');
+      tabThemes.type = 'button';
+      tabThemes.className = 'mw-theme-tab is-on';
+      tabThemes.textContent = 'Themes';
+      tabAch = document.createElement('button');
+      tabAch.type = 'button';
+      tabAch.className = 'mw-theme-tab';
+      tabAch.textContent = 'Achievements';
+      tabThemes.addEventListener('click', function () {
+        showTab('themes');
+      });
+      tabAch.addEventListener('click', function () {
+        showTab('ach');
+      });
+      tabs.appendChild(tabThemes);
+      tabs.appendChild(tabAch);
+      if (released()) {
+        box.appendChild(tabs);
+      }
+      themePane = document.createElement('div');
+      themePane.className = 'mw-theme-pane';
+      achPane = document.createElement('div');
+      achPane.className = 'mw-theme-pane';
+      achPane.hidden = true;
+      box.appendChild(themePane);
+      box.appendChild(achPane);
+
       // one heading per group, then that group's themes
       GROUPS.forEach(function (g) {
         var inGroup = THEMES.filter(function (t) {
-          return t.group === g;
+          return t.group === g && (t.id !== 'golden' || released());
         });
         if (!inGroup.length) {
           return;
         }
         var head = document.createElement('div');
-        head.className = 'mw-theme-cat' + (g === 'Locked' || g === 'Coming soon' ? ' mw-theme-cat-locked' : '');
+        head.className =
+          'mw-theme-cat' + (g === 'Locked' || g === 'Coming soon' ? ' mw-theme-cat-locked' : '');
         head.textContent = g === 'Locked' ? 'Locked' : g;
-        box.appendChild(head);
+        themePane.appendChild(head);
         var grid = document.createElement('div');
         grid.className = 'mw-theme-grid';
         inGroup.forEach(function (t) {
           grid.appendChild(makeOption(t));
         });
-        box.appendChild(grid);
+        themePane.appendChild(grid);
       });
 
       // Two switches that work on every theme
       var switches = document.createElement('div');
       switches.className = 'mw-theme-switches';
-      animSwitch = makeSwitch('Reduce animations', 'Turns off motion', ANIM_KEY, 'mw-no-anim', applyNoAnim);
+      animSwitch = makeSwitch(
+        'Reduce animations',
+        'Turns off motion',
+        ANIM_KEY,
+        'mw-no-anim',
+        applyNoAnim
+      );
       hcSwitch = makeSwitch('High contrast', 'Stronger text and borders', HC_KEY, 'mw-hc', applyHC);
       switches.appendChild(animSwitch);
       switches.appendChild(hcSwitch);
-      box.appendChild(switches);
+      themePane.appendChild(switches);
       applyHC(root.classList.contains('mw-hc'));
       applyNoAnim(root.classList.contains('mw-no-anim'));
       refreshLock();
@@ -557,24 +974,38 @@
     var dfd = $.Deferred();
     $.ajax({
       url: mw.util.wikiScript('api'),
-      data: { action: 'expandtemplates', text: '{{#invoke:Json|all}}', prop: 'wikitext', format: 'json', formatversion: 2 },
+      data: {
+        action: 'expandtemplates',
+        text: '{{#invoke:Json|all}}',
+        prop: 'wikitext',
+        format: 'json',
+        formatversion: 2
+      },
       dataType: 'json',
       timeout: 8000
-    }).done(function (r) {
-      try {
-        var d = JSON.parse(r.expandtemplates.wikitext);
-        if (!d || !d.items) { throw new Error('no items'); }
-        dfd.resolve(d);
-      } catch (e) {
+    })
+      .done(function (r) {
+        try {
+          var d = JSON.parse(r.expandtemplates.wikitext);
+          if (!d || !d.items) {
+            throw new Error('no items');
+          }
+          dfd.resolve(d);
+        } catch (e) {
+          dfd.reject(e);
+        }
+      })
+      .fail(function (e) {
         dfd.reject(e);
-      }
-    }).fail(function (e) { dfd.reject(e); });
+      });
     return dfd.promise();
   }
 
   window.mwData = {
     load: function () {
-      if (promise) { return promise; }
+      if (promise) {
+        return promise;
+      }
       try {
         var c = JSON.parse(sessionStorage.getItem(KEY) || 'null');
         if (c && c.d && Date.now() - c.t < TTL) {
@@ -583,7 +1014,9 @@
         }
       } catch (e) {}
       promise = fetchData().done(function (d) {
-        try { sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d }));
+        } catch (e) {}
       });
       return promise;
     }
@@ -594,24 +1027,63 @@
    The Planner and Calculator used to read every gallery page and building page. Now they get the same pieces from
    Module:Json (buildings). If Module:Json is not updated yet, or a page is not in it, the old page reading is used. */
 (function () {
-  function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, ''); }
-  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  function plain(s) { return String(s || '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'''?/g, ''); }
-  function imgUrl(f) { return f ? mw.util.getUrl('Special:FilePath/' + f) + '?width=150' : ''; }
+  function norm(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/s$/, '');
+  }
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  function plain(s) {
+    return String(s || '')
+      .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+      .replace(/'''?/g, '');
+  }
+  function imgUrl(f) {
+    return f ? mw.util.getUrl('Special:FilePath/' + f) + '?width=150' : '';
+  }
 
   function buildingHtml(b) {
-    var h = '<div class="mw-detail-hero tier-' + esc(String(b.rarity || '').toLowerCase()) + '"><div class="mw-detail-hero-content">' +
-      '<div class="mw-detail-hero-tier">' + esc(b.rarity) + '</div><div class="mw-detail-hero-title">' + esc(b.name) + '</div></div></div>';
+    var h =
+      '<div class="mw-detail-hero tier-' +
+      esc(String(b.rarity || '').toLowerCase()) +
+      '"><div class="mw-detail-hero-content">' +
+      '<div class="mw-detail-hero-tier">' +
+      esc(b.rarity) +
+      '</div><div class="mw-detail-hero-title">' +
+      esc(b.name) +
+      '</div></div></div>';
     h += '<div class="mw-detail-stats">';
     (b.stats || []).forEach(function (s) {
-      h += '<div class="mw-detail-stat"><div class="mw-detail-stat-label">' + esc(s[0]) + '</div><div class="mw-detail-stat-value">' + esc(s[1]) + '</div></div>';
+      h +=
+        '<div class="mw-detail-stat"><div class="mw-detail-stat-label">' +
+        esc(s[0]) +
+        '</div><div class="mw-detail-stat-value">' +
+        esc(s[1]) +
+        '</div></div>';
     });
     h += '</div>';
-    if (b.intro) { h += '<div class="mw-text-block">' + esc(plain(b.intro)) + '</div>'; }
+    if (b.intro) {
+      h += '<div class="mw-text-block">' + esc(plain(b.intro)) + '</div>';
+    }
     (b.units || []).forEach(function (u) {
-      h += '<div class="mw-data-card mw-spawned-unit-card"><div class="mw-card-title">' + esc(u.name) + '</div>';
+      h +=
+        '<div class="mw-data-card mw-spawned-unit-card"><div class="mw-card-title">' +
+        esc(u.name) +
+        '</div>';
       (u.stats || []).forEach(function (s) {
-        h += '<span class="mw-stat"><span class="mw-stat-label">' + esc(s[0]) + '</span><span class="mw-stat-value">' + esc(s[1]) + '</span></span>';
+        h +=
+          '<span class="mw-stat"><span class="mw-stat-label">' +
+          esc(s[0]) +
+          '</span><span class="mw-stat-value">' +
+          esc(s[1]) +
+          '</span></span>';
       });
       h += '</div>';
     });
@@ -619,19 +1091,37 @@
   }
 
   function galleryHtml(list) {
-    return list.map(function (b) {
-      return '<div class="mw-gallery-card tier-' + esc(String(b.rarity || '').toLowerCase()) + '" data-rarity="' + esc(b.rarity) + '">' +
-        '<div class="mw-gallery-card-img"><img src="' + esc(imgUrl(b.image)) + '"></div>' +
-        '<div class="mw-gallery-card-name"><a title="' + esc(b.name) + '">' + esc(b.name) + '</a></div></div>';
-    }).join('');
+    return list
+      .map(function (b) {
+        return (
+          '<div class="mw-gallery-card tier-' +
+          esc(String(b.rarity || '').toLowerCase()) +
+          '" data-rarity="' +
+          esc(b.rarity) +
+          '">' +
+          '<div class="mw-gallery-card-img"><img src="' +
+          esc(imgUrl(b.image)) +
+          '"></div>' +
+          '<div class="mw-gallery-card-name"><a title="' +
+          esc(b.name) +
+          '">' +
+          esc(b.name) +
+          '</a></div></div>'
+        );
+      })
+      .join('');
   }
 
   function htmlFor(d, page) {
     var all = d && d.buildings;
-    if (!all || !all.length || !(d.v >= 2)) { return null; }
+    if (!all || !all.length || !(d.v >= 2)) {
+      return null;
+    }
     var i;
     for (i = 0; i < all.length; i++) {
-      if (all[i].name === page) { return buildingHtml(all[i]); }
+      if (all[i].name === page) {
+        return buildingHtml(all[i]);
+      }
     }
     var target = norm(page);
     var list = all.filter(function (b) {
@@ -644,17 +1134,39 @@
     var dfd = $.Deferred();
     function real() {
       $.getJSON(mw.util.wikiScript('api'), {
-        action: 'parse', page: page, prop: 'text', format: 'json', formatversion: 2, disablelimitreport: 1
-      }).then(function (r) {
-        dfd.resolve(new DOMParser().parseFromString(r.parse.text, 'text/html'));
-      }, function (e) { dfd.reject(e); });
+        action: 'parse',
+        page: page,
+        prop: 'text',
+        format: 'json',
+        formatversion: 2,
+        disablelimitreport: 1
+      }).then(
+        function (r) {
+          dfd.resolve(new DOMParser().parseFromString(r.parse.text, 'text/html'));
+        },
+        function (e) {
+          dfd.reject(e);
+        }
+      );
     }
-    if (!window.mwData) { real(); return dfd.promise(); }
-    window.mwData.load().done(function (d) {
-      var html = null;
-      try { html = htmlFor(d, page); } catch (e) {}
-      if (html) { dfd.resolve(new DOMParser().parseFromString(html, 'text/html')); } else { real(); }
-    }).fail(real);
+    if (!window.mwData) {
+      real();
+      return dfd.promise();
+    }
+    window.mwData
+      .load()
+      .done(function (d) {
+        var html = null;
+        try {
+          html = htmlFor(d, page);
+        } catch (e) {}
+        if (html) {
+          dfd.resolve(new DOMParser().parseFromString(html, 'text/html'));
+        } else {
+          real();
+        }
+      })
+      .fail(real);
     return dfd.promise();
   };
 })();
@@ -669,31 +1181,54 @@
   // Tools build themselves from window.mwToolData. If newer data arrives after they were built, rebuild them.
   function remount() {
     var $r = $('#mw-gen-combo, #mw-calc, #mw-planner, .mw-planner');
-    if (document.documentElement.classList.contains('mw-pl2-lock')) { $r = $r.not('#mw-planner, .mw-planner'); }
-    if (!$r.length) { return; }
-    $r.each(function () { $(this).removeData('ready').empty(); });
+    if (document.documentElement.classList.contains('mw-pl2-lock')) {
+      $r = $r.not('#mw-planner, .mw-planner');
+    }
+    if (!$r.length) {
+      return;
+    }
+    $r.each(function () {
+      $(this).removeData('ready').empty();
+    });
     mw.hook('wikipage.content').fire($r.parent());
   }
   var before = null;
   try {
     var c = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-    if (c && c.d && c.d.generals) { window.mwToolData = c.d; before = JSON.stringify(c.d); }
-    if (c && Date.now() - c.t < TTL) { return; }
+    if (c && c.d && c.d.generals) {
+      window.mwToolData = c.d;
+      before = JSON.stringify(c.d);
+    }
+    if (c && Date.now() - c.t < TTL) {
+      return;
+    }
   } catch (e) {}
 
-  if (!window.$ || !window.mw) { return; }
+  if (!window.$ || !window.mw) {
+    return;
+  }
   $.ajax({
     url: mw.util.wikiScript('api'),
-    data: { action: 'expandtemplates', text: '{{#invoke:ToolData|all}}', prop: 'wikitext', format: 'json', formatversion: 2 },
+    data: {
+      action: 'expandtemplates',
+      text: '{{#invoke:ToolData|all}}',
+      prop: 'wikitext',
+      format: 'json',
+      formatversion: 2
+    },
     dataType: 'json',
     timeout: 8000
   }).done(function (r) {
     try {
       var d = JSON.parse(r.expandtemplates.wikitext);
-      if (!d || !d.generals) { throw new Error('no generals'); }
+      if (!d || !d.generals) {
+        throw new Error('no generals');
+      }
       window.mwToolData = d;
       sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d }));
-      if (JSON.stringify(d) !== before) { remount(); }
+      if (JSON.stringify(d) !== before) {
+        remount();
+      }
     } catch (e) {}
   });
 })();
@@ -706,20 +1241,32 @@ window.mwToolPick = {
   },
   generals: function () {
     var d = window.mwToolData;
-    if (!d || !d.generals || !d.generals.length) { return null; }
-    return d.generals.map(function (g) { return [g.name, g.rarity, g.stats]; });
+    if (!d || !d.generals || !d.generals.length) {
+      return null;
+    }
+    return d.generals.map(function (g) {
+      return [g.name, g.rarity, g.stats];
+    });
   },
   stats: function () {
     var d = window.mwToolData;
-    if (!d || !d.stats || !d.stats.length) { return null; }
+    if (!d || !d.stats || !d.stats.length) {
+      return null;
+    }
     var o = {};
-    d.stats.forEach(function (s) { o[s.key] = [s.label, s.unit]; });
+    d.stats.forEach(function (s) {
+      o[s.key] = [s.label, s.unit];
+    });
     return o;
   },
   effective: function () {
     var d = window.mwToolData;
-    if (!d || !d.effective || !d.effective.length) { return null; }
-    return d.effective.map(function (e) { return [e.label, e.keys]; });
+    if (!d || !d.effective || !d.effective.length) {
+      return null;
+    }
+    return d.effective.map(function (e) {
+      return [e.label, e.keys];
+    });
   }
 };
 
@@ -827,16 +1374,26 @@ mw.hook('wikipage.content').add(function ($content) {
     function fromPage() {
       getPageData(name).done(dfd.resolve).fail(dfd.reject);
     }
-    window.mwData.load().done(function (d) {
-      var b = (d.buildings || []).filter(function (x) { return x.name === name; })[0];
-      if (!b) { fromPage(); return; }
-      dfd.resolve({
-        name: name,
-        tier: b.rarity || '',
-        stats: b.stats || [],
-        units: (b.units || []).map(function (u) { return { name: u.name, stats: u.stats || [] }; })
-      });
-    }).fail(fromPage);
+    window.mwData
+      .load()
+      .done(function (d) {
+        var b = (d.buildings || []).filter(function (x) {
+          return x.name === name;
+        })[0];
+        if (!b) {
+          fromPage();
+          return;
+        }
+        dfd.resolve({
+          name: name,
+          tier: b.rarity || '',
+          stats: b.stats || [],
+          units: (b.units || []).map(function (u) {
+            return { name: u.name, stats: u.stats || [] };
+          })
+        });
+      })
+      .fail(fromPage);
     return dfd.promise();
   }
 
@@ -868,15 +1425,34 @@ mw.hook('wikipage.content').add(function ($content) {
 
   // Fun loading screen: shimmering skeleton rows and a random silly message
   function cmpSkeleton() {
-    var msgs = ['Counting bricks...', 'Warming up the tanks...', 'Asking the generals...', 'Polishing the helmets...', 'Sharpening pixels...'];
+    var msgs = [
+      'Counting bricks...',
+      'Warming up the tanks...',
+      'Asking the generals...',
+      'Polishing the helmets...',
+      'Sharpening pixels...'
+    ];
     var $s = $('<div class="mw-compare-skel">');
-    $s.append($('<div class="mw-compare-skel-msg">').text(msgs[Math.floor(Math.random() * msgs.length)]));
+    $s.append(
+      $('<div class="mw-compare-skel-msg">').text(msgs[Math.floor(Math.random() * msgs.length)])
+    );
     $s.append($('<div class="mw-sk mw-sk-title">'));
     for (var i = 0; i < 6; i++) {
-      $s.append($('<div class="mw-sk-row">').append($('<div class="mw-sk mw-sk-a">'), $('<div class="mw-sk mw-sk-b">'), $('<div class="mw-sk mw-sk-b">')));
+      $s.append(
+        $('<div class="mw-sk-row">').append(
+          $('<div class="mw-sk mw-sk-a">'),
+          $('<div class="mw-sk mw-sk-b">'),
+          $('<div class="mw-sk mw-sk-b">')
+        )
+      );
     }
     $s.append($('<div class="mw-sk mw-sk-sub">'));
-    $s.append($('<div class="mw-sk-cols">').append($('<div class="mw-sk mw-sk-card">'), $('<div class="mw-sk mw-sk-card">')));
+    $s.append(
+      $('<div class="mw-sk-cols">').append(
+        $('<div class="mw-sk mw-sk-card">'),
+        $('<div class="mw-sk mw-sk-card">')
+      )
+    );
     return $s;
   }
 
@@ -932,20 +1508,31 @@ mw.hook('wikipage.content').add(function ($content) {
         }
         var $cols = $('<div class="mw-compare-cols">');
         [A, B].forEach(function (b) {
-          var $c = $('<div class="mw-compare-col">').append($('<div class="mw-compare-col-head">').text(b.name));
-          if (!b.units.length) $c.append($('<div class="mw-compare-unit">').text('No unit data found.'));
+          var $c = $('<div class="mw-compare-col">').append(
+            $('<div class="mw-compare-col-head">').text(b.name)
+          );
+          if (!b.units.length)
+            $c.append($('<div class="mw-compare-unit">').text('No unit data found.'));
           b.units.forEach(function (u) {
             var $chips = $('<div class="mw-compare-chips">');
             u.stats.forEach(function (s) {
-              $chips.append($('<span>').append($('<i>').text(s[0]), document.createTextNode(' ' + s[1])));
+              $chips.append(
+                $('<span>').append($('<i>').text(s[0]), document.createTextNode(' ' + s[1]))
+              );
             });
             var d = dps(u);
             if (d)
               $chips.append(
-                $('<span class="mw-compare-dps">').append($('<i>').text('DPS'), document.createTextNode(' ' + d))
+                $('<span class="mw-compare-dps">').append(
+                  $('<i>').text('DPS'),
+                  document.createTextNode(' ' + d)
+                )
               );
             $c.append(
-              $('<div class="mw-compare-unit">').append($('<div class="mw-compare-unit-name">').text(u.name), $chips)
+              $('<div class="mw-compare-unit">').append(
+                $('<div class="mw-compare-unit-name">').text(u.name),
+                $chips
+              )
             );
           });
           $cols.append($c);
@@ -978,7 +1565,11 @@ mw.hook('wikipage.content').add(function ($content) {
     ['Infantry General', 'Uncommon', { troopDamage: 15, troopHealth: 15 }],
     ['Senior General', 'Uncommon', { troopHealth: 20, vehicleSpeed: 10, troopDamage: 20 }],
     ['Air Commander', 'Rare', { airHealth: 10, airDamage: 10, healBoost: 100 }],
-    ['Nuclear Researcher', 'Rare', { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }],
+    [
+      'Nuclear Researcher',
+      'Rare',
+      { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }
+    ],
     ['President', 'Rare', { questLimit: 1, income: 10, civilians: 10 }],
     ['Crazy Scientist', 'Epic', { scientistSlots: 1, researchSpeed: 20, vehicleSpeed: 10 }],
     ['Dark Lord', 'Epic', { vehicleDamage: 10, vehicleHealth: 20, conquerSpeed: 50 }],
@@ -1003,7 +1594,11 @@ mw.hook('wikipage.content').add(function ($content) {
       'Mythic',
       { vehicleHealth: 25, income: 10, civilians: 25, superChargeChance: 15, conquerLimit: 1 }
     ],
-    ['Death General', 'Secret', { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }],
+    [
+      'Death General',
+      'Secret',
+      { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }
+    ],
     [
       'Shark Queen',
       'Secret',
@@ -1033,7 +1628,14 @@ mw.hook('wikipage.content').add(function ($content) {
     [
       'Builder Elite General',
       'Titan',
-      { restockTime: -30, income: 10, builders: 3, buildSpeed: 10, researchSpeed: 15, civilians: 50 }
+      {
+        restockTime: -30,
+        income: 10,
+        builders: 3,
+        buildSpeed: 10,
+        researchSpeed: 15,
+        civilians: 50
+      }
     ],
     [
       'Communication Elite General',
@@ -1087,7 +1689,17 @@ mw.hook('wikipage.content').add(function ($content) {
     ]
   ];
 
-  var RARITIES = mwToolPick.part('rarities') || ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
+  var RARITIES = mwToolPick.part('rarities') || [
+    'Common',
+    'Uncommon',
+    'Rare',
+    'Epic',
+    'Legendary',
+    'Mythic',
+    'Secret',
+    'Cosmic',
+    'Titan'
+  ];
 
   // key: [label, unit]   unit: '%' percent, '' flat number, 's' seconds
   var STATS = mwToolPick.stats() || {
@@ -1140,7 +1752,11 @@ mw.hook('wikipage.content').add(function ($content) {
     ['Air Unit Speed', ['airSpeed', 'allSpeed']]
   ];
 
-  var SLOT_LABELS = mwToolPick.part('slotLabels') || ['Slot 1', 'Slot 2 (+1 General Slot research)', 'Slot 3 (Extra General gamepass)'];
+  var SLOT_LABELS = mwToolPick.part('slotLabels') || [
+    'Slot 1',
+    'Slot 2 (+1 General Slot research)',
+    'Slot 3 (Extra General gamepass)'
+  ];
   var picks = [null, null, null];
 
   function fmt(v, unit) {
@@ -1194,11 +1810,14 @@ mw.hook('wikipage.content').add(function ($content) {
     $out.empty();
     if (!any.length) {
       $out.append(
-        $('<div class="mw-gc-empty">Pick two or three generals to see their combined bonuses.</div>')
+        $(
+          '<div class="mw-gc-empty">Pick two or three generals to see their combined bonuses.</div>'
+        )
       );
       return;
     }
-    if (any.length === 1) $out.append($('<div class="mw-gc-hint">Pick a second general to combine.</div>'));
+    if (any.length === 1)
+      $out.append($('<div class="mw-gc-hint">Pick a second general to combine.</div>'));
 
     var total = {};
     any.forEach(function (g) {
@@ -1257,14 +1876,17 @@ mw.hook('wikipage.content').add(function ($content) {
     if ($e.children().length) {
       $out.append(
         $(
-          '<div class="mw-gc-sub">Effective by unit type <span class="mw-gc-note">(All-bonuses added in)</span></div>'
+          '<div class="mw-gc-sub">Effective by unit type <span class="mw-gc-note">' +
+            '(All-bonuses added in)</span></div>'
         ),
         $e
       );
     }
     $out.append(
       $(
-        '<div class="mw-gc-foot">Assumes bonuses add together. Civilians, Conquer Limit, Builders, Rocket Limit, Research Slots and Quest Limit are flat numbers. Cooldown and restock bonuses are in seconds. Duplicate generals can’t be equipped twice.</div>'
+        '<div class="mw-gc-foot">Assumes bonuses add together. Civilians, Conquer Limit, Builders, ' +
+          'Rocket Limit, Research Slots and Quest Limit are flat numbers. Cooldown and restock bonuses ' +
+          'are in seconds. Duplicate generals can’t be equipped twice.</div>'
       )
     );
   }
@@ -1312,7 +1934,12 @@ mw.hook('wikipage.content').add(function ($content) {
           preNode.textContent = pre;
           el.appendChild(preNode);
         }
-        var parts = [[String(d), 'days'], [pad(h), 'hours'], [pad(m), 'min'], [pad(s), 'sec']];
+        var parts = [
+          [String(d), 'days'],
+          [pad(h), 'hours'],
+          [pad(m), 'min'],
+          [pad(s), 'sec']
+        ];
         for (var p = 0; p < parts.length; p++) {
           var cell = document.createElement('span');
           cell.className = 'mw-cd-cell';
@@ -1325,30 +1952,67 @@ mw.hook('wikipage.content').add(function ($content) {
           el.appendChild(cell);
         }
       } else {
-        el.textContent = pre + (d > 0 ? d + 'd ' : '') + pad(h) + 'h ' + pad(m) + 'm ' + pad(s) + 's';
+        el.textContent =
+          pre + (d > 0 ? d + 'd ' : '') + pad(h) + 'h ' + pad(m) + 'm ' + pad(s) + 's';
       }
     }
   }
-  function start() {
+  /* Starts no matter when the countdown shows up: page load, late-loaded content, or a page that was cached. */
+  var timer = null;
+  function run() {
     collect();
-    if (!nodes.length) {
-      return;
+    if (nodes.length) {
+      tick();
     }
-    tick();
-    var timer = setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        clearInterval(timer);
-      } else {
-        tick();
-        timer = setInterval(tick, 1000);
+  }
+  function start() {
+    run();
+    if (!timer) {
+      timer = setInterval(function () {
+        if (!document.hidden) {
+          tick();
+        }
+      }, 1000);
+    }
+  }
+  var pending = null;
+  function changed() {
+    var q = document.querySelectorAll('.mw-countdown[data-end]');
+    if (q.length !== nodes.length) {
+      return true;
+    }
+    for (var i = 0; i < q.length; i++) {
+      if (q[i] !== nodes[i]) {
+        return true;
       }
-    });
+    }
+    return false;
+  }
+  function later() {
+    clearTimeout(pending);
+    pending = setTimeout(function () {
+      // the countdown rewrites its own boxes every second, so only react when the list of countdowns changed
+      if (changed()) {
+        run();
+      }
+    }, 120);
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start);
   } else {
     start();
+  }
+  window.addEventListener('load', start);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      run();
+    }
+  });
+  if (window.mw && mw.hook) {
+    mw.hook('wikipage.content').add(start);
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   }
 })();
 
@@ -1427,7 +2091,8 @@ mw.hook('wikipage.content').add(function ($content) {
         ctrl.abort();
       }
       ctrl = window.AbortController ? new AbortController() : null;
-      var url = api + '?action=opensearch&format=json&namespace=0&limit=8&search=' + encodeURIComponent(q);
+      var url =
+        api + '?action=opensearch&format=json&namespace=0&limit=8&search=' + encodeURIComponent(q);
       fetch(url, { credentials: 'same-origin', signal: ctrl ? ctrl.signal : undefined })
         .then(function (r) {
           return r.json();
@@ -1689,7 +2354,11 @@ mw.hook('wikipage.content').add(function ($content) {
     ['Infantry General', 'Uncommon', { troopDamage: 15, troopHealth: 15 }],
     ['Senior General', 'Uncommon', { troopHealth: 20, vehicleSpeed: 10, troopDamage: 20 }],
     ['Air Commander', 'Rare', { airHealth: 10, airDamage: 10, healBoost: 100 }],
-    ['Nuclear Researcher', 'Rare', { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }],
+    [
+      'Nuclear Researcher',
+      'Rare',
+      { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }
+    ],
     ['President', 'Rare', { questLimit: 1, income: 10, civilians: 10 }],
     ['Crazy Scientist', 'Epic', { scientistSlots: 1, researchSpeed: 20, vehicleSpeed: 10 }],
     ['Dark Lord', 'Epic', { vehicleDamage: 10, vehicleHealth: 20, conquerSpeed: 50 }],
@@ -1714,7 +2383,11 @@ mw.hook('wikipage.content').add(function ($content) {
       'Mythic',
       { vehicleHealth: 25, income: 10, civilians: 25, superChargeChance: 15, conquerLimit: 1 }
     ],
-    ['Death General', 'Secret', { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }],
+    [
+      'Death General',
+      'Secret',
+      { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }
+    ],
     [
       'Shark Queen',
       'Secret',
@@ -1744,7 +2417,14 @@ mw.hook('wikipage.content').add(function ($content) {
     [
       'Builder Elite General',
       'Titan',
-      { restockTime: -30, income: 10, builders: 3, buildSpeed: 10, researchSpeed: 15, civilians: 50 }
+      {
+        restockTime: -30,
+        income: 10,
+        builders: 3,
+        buildSpeed: 10,
+        researchSpeed: 15,
+        civilians: 50
+      }
     ],
     [
       'Communication Elite General',
@@ -1833,7 +2513,17 @@ mw.hook('wikipage.content').add(function ($content) {
     rocketLimit: ['Rocket Limit', ''],
     questLimit: ['Quest Limit', '']
   };
-  var RARS = mwToolPick.part('rarities') || ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
+  var RARS = mwToolPick.part('rarities') || [
+    'Common',
+    'Uncommon',
+    'Rare',
+    'Epic',
+    'Legendary',
+    'Mythic',
+    'Secret',
+    'Cosmic',
+    'Titan'
+  ];
   function signed(v, u) {
     var n = Math.round(v * 100) / 100;
     return (n > 0 ? '+' : '') + n + u;
@@ -2132,7 +2822,11 @@ mw.hook('wikipage.content').add(function ($content) {
       res.innerHTML = '';
       if (!items.length) {
         res.appendChild(
-          el('div', 'mw-calc-hint', 'Add factories to see their output per second, minute and hour.')
+          el(
+            'div',
+            'mw-calc-hint',
+            'Add factories to see their output per second, minute and hour.'
+          )
         );
         return;
       }
@@ -2200,14 +2894,17 @@ mw.hook('wikipage.content').add(function ($content) {
         ['Total cost', '$' + fmt(cost, 0)],
         ['Civilian slots', fmt(civ, 0)]
       ];
-      if (ps > 0 && cost > 0) rows.push(['Payback (if output is cash)', fmt(cost / ps / 60, 1) + ' min']);
+      if (ps > 0 && cost > 0)
+        rows.push(['Payback (if output is cash)', fmt(cost / ps / 60, 1) + ' min']);
       res.appendChild(out(rows));
       if (miss.length)
         res.appendChild(
           el(
             'div',
             'mw-calc-hint',
-            'No production stat found for: ' + miss.join(', ') + '. They are left out of the totals.'
+            'No production stat found for: ' +
+              miss.join(', ') +
+              '. They are left out of the totals.'
           )
         );
     }
@@ -2270,7 +2967,11 @@ mw.hook('wikipage.content').add(function ($content) {
       res.innerHTML = '';
       if (!items.length) {
         res.appendChild(
-          el('div', 'mw-calc-hint', 'Add military buildings, then set how many of each unit you will have.')
+          el(
+            'div',
+            'mw-calc-hint',
+            'Add military buildings, then set how many of each unit you will have.'
+          )
         );
         return;
       }
@@ -2396,7 +3097,8 @@ mw.hook('wikipage.content').add(function ($content) {
           el(
             'div',
             'mw-calc-hint',
-            "Game Strength is the sum of each building's Strength stat × how many you have. Power score is a separate comparison number (HP × DPS)."
+            "Game Strength is the sum of each building's Strength stat × how many you have. Power score is " +
+              'a separate comparison number (HP × DPS).'
           )
         );
       }
@@ -2437,8 +3139,24 @@ function mwPlannerMount($root) {
     'Helicopter Statue': { r: 15.5, kind: 'mil', air: 10 },
     'Spider Mech Statue': { r: 14.5, kind: 'mil', veh: 20, air: 20 },
     'Minigun Statue': { r: 15, kind: 'mil', dmg: 35, veh: 35, air: 35, inf: 35 },
-    'Golden Pumpkin Boss Statue': { r: 14.5, kind: 'mil', dmg: 40, veh: 40, air: 40, inf: 40, better: 19 },
-    'Silver Pumpkin Boss Statue': { r: 14.5, kind: 'mil', dmg: 20, veh: 20, air: 20, inf: 20, better: 19 },
+    'Golden Pumpkin Boss Statue': {
+      r: 14.5,
+      kind: 'mil',
+      dmg: 40,
+      veh: 40,
+      air: 40,
+      inf: 40,
+      better: 19
+    },
+    'Silver Pumpkin Boss Statue': {
+      r: 14.5,
+      kind: 'mil',
+      dmg: 20,
+      veh: 20,
+      air: 20,
+      inf: 20,
+      better: 19
+    },
     'UFO Research Lab': { r: 25, kind: 'lab' },
     'Drone Research Station': { r: 25, kind: 'lab' },
     'Anomaly Laboratory': { r: 25, kind: 'lab' },
@@ -2570,7 +3288,18 @@ function mwPlannerMount($root) {
   ];
   var RARITY_RE = /\b(uncommon|common|rare|epic|legendary|mythic|secret|cosmic|titan|divine)\b/i;
 
-  var RAR_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan', 'Divine'];
+  var RAR_ORDER = [
+    'Common',
+    'Uncommon',
+    'Rare',
+    'Epic',
+    'Legendary',
+    'Mythic',
+    'Secret',
+    'Cosmic',
+    'Titan',
+    'Divine'
+  ];
   /* tile colors per rarity: top, bottom */
   var RARITY = {
     Common: ['#7a8599', '#434c5e'],
@@ -2609,7 +3338,9 @@ function mwPlannerMount($root) {
     layoutTitle = LAYOUT_TITLE;
   var KEY =
       'mwPlanner2' +
-      (LAYOUT_PAGE || layoutInline ? ':' + (LAYOUT_PAGE || 'inline-' + layoutInline.length + '-' + LAYOUT_TITLE) : ''),
+      (LAYOUT_PAGE || layoutInline
+        ? ':' + (LAYOUT_PAGE || 'inline-' + layoutInline.length + '-' + LAYOUT_TITLE)
+        : ''),
     SIZEKEY = 'mwPlannerSizes1',
     PRICEKEY = 'mwPlannerPrices2';
   var preset = null;
@@ -2629,7 +3360,15 @@ function mwPlannerMount($root) {
     sizes = {},
     prices = {},
     born = {};
-  var settings = { research: {}, clan: {}, cash: 0, generals: [0, 0, 0], conquered: {}, market: 0, sw: 0 };
+  var settings = {
+    research: {},
+    clan: {},
+    cash: 0,
+    generals: [0, 0, 0],
+    conquered: {},
+    market: 0,
+    sw: 0
+  };
   var drag = null,
     hoverPiece = null,
     clipboard = [],
@@ -2662,7 +3401,11 @@ function mwPlannerMount($root) {
     var m = /\(\s*([\d,.]+)\s*\/\s*s\s*\)/i.exec(t || '');
     if (m) return parseFloat(m[1].replace(/,/g, ''));
     m = /([\d,.]+)\s*(?:\/|per)\s*(s|sec|second|m|min|minute|h|hr|hour)s?\b/i.exec(t || '');
-    if (m) return parseFloat(m[1].replace(/,/g, '')) / ({ s: 1, m: 60, h: 3600 }[m[2].charAt(0).toLowerCase()] || 1);
+    if (m)
+      return (
+        parseFloat(m[1].replace(/,/g, '')) /
+        ({ s: 1, m: 60, h: 3600 }[m[2].charAt(0).toLowerCase()] || 1)
+      );
     m = /([\d,.]+)\s*\/\s*([\d,.]+)\s*([smh]?)/i.exec(t || '');
     if (m) {
       var secs = parseFloat(m[2]) * ({ s: 1, m: 60, h: 3600 }[(m[3] || 's').toLowerCase()] || 1);
@@ -2686,7 +3429,8 @@ function mwPlannerMount($root) {
       ['M', 1e6],
       ['K', 1e3]
     ];
-    for (var i = 0; i < names.length; i++) if (n >= names[i][1]) return fmt(n / names[i][1], 2) + names[i][0];
+    for (var i = 0; i < names.length; i++)
+      if (n >= names[i][1]) return fmt(n / names[i][1], 2) + names[i][0];
     return fmt(n, 0);
   }
   sizes = store(SIZEKEY) || {};
@@ -2787,10 +3531,7 @@ function mwPlannerMount($root) {
 
   /* wiki data */
   function api(page) {
-    return (
-      cache[page] ||
-      (cache[page] = mwLuaOrParse(page))
-    );
+    return cache[page] || (cache[page] = mwLuaOrParse(page));
   }
   function loadImg(name, src) {
     if (imgs[name] || !src) return;
@@ -2817,7 +3558,10 @@ function mwPlannerMount($root) {
         /* rarity is the tier label in the page's top banner */
         var tier = doc.querySelector('.mw-detail-hero-tier'),
           hero = doc.querySelector('.mw-detail-hero');
-        d.rarity = (tier && rarityWord(tier.textContent)) || (hero && rarityWord(hero.className)) || d.rarity;
+        d.rarity =
+          (tier && rarityWord(tier.textContent)) ||
+          (hero && rarityWord(hero.className)) ||
+          d.rarity;
         var intro = doc.querySelector('.mw-text-block'),
           made = intro && /\bproduces\s+([A-Za-z ]+?)(?:\.|,|$)/i.exec(intro.textContent);
         if (made) d.res = made[1].trim();
@@ -3040,7 +3784,17 @@ function mwPlannerMount($root) {
   function addPiece(name, x, y) {
     var s = sizeOf(name);
     pushUndo();
-    var p = { id: nextId++, name: name, label: '', x: x, y: y, w: s[0], h: s[1], color: '', born: Date.now() };
+    var p = {
+      id: nextId++,
+      name: name,
+      label: '',
+      x: x,
+      y: y,
+      w: s[0],
+      h: s[1],
+      color: '',
+      born: Date.now()
+    };
     clamp(p);
     pieces.push(p);
     born[p.id] = performance.now();
@@ -3052,7 +3806,8 @@ function mwPlannerMount($root) {
   function overlaps(p) {
     for (var i = 0; i < pieces.length; i++) {
       var q = pieces[i];
-      if (q !== p && p.x < q.x + q.w && p.x + p.w > q.x && p.y < q.y + q.h && p.y + p.h > q.y) return true;
+      if (q !== p && p.x < q.x + q.w && p.x + p.w > q.x && p.y < q.y + q.h && p.y + p.h > q.y)
+        return true;
     }
     return false;
   }
@@ -3100,7 +3855,8 @@ function mwPlannerMount($root) {
           if (inf[k]) out[k] = Math.max(out[k], inf[k]);
         });
       }
-      if (inf.kind === 'lab' && isProducer(p)) out.mutation = Math.max(out.mutation, inf.fast ? 2 : 1);
+      if (inf.kind === 'lab' && isProducer(p))
+        out.mutation = Math.max(out.mutation, inf.fast ? 2 : 1);
     });
     return out;
   }
@@ -3125,7 +3881,17 @@ function mwPlannerMount($root) {
     return (CASH[settings.cash] || CASH[0])[1];
   }
   function totals() {
-    var t = { civ: 0, jobs: 0, builders: 0, rockets: 0, troops: 0, power: 0, swMax: 0, houses: 0, cost: 0 };
+    var t = {
+      civ: 0,
+      jobs: 0,
+      builders: 0,
+      rockets: 0,
+      troops: 0,
+      power: 0,
+      swMax: 0,
+      houses: 0,
+      cost: 0
+    };
     pieces.forEach(function (p) {
       var d = defOf(p);
       if (d.civ) {
@@ -3150,7 +3916,11 @@ function mwPlannerMount($root) {
       (isOn('research', 'civ3') ? 15 : 0) +
       (isOn('research', 'civpass') ? 50 : 0) +
       (isOn('clan', 'civil') ? 30 : isOn('clan', 'cpop') ? 20 : 0);
-    t.builderCap = 10 + (isOn('clan', 'cbuild') ? 2 : 0) + (isOn('clan', 'carch') ? 2 : 0) + generalSum('builders');
+    t.builderCap =
+      10 +
+      (isOn('clan', 'cbuild') ? 2 : 0) +
+      (isOn('clan', 'carch') ? 2 : 0) +
+      generalSum('builders');
     t.rocketCap = 6 + generalSum('rockets');
     t.troopCap = 35;
     t.conqCap = 10 + generalSum('conquer') + (isOn('clan', 'conquer') ? 2 : 0);
@@ -3185,19 +3955,29 @@ function mwPlannerMount($root) {
       var b = badgesFor(p),
         isGem = /gem/i.test(p.name + ' ' + d.prod.label);
       var speed = 1 + ((isOn('research', 'smart') ? 25 : 0) + b.speed + generalSum('speed')) / 100;
-      var lab = b.mutation === 2 ? (isGem ? 1.25 : 1.347) : b.mutation === 1 ? (isGem ? 1.115 : 1.172) : 1;
+      var lab =
+        b.mutation === 2 ? (isGem ? 1.25 : 1.347) : b.mutation === 1 ? (isGem ? 1.115 : 1.172) : 1;
       var sw = 1 + 0.0625 * (d.jobs || 0) * swRatio;
       var units = d.prod.perSec * 60 * speed * lab * sw * staff;
       var g =
         groups[p.name] ||
-        (groups[p.name] = { name: p.name, count: 0, units: 0, statue: 0, mutation: 0, res: resourceOf(p), gem: isGem });
+        (groups[p.name] = {
+          name: p.name,
+          count: 0,
+          units: 0,
+          statue: 0,
+          mutation: 0,
+          res: resourceOf(p),
+          gem: isGem
+        });
       g.count++;
       g.units += units;
       g.statue = Math.max(g.statue, b.speed);
       g.mutation = Math.max(g.mutation, b.mutation);
       if (isGem) gems += units * 60;
       else {
-        var r = res[g.res] || (res[g.res] = { name: g.res, units: 0, price: priceOf(g.res, p.name) });
+        var r =
+          res[g.res] || (res[g.res] = { name: g.res, units: 0, price: priceOf(g.res, p.name) });
         r.units += units;
       }
     });
@@ -3241,7 +4021,8 @@ function mwPlannerMount($root) {
     sizeLine = el('span', 'mw-pl2-sub', '128 × 112 grid');
   function refresh() {
     var s = plotSize();
-    sizeLine.textContent = s[0] + ' × ' + s[1] + ' grid' + (layoutMode ? ' · ' + layoutTitle + ' (not saved)' : '');
+    sizeLine.textContent =
+      s[0] + ' × ' + s[1] + ' grid' + (layoutMode ? ' · ' + layoutTitle + ' (not saved)' : '');
     pieces.forEach(clamp);
     sizeCanvas();
     var t = totals(),
@@ -3269,7 +4050,8 @@ function mwPlannerMount($root) {
       if (overlaps(p)) bad++;
     });
     var st = statusEls;
-    st.count.textContent = pieces.length + ' pieces · ' + ((area / (s[0] * s[1])) * 100).toFixed(1) + '% of plot';
+    st.count.textContent =
+      pieces.length + ' pieces · ' + ((area / (s[0] * s[1])) * 100).toFixed(1) + '% of plot';
     st.civ.textContent = 'Citizens ' + fmt(t.citizens) + '/' + fmt(t.civCap);
     st.troops.textContent = 'Troops ' + t.troops + '/' + t.troopCap;
     st.income.textContent = 'Income ' + incText;
@@ -3411,7 +4193,14 @@ function mwPlannerMount($root) {
       ctx.fill();
     }
     /* light from the top left */
-    var hl = ctx.createRadialGradient(x + w * 0.3, y + h * 0.2, 1, x + w * 0.3, y + h * 0.2, Math.max(w, h) * 0.9);
+    var hl = ctx.createRadialGradient(
+      x + w * 0.3,
+      y + h * 0.2,
+      1,
+      x + w * 0.3,
+      y + h * 0.2,
+      Math.max(w, h) * 0.9
+    );
     hl.addColorStop(0, 'rgba(255,255,255,.22)');
     hl.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = hl;
@@ -3570,7 +4359,10 @@ function mwPlannerMount($root) {
     mctx.fillStyle = '#0f1520';
     mctx.fillRect(0, 0, mini.width, mini.height);
     pieces.forEach(function (p) {
-      mctx.fillStyle = selected.indexOf(p.id) > -1 ? '#ff9a3d' : p.color || rarityColor(defOf(p).rarity) || '#6f86bd';
+      mctx.fillStyle =
+        selected.indexOf(p.id) > -1
+          ? '#ff9a3d'
+          : p.color || rarityColor(defOf(p).rarity) || '#6f86bd';
       mctx.fillRect(p.x * k, p.y * k, Math.max(2, p.w * k), Math.max(2, p.h * k));
     });
     var c = cs(),
@@ -3580,7 +4372,12 @@ function mwPlannerMount($root) {
       vh = (wrap.clientHeight / c) * k;
     mctx.strokeStyle = '#58a6ff';
     mctx.lineWidth = 1.5;
-    mctx.strokeRect(Math.max(0.5, vx), Math.max(0.5, vy), Math.min(vw, mini.width - 1), Math.min(vh, mini.height - 1));
+    mctx.strokeRect(
+      Math.max(0.5, vx),
+      Math.max(0.5, vy),
+      Math.min(vw, mini.width - 1),
+      Math.min(vh, mini.height - 1)
+    );
   }
   function miniGo(e) {
     var r = mini.getBoundingClientRect(),
@@ -3654,7 +4451,10 @@ function mwPlannerMount($root) {
     setZoom(
       Math.min(
         2.5,
-        Math.min((wrap.clientWidth - 80) / ((x1 - x0) * CELL), (wrap.clientHeight - 80) / ((y1 - y0) * CELL))
+        Math.min(
+          (wrap.clientWidth - 80) / ((x1 - x0) * CELL),
+          (wrap.clientHeight - 80) / ((y1 - y0) * CELL)
+        )
       )
     );
     wrap.scrollLeft = ((x0 + x1) / 2) * cs() + PAD - wrap.clientWidth / 2;
@@ -3739,10 +4539,22 @@ function mwPlannerMount($root) {
         })
       };
     } else if (!wantPan && (tool === 'area' || e.shiftKey) && onBoard) {
-      drag = { kind: 'marquee', start: c, rect: { x: c.x, y: c.y, w: 0, h: 0 }, base: multi ? selected.slice() : [] };
+      drag = {
+        kind: 'marquee',
+        start: c,
+        rect: { x: c.x, y: c.y, w: 0, h: 0 },
+        base: multi ? selected.slice() : []
+      };
       if (!multi) selected = [];
     } else {
-      drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, moved: false };
+      drag = {
+        kind: 'pan',
+        sx: e.clientX,
+        sy: e.clientY,
+        sl: wrap.scrollLeft,
+        st: wrap.scrollTop,
+        moved: false
+      };
       wrap.classList.add('is-panning');
     }
     renderSelection();
@@ -3770,7 +4582,8 @@ function mwPlannerMount($root) {
       hoverPiece = h;
       draw();
     }
-    canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'area' ? 'crosshair' : h ? 'move' : 'grab';
+    canvas.style.cursor =
+      tool === 'pan' ? 'grab' : tool === 'area' ? 'crosshair' : h ? 'move' : 'grab';
     if (h) {
       var b = badgeList(badgesFor(h))
         .map(function (x) {
@@ -3872,7 +4685,12 @@ function mwPlannerMount($root) {
     }
     if (d.kind === 'new') {
       var r = canvas.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)
+      if (
+        e.clientX >= r.left &&
+        e.clientX <= r.right &&
+        e.clientY >= r.top &&
+        e.clientY <= r.bottom
+      )
         addPiece(d.name, d.ghost.x, d.ghost.y);
       else draw();
       return;
@@ -4264,7 +5082,11 @@ function mwPlannerMount($root) {
     grid.appendChild(power);
     sb.appendChild(grid);
     sb.appendChild(
-      el('div', 'mw-pl2-hint', 'Red means over the cap. Numbers come from the stats on each building page.')
+      el(
+        'div',
+        'mw-pl2-hint',
+        'Red means over the cap. Numbers come from the stats on each building page.'
+      )
     );
 
     var mb = block(panes.stats, 'Market'),
@@ -4426,14 +5248,24 @@ function mwPlannerMount($root) {
         r.price === null ? '—' : '$' + fmt(r.income)
       ];
     });
-    if (rrows.length) box.appendChild(table(['Resource', 'Units/min', 'Base price', 'Base income/min'], rrows));
+    if (rrows.length)
+      box.appendChild(table(['Resource', 'Units/min', 'Base price', 'Base income/min'], rrows));
     var line = el('div', 'mw-pl2-total');
     line.appendChild(
-      el('span', '', 'Combined multiplier ×' + inc.mult.toFixed(2) + ' (' + Math.round((inc.mult - 1) * 100) + '%)')
+      el(
+        'span',
+        '',
+        'Combined multiplier ×' +
+          inc.mult.toFixed(2) +
+          ' (' +
+          Math.round((inc.mult - 1) * 100) +
+          '%)'
+      )
     );
     line.appendChild(el('b', '', '$' + fmt(inc.perMin) + '/min'));
     box.appendChild(line);
-    if (inc.gemsHr) box.appendChild(el('div', 'mw-pl2-note', 'Gems: ' + fmt(inc.gemsHr) + ' per hour.'));
+    if (inc.gemsHr)
+      box.appendChild(el('div', 'mw-pl2-note', 'Gems: ' + fmt(inc.gemsHr) + ' per hour.'));
     modal('Income & Production Breakdown', box);
   }
   function showSell() {
@@ -4446,13 +5278,18 @@ function mwPlannerMount($root) {
         'mw-pl2-note',
         'Price multiplier ×' +
           mult.toFixed(3) +
-          ' (conquest + clan + general + market bonuses from your settings). Enter quantities with a suffix: K · M · B · T · Q · Qi · Sx'
+          ' (conquest + clan + general + market bonuses from your settings). Enter quantities with a ' +
+          'suffix: K · M · B · T · Q · Qi · Sx'
       )
     );
     var names = Object.keys(inc.res);
     if (!names.length) {
       box.appendChild(
-        el('div', 'mw-pl2-hint', 'Place factories on the board first. Their resources will be listed here.')
+        el(
+          'div',
+          'mw-pl2-hint',
+          'Place factories on the board first. Their resources will be listed here.'
+        )
       );
     }
     var t = el('table', 'mw-pl2-table'),
@@ -4513,7 +5350,8 @@ function mwPlannerMount($root) {
       el(
         'div',
         'mw-pl2-note',
-        'Base prices come from the building pages when they list one. Type one in here if it is missing, and it is remembered.'
+        'Base prices come from the building pages when they list one. Type one in here if it is ' +
+          'missing, and it is remembered.'
       )
     );
     modal('Sell Calculator', box);
@@ -4529,13 +5367,17 @@ function mwPlannerMount($root) {
       el(
         'div',
         'mw-pl2-note',
-        'Hover or select a statue or lab to see its ring. Buildings inside get a badge. Only the strongest statue of each kind applies. The Rings button shows every ring at once.'
+        'Hover or select a statue or lab to see its ring. Buildings inside get a badge. Only the ' +
+          'strongest statue of each kind applies. The Rings button shows every ring at once.'
       )
     );
     var rows = [];
     Object.keys(INFLUENCE).forEach(function (n) {
       if (INFLUENCE[n].kind !== 'visual')
-        rows.push([n, 'Radius ' + INFLUENCE[n].r + ' (' + Math.floor(INFLUENCE[n].r * 1.25) + ' with research)']);
+        rows.push([
+          n,
+          'Radius ' + INFLUENCE[n].r + ' (' + Math.floor(INFLUENCE[n].r * 1.25) + ' with research)'
+        ]);
     });
     box.appendChild(table(null, rows));
     modal('Help', box);
@@ -4654,7 +5496,9 @@ function mwPlannerMount($root) {
       })
       .join('; ');
     var code =
-      '<div id="mw-planner" data-layout-title="My layout" data-layout="' + items.replace(/"/g, '&quot;') + '"></div>';
+      '<div id="mw-planner" data-layout-title="My layout" data-layout="' +
+      items.replace(/"/g, '&quot;') +
+      '"></div>';
     if (navigator.clipboard && navigator.clipboard.writeText)
       navigator.clipboard.writeText(code).then(
         function () {
@@ -4671,7 +5515,9 @@ function mwPlannerMount($root) {
     String(text || '')
       .split(';')
       .forEach(function (part) {
-        var m = /^\s*(.+?)\s*@\s*(-?\d+)\s*,\s*(-?\d+)(?:\s*,\s*(\d+)\s*x\s*(\d+))?\s*$/i.exec(part);
+        var m = /^\s*(.+?)\s*@\s*(-?\d+)\s*,\s*(-?\d+)(?:\s*,\s*(\d+)\s*x\s*(\d+))?\s*$/i.exec(
+          part
+        );
         if (!m) return;
         var sz = sizeOf(m[1]);
         out.push({
@@ -4707,7 +5553,15 @@ function mwPlannerMount($root) {
     return { pieces: parseCompact(text) };
   }
   function merge(s) {
-    var base = { research: {}, clan: {}, cash: 0, generals: [0, 0, 0], conquered: {}, market: 0, sw: 0 };
+    var base = {
+      research: {},
+      clan: {},
+      cash: 0,
+      generals: [0, 0, 0],
+      conquered: {},
+      market: 0,
+      sw: 0
+    };
     s = s || {};
     Object.keys(base).forEach(function (k) {
       if (s[k] !== undefined) base[k] = s[k];
@@ -4839,16 +5693,23 @@ function mwPlannerMount($root) {
   var g5 = group();
   g5.appendChild(button('Export', exportPlan, 'is-small is-gold'));
   g5.appendChild(button('Import', importPlan, 'is-small is-gold'));
-  g5.appendChild(button('Copy', copyLayout, 'is-small', 'Copy the layout text, to paste into a wiki page'));
+  g5.appendChild(
+    button('Copy', copyLayout, 'is-small', 'Copy the layout text, to paste into a wiki page')
+  );
   g5.appendChild(button('Link', shareLink, 'is-small', 'Copy a share link'));
-  g5.appendChild(button('Embed', embedCode, 'is-small', 'Copy code that shows this layout on any wiki page'));
+  g5.appendChild(
+    button('Embed', embedCode, 'is-small', 'Copy code that shows this layout on any wiki page')
+  );
   if (LAYOUT_PAGE || layoutInline)
     g5.appendChild(button('Reset', resetPreset, 'is-small', 'Back to the original layout'));
   g5.appendChild(
     button(
       'Clear',
       function () {
-        if (pieces.length && confirm('Remove every piece from the board? You can undo with Ctrl+Z.')) {
+        if (
+          pieces.length &&
+          confirm('Remove every piece from the board? You can undo with Ctrl+Z.')
+        ) {
           pushUndo();
           pieces = [];
           selected = [];
@@ -5027,11 +5888,19 @@ function mwPlannerMount($root) {
       ['Infantry General', 'Uncommon', { troopDamage: 15, troopHealth: 15 }],
       ['Senior General', 'Uncommon', { troopHealth: 20, vehicleSpeed: 10, troopDamage: 20 }],
       ['Air Commander', 'Rare', { airHealth: 10, airDamage: 10, healBoost: 100 }],
-      ['Nuclear Researcher', 'Rare', { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }],
+      [
+        'Nuclear Researcher',
+        'Rare',
+        { nuclearResearchSpeed: 30, researchSpeed: 15, rocketCooldown: -5 }
+      ],
       ['President', 'Rare', { questLimit: 1, income: 10, civilians: 10 }],
       ['Crazy Scientist', 'Epic', { scientistSlots: 1, researchSpeed: 20, vehicleSpeed: 10 }],
       ['Dark Lord', 'Epic', { vehicleDamage: 10, vehicleHealth: 20, conquerSpeed: 50 }],
-      ['General of Doom', 'Legendary', { vehicleDamage: 20, vehicleHealth: 10, conquerLimit: 1, civilians: 10 }],
+      [
+        'General of Doom',
+        'Legendary',
+        { vehicleDamage: 20, vehicleHealth: 10, conquerLimit: 1, civilians: 10 }
+      ],
       [
         'Nuclear General',
         'Legendary',
@@ -5043,29 +5912,64 @@ function mwPlannerMount($root) {
         'Mythic',
         { airHealth: 30, civilians: 20, radioactiveChance: 15, productionTime: 5, conquerLimit: 1 }
       ],
-      ['Empress', 'Mythic', { vehicleHealth: 25, income: 10, civilians: 25, superChargeChance: 15, conquerLimit: 1 }],
-      ['Death General', 'Secret', { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }],
-      ['Shark Queen', 'Secret', { vehicleHealth: 50, income: 10, civilians: 30, lifesteal: 10, conquerLimit: 2 }],
+      [
+        'Empress',
+        'Mythic',
+        { vehicleHealth: 25, income: 10, civilians: 25, superChargeChance: 15, conquerLimit: 1 }
+      ],
+      [
+        'Death General',
+        'Secret',
+        { burnChance: 20, vehicleHealth: 30, builders: 2, conquerLimit: 4 }
+      ],
+      [
+        'Shark Queen',
+        'Secret',
+        { vehicleHealth: 50, income: 10, civilians: 30, lifesteal: 10, conquerLimit: 2 }
+      ],
       [
         'Toxic Overlord',
         'Secret',
         { vehicleHealth: 20, civilians: 30, radioactiveChance: 10, rocketLimit: 2, conquerLimit: 1 }
       ],
       ['Warlord', 'Secret', { rocketLimit: 5, vehicleHealth: 30, civilians: 30, conquerLimit: 2 }],
-      ['Alien General', 'Cosmic', { alienMutationChance: 20, vehicleHealth: 50, civilians: 40, conquerLimit: 3 }],
-      ['Airforce Elite General', 'Titan', { airHealth: 40, income: 5, civilians: 30, airDamage: 40, conquerLimit: 3 }],
-      ['Angel Elite General', 'Titan', { airHealth: 40, income: 5, civilians: 30, troopHealth: 40, vehicleHealth: 40 }],
+      [
+        'Alien General',
+        'Cosmic',
+        { alienMutationChance: 20, vehicleHealth: 50, civilians: 40, conquerLimit: 3 }
+      ],
+      [
+        'Airforce Elite General',
+        'Titan',
+        { airHealth: 40, income: 5, civilians: 30, airDamage: 40, conquerLimit: 3 }
+      ],
+      [
+        'Angel Elite General',
+        'Titan',
+        { airHealth: 40, income: 5, civilians: 30, troopHealth: 40, vehicleHealth: 40 }
+      ],
       [
         'Builder Elite General',
         'Titan',
-        { restockTime: -30, income: 10, builders: 3, buildSpeed: 10, researchSpeed: 15, civilians: 50 }
+        {
+          restockTime: -30,
+          income: 10,
+          builders: 3,
+          buildSpeed: 10,
+          researchSpeed: 15,
+          civilians: 50
+        }
       ],
       [
         'Communication Elite General',
         'Titan',
         { troopRange: 10, civilians: 30, income: 5, vehicleSpeed: 20, conquerLimit: 3 }
       ],
-      ['Corrupted General', 'Titan', { productionTime: 7.5, income: 5, civilians: 30, allDamage: 25, allHealth: 25 }],
+      [
+        'Corrupted General',
+        'Titan',
+        { productionTime: 7.5, income: 5, civilians: 30, allDamage: 25, allHealth: 25 }
+      ],
       [
         'Mech Elite General',
         'Titan',
@@ -5078,7 +5982,11 @@ function mwPlannerMount($root) {
           conquerLimit: 5
         }
       ],
-      ['Necromancer General', 'Titan', { productionTime: 5, income: 10, civilians: 40, lifesteal: 5, rocketLimit: 3 }],
+      [
+        'Necromancer General',
+        'Titan',
+        { productionTime: 5, income: 10, civilians: 40, lifesteal: 5, rocketLimit: 3 }
+      ],
       [
         'Null General',
         'Titan',
@@ -5097,7 +6005,11 @@ function mwPlannerMount($root) {
         'Titan',
         { vehicleDamage: 40, income: 5, civilians: 30, airDamage: 40, conquerLimit: 4 }
       ],
-      ['Rage Elite General', 'Titan', { income: 10, civilians: 40, conquerLimit: 3, allDamage: 40, allSpeed: 10 }]
+      [
+        'Rage Elite General',
+        'Titan',
+        { income: 10, civilians: 40, conquerLimit: 3, allDamage: 40, allSpeed: 10 }
+      ]
     ];
     var STATS = {
       income: ['Income', '%'],
@@ -5135,7 +6047,17 @@ function mwPlannerMount($root) {
       rocketLimit: ['Rocket Limit', ''],
       questLimit: ['Quest Limit', '']
     };
-    var RARS = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Cosmic', 'Titan'];
+    var RARS = [
+      'Common',
+      'Uncommon',
+      'Rare',
+      'Epic',
+      'Legendary',
+      'Mythic',
+      'Secret',
+      'Cosmic',
+      'Titan'
+    ];
     function signed(v, u) {
       var n = Math.round(v * 100) / 100;
       return (n > 0 ? '+' : '') + n + u;
@@ -5188,7 +6110,9 @@ function mwPlannerMount($root) {
             return GENERALS[x];
           });
         if (!chosen.length) {
-          res.appendChild(el('div', 'mw-calc-hint', 'Pick up to three generals to see their combined bonuses.'));
+          res.appendChild(
+            el('div', 'mw-calc-hint', 'Pick up to three generals to see their combined bonuses.')
+          );
           return;
         }
         var total = {};
@@ -5210,7 +6134,9 @@ function mwPlannerMount($root) {
           var tr = el('tr');
           tr.appendChild(el('td', '', STATS[k][0]));
           chosen.forEach(function (g) {
-            tr.appendChild(el('td', '', g[2][k] !== undefined ? signed(g[2][k], STATS[k][1]) : '—'));
+            tr.appendChild(
+              el('td', '', g[2][k] !== undefined ? signed(g[2][k], STATS[k][1]) : '—')
+            );
           });
           tr.appendChild(el('td', 'is-total', signed(total[k], STATS[k][1])));
           t.appendChild(tr);
@@ -5241,7 +6167,9 @@ function mwPlannerMount($root) {
           if (has) rows.push([r[0], signed(v, '%')]);
         });
         if (rows.length) {
-          res.appendChild(el('div', 'mw-calc-sub', 'Effective by unit type (All-bonuses added in)'));
+          res.appendChild(
+            el('div', 'mw-calc-sub', 'Effective by unit type (All-bonuses added in)')
+          );
           res.appendChild(out(rows));
         }
       }
@@ -5377,7 +6305,8 @@ function mwPlannerMount($root) {
           names.forEach(function (n) {
             sel.appendChild(new Option(n, n));
           });
-          if (!names.length) sel.firstChild.textContent = 'No buildings found on "' + pageName + '"';
+          if (!names.length)
+            sel.firstChild.textContent = 'No buildings found on "' + pageName + '"';
         },
         function () {
           sel.innerHTML = '';
@@ -5446,7 +6375,9 @@ function mwPlannerMount($root) {
             if (inputs[0]) inputs[0].value = boosts.market;
             if (inputs[1]) inputs[1].value = boosts.extra;
             boardNote.textContent = items.length
-              ? 'Loaded ' + items.length + ' factory type(s). Other boosts = best statue + generals + Smart Factories.'
+              ? 'Loaded ' +
+                items.length +
+                ' factory type(s). Other boosts = best statue + generals + Smart Factories.'
               : 'No factories on your board yet.';
             render();
           },
@@ -5504,7 +6435,13 @@ function mwPlannerMount($root) {
         list.innerHTML = '';
         res.innerHTML = '';
         if (!items.length) {
-          res.appendChild(el('div', 'mw-calc-hint', 'Add factories to see their output per second, minute and hour.'));
+          res.appendChild(
+            el(
+              'div',
+              'mw-calc-hint',
+              'Add factories to see their output per second, minute and hour.'
+            )
+          );
           return;
         }
         var mk = admin ? boosts.market : Math.min(boosts.market, 45),
@@ -5571,14 +6508,17 @@ function mwPlannerMount($root) {
           ['Total cost', '$' + fmt(cost, 0)],
           ['Civilian slots', fmt(civ, 0)]
         ];
-        if (ps > 0 && cost > 0) rows.push(['Payback (if output is cash)', fmt(cost / ps / 60, 1) + ' min']);
+        if (ps > 0 && cost > 0)
+          rows.push(['Payback (if output is cash)', fmt(cost / ps / 60, 1) + ' min']);
         res.appendChild(out(rows));
         if (miss.length)
           res.appendChild(
             el(
               'div',
               'mw-calc-hint',
-              'No production stat found for: ' + miss.join(', ') + '. They are left out of the totals.'
+              'No production stat found for: ' +
+                miss.join(', ') +
+                '. They are left out of the totals.'
             )
           );
       }
@@ -5638,7 +6578,9 @@ function mwPlannerMount($root) {
             if (inputs[0]) inputs[0].value = dmg;
             if (inputs[1]) inputs[1].value = hp;
             boardNote.textContent = items.length
-              ? 'Loaded ' + items.length + ' military building type(s). Boosts use the strongest statue covering them.'
+              ? 'Loaded ' +
+                items.length +
+                ' military building type(s). Boosts use the strongest statue covering them.'
               : 'No military buildings on your board yet.';
             render();
           },
@@ -5683,7 +6625,11 @@ function mwPlannerMount($root) {
         res.innerHTML = '';
         if (!items.length) {
           res.appendChild(
-            el('div', 'mw-calc-hint', 'Add military buildings, then set how many of each unit you will have.')
+            el(
+              'div',
+              'mw-calc-hint',
+              'Add military buildings, then set how many of each unit you will have.'
+            )
           );
           return;
         }
@@ -5756,7 +6702,9 @@ function mwPlannerMount($root) {
               el(
                 'span',
                 'mw-calc-item-note',
-                (h !== null ? fmt(h, 0) + ' HP' : 'no HP') + ' · ' + (dps !== null ? fmt(dps, 1) + ' DPS' : 'no DPS')
+                (h !== null ? fmt(h, 0) + ' HP' : 'no HP') +
+                  ' · ' +
+                  (dps !== null ? fmt(dps, 1) + ' DPS' : 'no DPS')
               )
             );
             var q = el('input', 'mw-calc-qty');
@@ -5807,7 +6755,8 @@ function mwPlannerMount($root) {
             el(
               'div',
               'mw-calc-hint',
-              "Game Strength is the sum of each building's Strength stat × how many you have. Power score is a separate comparison number (HP × DPS)."
+              "Game Strength is the sum of each building's Strength stat × how many you have. Power score is " +
+                'a separate comparison number (HP × DPS).'
             )
           );
         }
@@ -5854,7 +6803,12 @@ function mwPlannerMount($root) {
       usePreset({ pieces: parseCompact(layoutInline) });
       return;
     }
-    $.get(mw.util.wikiScript('index'), { title: layoutPage, action: 'raw', ctype: 'text/plain' }, null, 'text').then(
+    $.get(
+      mw.util.wikiScript('index'),
+      { title: layoutPage, action: 'raw', ctype: 'text/plain' },
+      null,
+      'text'
+    ).then(
       function (text) {
         usePreset(layoutFromText(text));
       },
@@ -5894,28 +6848,44 @@ function mwPlannerMount($root) {
 /* copy buttons v2 */
 $(function () {
   $('.mw-code').each(function () {
-    var $code = $(this), text = $code.text().trim();
+    var $code = $(this),
+      text = $code.text().trim();
     if ($code.parent().hasClass('mw-code-row')) return;
     var $btn = $('<span class="mw-copy-btn" role="button" tabindex="0">Copy</span>');
     function done(ok) {
       $btn.text(ok ? 'Copied!' : 'Press Ctrl+C').addClass('is-done');
-      setTimeout(function () { $btn.text('Copy').removeClass('is-done'); }, 1500);
+      setTimeout(function () {
+        $btn.text('Copy').removeClass('is-done');
+      }, 1500);
     }
     function fallback() {
       var ta = document.createElement('textarea');
-      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
       var ok = false;
-      try { ok = document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(ta); done(ok);
+      try {
+        ok = document.execCommand('copy');
+      } catch (e) {}
+      document.body.removeChild(ta);
+      done(ok);
     }
     function copy() {
       if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
-      } else { fallback(); }
+        navigator.clipboard.writeText(text).then(function () {
+          done(true);
+        }, fallback);
+      } else {
+        fallback();
+      }
     }
     $btn.on('click', copy).on('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        copy();
+      }
     });
     $code.wrap('<span class="mw-code-row"></span>').after($btn);
   });
@@ -5995,14 +6965,27 @@ $(function () {
     { c: 'Halloween', n: 'Anomaly Reinforcements Hub', v: 18000000, p: 12750000 },
     { c: 'Halloween', n: 'Anomaly Mech Titan Factory', v: 1200000, p: 850000 },
     { c: 'Halloween', n: 'Anomaly Orbital Cannon', v: 300000, p: 100000 },
-    { c: 'Halloween', n: 'Anomaly Skyscraper', v: 120000, p: 80000, note: '12/12 stars is worth about 5,000,000+' },
+    {
+      c: 'Halloween',
+      n: 'Anomaly Skyscraper',
+      v: 120000,
+      p: 80000,
+      note: '12/12 stars is worth about 5,000,000+'
+    },
     { c: 'Halloween', n: 'Anomaly Helipad', v: 200000, p: 100000 },
     { c: 'Halloween', n: 'Golden Halloween Statue', v: 250000000, p: 250000000, plus: true },
     { c: 'Halloween', n: 'Silver Halloween Statue', v: 65000000, p: 60000000, plus: true },
     { c: 'Halloween', n: 'Halloween Statue', v: 250000, p: 250000 },
     { c: 'Military', n: 'Drone Carrier', v: 320000000, p: 195000000 },
     { c: 'Military', n: 'Plane Carrier', v: 67500000, p: 67500000 },
-    { c: 'Military', n: 'Titan Replicator', v: 170000000, p: 150000000, plus: true, note: 'Very few on the market' },
+    {
+      c: 'Military',
+      n: 'Titan Replicator',
+      v: 170000000,
+      p: 150000000,
+      plus: true,
+      note: 'Very few on the market'
+    },
     { c: 'Military', n: 'Void Colossus', v: 40000000, p: 35000000, plus: true },
     { c: 'Military', n: 'Tank Carrier', v: 38000000, p: 35000000 },
     { c: 'Military', n: 'Anomaly CC', v: 100000000, p: 55000000, note: 'Barely any sales' },
@@ -6015,7 +6998,13 @@ $(function () {
     { c: 'Rockets', n: 'Orbital Strike', v: 600000, p: 500000 },
     { c: 'Rockets', n: 'Planet Destroyer', v: 300000, p: 300000 },
     { c: 'Rockets', n: 'Nuclear Warhead', v: 15000000, p: 6750000 },
-    { c: 'Production', n: 'Anomaly Research Centre', v: 40000000, p: 27000000, note: 'Halloween list says 38M, Production list says 40M' },
+    {
+      c: 'Production',
+      n: 'Anomaly Research Centre',
+      v: 40000000,
+      p: 27000000,
+      note: 'Halloween list says 38M, Production list says 40M'
+    },
     { c: 'Production', n: 'Anomaly Lab', v: 60000000, p: 50000000, note: 'Very few on the market' },
     { c: 'Production', n: 'Silver Beast', v: 300000, p: 225000 },
     { c: 'Production', n: 'Gold Beast', v: 1500000, p: 1250000 },
@@ -6023,15 +7012,35 @@ $(function () {
     { c: 'Production', n: 'Drone Research Station', v: 1100000, p: 900000 },
     { c: 'Production', n: 'Mega Drill', v: 250000 },
     { c: 'Generals', n: 'Mech General', v: 3000000, p: 2250000 },
-    { c: 'Generals', n: 'Null General', v: 150000000, p: 65000000, note: 'No set price, rising by the hour' },
-    { c: 'Generals', n: 'Alien General', v: 20000000, p: 3500000, est: true, note: 'No recent sale, using the latest trend value' },
+    {
+      c: 'Generals',
+      n: 'Null General',
+      v: 150000000,
+      p: 65000000,
+      note: 'No set price, rising by the hour'
+    },
+    {
+      c: 'Generals',
+      n: 'Alien General',
+      v: 20000000,
+      p: 3500000,
+      est: true,
+      note: 'No recent sale, using the latest trend value'
+    },
     { c: 'Generals', n: 'Necromancer General', v: 225000, p: 120000 },
     { c: 'Generals', n: 'Corrupted General', v: 35000000, p: 11500000 },
     { c: 'Aliens', n: 'Alien Hive', v: 20000000, p: 11250000 },
     { c: 'Aliens', n: 'Alien Starport', v: 45000, p: 45000 },
     { c: 'Aliens', n: 'Alien CC', v: 5000000, p: 4000000 },
     { c: 'Aliens', n: 'Alien Construction Yard', v: 7500000, p: 6000000 },
-    { c: 'Aliens', n: 'Alien Skyscraper', v: 3500000, p: 3000000, est: true, note: 'No recent sales, using the latest trend value' },
+    {
+      c: 'Aliens',
+      n: 'Alien Skyscraper',
+      v: 3500000,
+      p: 3000000,
+      est: true,
+      note: 'No recent sales, using the latest trend value'
+    },
     { c: 'Builders', n: 'Colossus Workshop', v: 18000000, p: 16000000 },
     { c: 'Builders', n: 'Titan Workshop', v: 7000000, p: 5000000 },
     { c: 'Builders', n: 'Builders Hub', v: 2250000, p: 1250000 },
@@ -6055,42 +7064,88 @@ $(function () {
     { c: 'Tokens', n: 'Instant Craft Token', v: 250000, note: 'Approximate' }
   ];
 
-  var CATEGORIES = ['Halloween', 'Military', 'Rockets', 'Production', 'Generals', 'Aliens', 'Builders', 'Statues', 'Battle Pass', 'Tokens'];
+  var CATEGORIES = [
+    'Halloween',
+    'Military',
+    'Rockets',
+    'Production',
+    'Generals',
+    'Aliens',
+    'Builders',
+    'Statues',
+    'Battle Pass',
+    'Tokens'
+  ];
 
   // Turn the Module:Json feed into the list the checker uses.
   function applyData(d) {
     var list = [];
     var cats = [];
-    var order = ['Halloween', 'Apocalypse', 'Generals', 'Limited Buildings', 'Special Items', 'Decorations', 'Tokens'];
+    var order = [
+      'Halloween',
+      'Apocalypse',
+      'Generals',
+      'Limited Buildings',
+      'Special Items',
+      'Decorations',
+      'Tokens'
+    ];
     (d.items || []).forEach(function (x) {
-      if (!x.rap || x.rap <= 0) { return; }
+      if (!x.rap || x.rap <= 0) {
+        return;
+      }
       var c = x.cat || x.group || 'Other';
-      list.push({ c: c, n: x.name, v: x.rap, p: x.prev || 0, plus: !!x.plus, est: !!x.est, note: x.note || '' });
-      if (cats.indexOf(c) === -1) { cats.push(c); }
+      list.push({
+        c: c,
+        n: x.name,
+        v: x.rap,
+        p: x.prev || 0,
+        plus: !!x.plus,
+        est: !!x.est,
+        note: x.note || ''
+      });
+      if (cats.indexOf(c) === -1) {
+        cats.push(c);
+      }
     });
-    if (list.length < 5) { return; }
+    if (list.length < 5) {
+      return;
+    }
     cats.sort(function (a, b) {
-      var ia = order.indexOf(a), ib = order.indexOf(b);
+      var ia = order.indexOf(a),
+        ib = order.indexOf(b);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
     ITEMS = list;
     CATEGORIES = cats;
-    if (d.updated) { LAST_UPDATED = d.updated; }
+    if (d.updated) {
+      LAST_UPDATED = d.updated;
+    }
     USING_DATA = true;
   }
 
   // ---------- helpers ----------
   function el(tag, className, text) {
     var node = document.createElement(tag);
-    if (className) { node.className = className; }
-    if (text !== undefined && text !== null) { node.textContent = text; }
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = text;
+    }
     return node;
   }
 
   function short(n) {
-    if (n >= 1e9) { return trim(n / 1e9) + 'B'; }
-    if (n >= 1e6) { return trim(n / 1e6) + 'M'; }
-    if (n >= 1e3) { return trim(n / 1e3) + 'K'; }
+    if (n >= 1e9) {
+      return trim(n / 1e9) + 'B';
+    }
+    if (n >= 1e6) {
+      return trim(n / 1e6) + 'M';
+    }
+    if (n >= 1e3) {
+      return trim(n / 1e3) + 'K';
+    }
     return String(Math.round(n));
   }
 
@@ -6105,12 +7160,20 @@ $(function () {
   // Understands 250000, 250k, 1.5m, 2b
   function parseValue(text) {
     var m = /^\s*([\d.,]+)\s*([kmb]?)\s*$/i.exec(String(text));
-    if (!m) { return 0; }
+    if (!m) {
+      return 0;
+    }
     var num = parseFloat(m[1].replace(/,/g, ''));
     var unit = m[2].toLowerCase();
-    if (unit === 'k') { num *= 1e3; }
-    if (unit === 'm') { num *= 1e6; }
-    if (unit === 'b') { num *= 1e9; }
+    if (unit === 'k') {
+      num *= 1e3;
+    }
+    if (unit === 'm') {
+      num *= 1e6;
+    }
+    if (unit === 'b') {
+      num *= 1e9;
+    }
     return isNaN(num) ? 0 : num;
   }
 
@@ -6121,14 +7184,18 @@ $(function () {
   }
 
   function trendOf(item) {
-    if (!item.p) { return null; }
+    if (!item.p) {
+      return null;
+    }
     var change = ((item.v - item.p) / item.p) * 100;
     return Math.round(change);
   }
 
   // ---------- one checker ----------
   function mount(root) {
-    if (root.getAttribute('data-mounted')) { return; }
+    if (root.getAttribute('data-mounted')) {
+      return;
+    }
     root.setAttribute('data-mounted', '1');
     root.textContent = '';
     root.className = 'mwtc';
@@ -6140,7 +7207,9 @@ $(function () {
     var head = el('div', 'mwtc-head');
     var titleBox = el('div', 'mwtc-head-main');
     titleBox.appendChild(el('div', 'mwtc-title', 'Trade Value Checker'));
-    titleBox.appendChild(el('div', 'mwtc-sub', 'Add what you give and what you get to see if the trade is fair.'));
+    titleBox.appendChild(
+      el('div', 'mwtc-sub', 'Add what you give and what you get to see if the trade is fair.')
+    );
     head.appendChild(titleBox);
     head.appendChild(el('div', 'mwtc-updated', 'Last updated: ' + LAST_UPDATED));
     var toggle = el('button', 'mwtc-toggle', 'Hide');
@@ -6158,7 +7227,14 @@ $(function () {
       toggle.setAttribute('aria-expanded', closed ? 'false' : 'true');
     });
 
-    body.appendChild(el('div', 'mwtc-intro', 'Add the items you give and the items you get to see if a trade is fair. Prices come from the community value list (not RAP) and are updated by the wiki team.'));
+    body.appendChild(
+      el(
+        'div',
+        'mwtc-intro',
+        'Add the items you give and the items you get to see if a trade is fair. Prices come from the ' +
+          'community value list (not RAP) and are updated by the wiki team.'
+      )
+    );
 
     // two sides
     var grid = el('div', 'mwtc-grid');
@@ -6184,7 +7260,14 @@ $(function () {
     body.appendChild(actions);
     body.appendChild(status);
 
-    body.appendChild(el('div', 'mwtc-foot', 'Values are community prices from the Mini War Value List, not RAP. Items marked "+" are worth at least that much, and "est" values are estimates. Always double check before trading.'));
+    body.appendChild(
+      el(
+        'div',
+        'mwtc-foot',
+        'Values are community prices from the Mini War Value List, not RAP. Items marked "+" are worth ' +
+          'at least that much, and "est" values are estimates. Always double check before trading.'
+      )
+    );
 
     renderAll();
 
@@ -6221,7 +7304,9 @@ $(function () {
       cAdd.type = 'button';
       cAdd.addEventListener('click', function () {
         var value = parseValue(cVal.value);
-        if (!value) { return; }
+        if (!value) {
+          return;
+        }
         sides[key].push({ custom: true, n: cName.value || 'Other item', v: value, qty: 1 });
         cName.value = '';
         cVal.value = '';
@@ -6244,8 +7329,16 @@ $(function () {
         for (c = 0; c < CATEGORIES.length; c++) {
           for (i = 0; i < ITEMS.length; i++) {
             var item = ITEMS[i];
-            if (item.c !== CATEGORIES[c]) { continue; }
-            if (q && item.n.toLowerCase().indexOf(q) === -1 && item.c.toLowerCase().indexOf(q) === -1) { continue; }
+            if (item.c !== CATEGORIES[c]) {
+              continue;
+            }
+            if (
+              q &&
+              item.n.toLowerCase().indexOf(q) === -1 &&
+              item.c.toLowerCase().indexOf(q) === -1
+            ) {
+              continue;
+            }
             if (item.c !== lastCat) {
               list.appendChild(el('div', 'mwtc-drop-cat', item.c));
               lastCat = item.c;
@@ -6254,7 +7347,9 @@ $(function () {
             shown++;
           }
         }
-        if (!shown) { list.appendChild(el('div', 'mwtc-drop-empty', 'No items found')); }
+        if (!shown) {
+          list.appendChild(el('div', 'mwtc-drop-empty', 'No items found'));
+        }
         list.hidden = false;
       }
 
@@ -6263,7 +7358,9 @@ $(function () {
         b.type = 'button';
         b.appendChild(el('span', 'mwtc-opt-name', item.n));
         b.appendChild(el('span', 'mwtc-opt-val', (item.plus ? '+' : '') + short(item.v)));
-        b.addEventListener('mousedown', function (event) { event.preventDefault(); });
+        b.addEventListener('mousedown', function (event) {
+          event.preventDefault();
+        });
         b.addEventListener('click', function () {
           addItem(key, item);
           input.value = '';
@@ -6274,7 +7371,9 @@ $(function () {
 
       input.addEventListener('focus', showResults);
       input.addEventListener('input', showResults);
-      input.addEventListener('blur', function () { list.hidden = true; });
+      input.addEventListener('blur', function () {
+        list.hidden = true;
+      });
       return box;
     }
 
@@ -6316,14 +7415,31 @@ $(function () {
       var meta = el('div', 'mwtc-row-meta');
       var item = entry.item;
       meta.appendChild(el('span', 'mwtc-chip', item ? item.c : 'Custom'));
-      meta.appendChild(el('span', '', (item && item.plus ? '+' : '') + short(entry.v) + ' each' + (item && item.est ? ' (est)' : '')));
+      meta.appendChild(
+        el(
+          'span',
+          '',
+          (item && item.plus ? '+' : '') +
+            short(entry.v) +
+            ' each' +
+            (item && item.est ? ' (est)' : '')
+        )
+      );
       var trend = item ? trendOf(item) : null;
       if (trend !== null && trend !== 0) {
         var up = trend > 0;
-        meta.appendChild(el('span', 'mwtc-trend ' + (up ? 'is-up' : 'is-down'), (up ? '▲ ' : '▼ ') + Math.abs(trend) + '%'));
+        meta.appendChild(
+          el(
+            'span',
+            'mwtc-trend ' + (up ? 'is-up' : 'is-down'),
+            (up ? '▲ ' : '▼ ') + Math.abs(trend) + '%'
+          )
+        );
       }
       info.appendChild(meta);
-      if (item && item.note) { info.appendChild(el('div', 'mwtc-row-note', item.note)); }
+      if (item && item.note) {
+        info.appendChild(el('div', 'mwtc-row-note', item.note));
+      }
       row.appendChild(info);
 
       var qty = el('div', 'mwtc-qty');
@@ -6335,8 +7451,14 @@ $(function () {
       number.value = String(entry.qty);
       var plus = el('button', 'mwtc-q', '+');
       plus.type = 'button';
-      minus.addEventListener('click', function () { entry.qty = Math.max(1, entry.qty - 1); renderAll(); });
-      plus.addEventListener('click', function () { entry.qty += 1; renderAll(); });
+      minus.addEventListener('click', function () {
+        entry.qty = Math.max(1, entry.qty - 1);
+        renderAll();
+      });
+      plus.addEventListener('click', function () {
+        entry.qty += 1;
+        renderAll();
+      });
       number.addEventListener('change', function () {
         var q = parseInt(number.value, 10);
         entry.qty = q > 0 ? q : 1;
@@ -6352,7 +7474,10 @@ $(function () {
       var remove = el('button', 'mwtc-x', '×');
       remove.type = 'button';
       remove.setAttribute('aria-label', 'Remove ' + entry.n);
-      remove.addEventListener('click', function () { sides[key].splice(index, 1); renderAll(); });
+      remove.addEventListener('click', function () {
+        sides[key].splice(index, 1);
+        renderAll();
+      });
       row.appendChild(remove);
       return row;
     }
@@ -6370,7 +7495,9 @@ $(function () {
       if (!give || !get) {
         result.classList.add('is-idle');
         result.appendChild(el('div', 'mwtc-verdict', 'Add items to both sides'));
-        result.appendChild(el('div', 'mwtc-verdict-sub', 'Search for an item above, or add your own value.'));
+        result.appendChild(
+          el('div', 'mwtc-verdict-sub', 'Search for an item above, or add your own value.')
+        );
         return;
       }
       var diff = Math.abs(give - get);
@@ -6387,13 +7514,25 @@ $(function () {
       }
       result.classList.add('is-' + state);
       result.appendChild(el('div', 'mwtc-verdict', title));
-      result.appendChild(el('div', 'mwtc-verdict-sub', 'Difference: ' + short(diff) + ' (' + (Math.round(percent * 10) / 10) + '%). Allowed for a trade this size: about ' + (Math.round(tol * 10) / 10) + '%.'));
+      result.appendChild(
+        el(
+          'div',
+          'mwtc-verdict-sub',
+          'Difference: ' +
+            short(diff) +
+            ' (' +
+            Math.round(percent * 10) / 10 +
+            '%). Allowed for a trade this size: about ' +
+            Math.round(tol * 10) / 10 +
+            '%.'
+        )
+      );
 
       // balance meter: the green zone is the allowed difference
       var meter = el('div', 'mwtc-meter');
       var zone = el('div', 'mwtc-meter-zone');
-      zone.style.left = (50 - tol) + '%';
-      zone.style.width = (tol * 2) + '%';
+      zone.style.left = 50 - tol + '%';
+      zone.style.width = tol * 2 + '%';
       var ratio = (get - give) / big;
       var pos = 50 + 50 * Math.max(-1, Math.min(1, ratio / 0.5));
       var dot = el('div', 'mwtc-meter-dot');
@@ -6411,7 +7550,9 @@ $(function () {
         var who = give > get ? 'they should add' : 'you should add';
         var ideas = suggest(diff, tol);
         var line = 'To balance it, ' + who + ' about ' + short(diff) + '.';
-        if (ideas.length) { line += ' Ideas: ' + ideas.join(', ') + '.'; }
+        if (ideas.length) {
+          line += ' Ideas: ' + ideas.join(', ') + '.';
+        }
         result.appendChild(el('div', 'mwtc-suggest', line));
       }
 
@@ -6420,12 +7561,21 @@ $(function () {
       for (s in sides) {
         if (sides.hasOwnProperty(s)) {
           sides[s].forEach(function (entry) {
-            if (entry.item && (entry.item.plus || entry.item.est)) { uncertain = true; }
+            if (entry.item && (entry.item.plus || entry.item.est)) {
+              uncertain = true;
+            }
           });
         }
       }
       if (uncertain) {
-        result.appendChild(el('div', 'mwtc-warn', 'This trade includes items worth "at least" a value or estimated values, so the real price can be higher.'));
+        result.appendChild(
+          el(
+            'div',
+            'mwtc-warn',
+            'This trade includes items worth "at least" a value or estimated values, so the real price can ' +
+              'be higher.'
+          )
+        );
       }
     }
 
@@ -6439,12 +7589,19 @@ $(function () {
           var value = ITEMS[i].v * q;
           var off = Math.abs(value - gap) / gap;
           if (off <= tol / 100) {
-            found.push({ text: (q > 1 ? q + 'x ' : '') + ITEMS[i].n + ' (' + short(value) + ')', off: off });
+            found.push({
+              text: (q > 1 ? q + 'x ' : '') + ITEMS[i].n + ' (' + short(value) + ')',
+              off: off
+            });
           }
         }
       }
-      found.sort(function (a, b) { return a.off - b.off; });
-      return found.slice(0, 3).map(function (f) { return f.text; });
+      found.sort(function (a, b) {
+        return a.off - b.off;
+      });
+      return found.slice(0, 3).map(function (f) {
+        return f.text;
+      });
     }
   }
 
@@ -6452,14 +7609,25 @@ $(function () {
     var roots = document.querySelectorAll('#mw-trade');
     var i;
     function go(root) {
-      if (root.getAttribute('data-mounted') || root.getAttribute('data-loading')) { return; }
+      if (root.getAttribute('data-mounted') || root.getAttribute('data-loading')) {
+        return;
+      }
       root.setAttribute('data-loading', '1');
       root.textContent = 'Loading values...';
-      window.mwData.load().done(function (d) {
-        if (!USING_DATA) { applyData(d); }
-      }).always(function () { mount(root); });
+      window.mwData
+        .load()
+        .done(function (d) {
+          if (!USING_DATA) {
+            applyData(d);
+          }
+        })
+        .always(function () {
+          mount(root);
+        });
     }
-    for (i = 0; i < roots.length; i++) { go(roots[i]); }
+    for (i = 0; i < roots.length; i++) {
+      go(roots[i]);
+    }
   }
 
   if (window.mw && mw.hook) {
@@ -6475,36 +7643,54 @@ $(function () {
 (function () {
   'use strict';
 
-  var INTERVAL = 20 * 60 * 1000;   // a black market every 20 minutes
-  var HERE_FOR = 60 * 1000;        // how long the "It's here" state shows
+  var INTERVAL = 20 * 60 * 1000; // a black market every 20 minutes
+  var HERE_FOR = 60 * 1000; // how long the "It's here" state shows
   var KEY = 'mwBlackMarketNotify';
 
-  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function pad(n) {
+    return n < 10 ? '0' + n : '' + n;
+  }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
-    if (cls) { e.className = cls; }
-    if (text !== undefined) { e.textContent = text; }
+    if (cls) {
+      e.className = cls;
+    }
+    if (text !== undefined) {
+      e.textContent = text;
+    }
     return e;
   }
 
   function readOpt() {
-    try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
+    try {
+      return localStorage.getItem(KEY) === '1';
+    } catch (e) {
+      return false;
+    }
   }
   function saveOpt(on) {
-    try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+    try {
+      localStorage.setItem(KEY, on ? '1' : '0');
+    } catch (e) {}
   }
 
   // The schedule is based on UTC time, so it is the same for everyone
-  function lastStart(now) { return Math.floor(now / INTERVAL) * INTERVAL; }
-  function nextStart(now) { return lastStart(now) + INTERVAL; }
+  function lastStart(now) {
+    return Math.floor(now / INTERVAL) * INTERVAL;
+  }
+  function nextStart(now) {
+    return lastStart(now) + INTERVAL;
+  }
 
   function clock(ms) {
     var d = new Date(ms);
     var h = d.getHours();
     var ap = h >= 12 ? 'PM' : 'AM';
     h = h % 12;
-    if (h === 0) { h = 12; }
+    if (h === 0) {
+      h = 12;
+    }
     return h + ':' + pad(d.getMinutes()) + ' ' + ap;
   }
 
@@ -6516,14 +7702,19 @@ $(function () {
     svg.setAttribute('height', '32');
     svg.setAttribute('aria-hidden', 'true');
     var path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M2 14 L40 14 L52 4 L58 4 L52 14 L62 14 L62 18 L52 18 L58 28 L52 28 L40 18 L2 18 Z');
+    path.setAttribute(
+      'd',
+      'M2 14 L40 14 L52 4 L58 4 L52 14 L62 14 L62 18 L52 18 L58 28 L52 28 L40 18 L2 18 Z'
+    );
     path.setAttribute('fill', 'currentColor');
     svg.appendChild(path);
     return svg;
   }
 
   function mount(root) {
-    if (root.getAttribute('data-bm-ready')) { return; }
+    if (root.getAttribute('data-bm-ready')) {
+      return;
+    }
     root.setAttribute('data-bm-ready', '1');
 
     var wantNotify = readOpt();
@@ -6570,7 +7761,7 @@ $(function () {
 
     function fly() {
       box.className = 'mwbm';
-      void box.offsetWidth;            // restart the animation
+      void box.offsetWidth; // restart the animation
       box.className = 'mwbm is-flying';
       window.setTimeout(function () {
         box.className = 'mwbm' + (isHere() ? ' is-here' : '');
@@ -6591,26 +7782,38 @@ $(function () {
       if (Notification.permission === 'denied') {
         notifyBtn.textContent = 'Notifications blocked';
         notifyBtn.disabled = true;
-        note.textContent = 'Allow notifications for this site in your browser settings to use this.';
+        note.textContent =
+          'Allow notifications for this site in your browser settings to use this.';
         return;
       }
       notifyBtn.disabled = false;
       if (wantNotify && Notification.permission === 'granted') {
         notifyBtn.textContent = 'Notifications on (click to turn off)';
         notifyBtn.className = 'mwbm-btn is-on';
-        note.textContent = 'Keep this page open in a tab and you will get a notification at the start of every black market.';
+        note.textContent =
+          'Keep this page open in a tab and you will get a notification at the start of every black market.';
       } else {
         notifyBtn.textContent = 'Notify me';
         notifyBtn.className = 'mwbm-btn';
-        note.textContent = 'Click Notify me to get an alert when a black market starts. This only works while this page is open.';
+        note.textContent =
+          'Click Notify me to get an alert when a black market starts. This only works while this page is ' +
+          'open.';
       }
     }
 
     function sendNotification(startMs) {
-      if (!wantNotify) { return; }
-      if (typeof window.Notification === 'undefined') { return; }
-      if (Notification.permission !== 'granted') { return; }
-      if (lastNotified === startMs) { return; }
+      if (!wantNotify) {
+        return;
+      }
+      if (typeof window.Notification === 'undefined') {
+        return;
+      }
+      if (Notification.permission !== 'granted') {
+        return;
+      }
+      if (lastNotified === startMs) {
+        return;
+      }
       lastNotified = startMs;
       try {
         new Notification('Black Market is here!', {
@@ -6621,7 +7824,9 @@ $(function () {
     }
 
     notifyBtn.addEventListener('click', function () {
-      if (typeof window.Notification === 'undefined') { return; }
+      if (typeof window.Notification === 'undefined') {
+        return;
+      }
       if (wantNotify && Notification.permission === 'granted') {
         wantNotify = false;
         saveOpt(false);
@@ -6637,8 +7842,12 @@ $(function () {
       };
       try {
         var r = Notification.requestPermission(done);
-        if (r && typeof r.then === 'function') { r.then(done); }
-      } catch (e) { updateButton(); }
+        if (r && typeof r.then === 'function') {
+          r.then(done);
+        }
+      } catch (e) {
+        updateButton();
+      }
     });
 
     previewBtn.addEventListener('click', fly);
@@ -6661,7 +7870,7 @@ $(function () {
       status.textContent = here ? 'The Black Market is here!' : 'Next Black Market in';
       timer.textContent = pad(mins) + ':' + pad(secs);
       when.textContent = 'Next one at ' + clock(next) + ' (your time)';
-      fill.style.width = (((now - start) / INTERVAL) * 100) + '%';
+      fill.style.width = ((now - start) / INTERVAL) * 100 + '%';
       if (!/is-flying/.test(box.className)) {
         box.className = 'mwbm' + (here ? ' is-here' : '');
       }
@@ -6674,7 +7883,9 @@ $(function () {
 
   function run() {
     var nodes = document.querySelectorAll('#mw-blackmarket');
-    for (var i = 0; i < nodes.length; i++) { mount(nodes[i]); }
+    for (var i = 0; i < nodes.length; i++) {
+      mount(nodes[i]);
+    }
   }
 
   if (window.mw && mw.hook) {
@@ -6689,7 +7900,9 @@ $(function () {
 
   var DURATION = 1200;
   var reduce = false;
-  try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  try {
+    reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch (e) {}
 
   function format(n) {
     var s = String(Math.round(n));
@@ -6699,7 +7912,9 @@ $(function () {
   function animate(cell, target, suffix) {
     var start = null;
     function step(now) {
-      if (start === null) { start = now; }
+      if (start === null) {
+        start = now;
+      }
       var t = Math.min(1, (now - start) / DURATION);
       var eased = 1 - Math.pow(1 - t, 3);
       cell.textContent = format(target * eased) + suffix;
@@ -6720,17 +7935,23 @@ $(function () {
       var cols = [];
       for (var h = 0; h < heads.length; h++) {
         var label = heads[h].textContent.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
-        if (label === 'RAP' || label === 'Market Value') { cols.push(h); }
+        if (label === 'RAP' || label === 'Market Value') {
+          cols.push(h);
+        }
       }
       var rows = tables[i].querySelectorAll('tr');
       for (var r = 1; r < rows.length; r++) {
         var tds = rows[r].children;
         for (var c = 0; c < cols.length; c++) {
           var cell = tds[cols[c]];
-          if (!cell) { continue; }
+          if (!cell) {
+            continue;
+          }
           var text = cell.textContent.replace(/^\s+|\s+$/g, '');
           var m = /^([\d,]+)(\+?)$/.exec(text);
-          if (m) { cells.push({ cell: cell, value: parseInt(m[1].replace(/,/g, ''), 10), suffix: m[2] }); }
+          if (m) {
+            cells.push({ cell: cell, value: parseInt(m[1].replace(/,/g, ''), 10), suffix: m[2] });
+          }
         }
       }
     }
@@ -6739,25 +7960,36 @@ $(function () {
 
   function run(content) {
     var root = content && content[0] ? content[0] : document;
-    if (reduce || !('IntersectionObserver' in window)) { return; }
+    if (reduce || !('IntersectionObserver' in window)) {
+      return;
+    }
     var items = collect(root);
-    if (!items.length) { return; }
+    if (!items.length) {
+      return;
+    }
     var seen = [];
-    var observer = new IntersectionObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        if (!entries[i].isIntersecting) { continue; }
-        var cell = entries[i].target;
-        observer.unobserve(cell);
-        for (var j = 0; j < seen.length; j++) {
-          if (seen[j].cell === cell) {
-            cell.textContent = '0' + seen[j].suffix;
-            animate(cell, seen[j].value, seen[j].suffix);
+    var observer = new IntersectionObserver(
+      function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (!entries[i].isIntersecting) {
+            continue;
+          }
+          var cell = entries[i].target;
+          observer.unobserve(cell);
+          for (var j = 0; j < seen.length; j++) {
+            if (seen[j].cell === cell) {
+              cell.textContent = '0' + seen[j].suffix;
+              animate(cell, seen[j].value, seen[j].suffix);
+            }
           }
         }
-      }
-    }, { threshold: 0.6 });
+      },
+      { threshold: 0.6 }
+    );
     for (var k = 0; k < items.length; k++) {
-      if (items[k].cell.getAttribute('data-counted')) { continue; }
+      if (items[k].cell.getAttribute('data-counted')) {
+        continue;
+      }
       items[k].cell.setAttribute('data-counted', '1');
       seen.push(items[k]);
       observer.observe(items[k].cell);
@@ -6808,25 +8040,43 @@ mw.hook('wikipage.content').add(function ($content) {
     wrapTrendArrows(this);
   });
   var arrows = $content.find('.mw-trend').get();
-  if (!('IntersectionObserver' in window)) { arrows.forEach(function (a) { a.classList.add('is-in'); }); return; }
-  var io = new IntersectionObserver(function (items) {
-    items.forEach(function (i) { if (i.isIntersecting) { i.target.classList.add('is-in'); io.unobserve(i.target); } });
-  }, { threshold: 0.6 });
-  arrows.forEach(function (a) { io.observe(a); });
+  if (!('IntersectionObserver' in window)) {
+    arrows.forEach(function (a) {
+      a.classList.add('is-in');
+    });
+    return;
+  }
+  var io = new IntersectionObserver(
+    function (items) {
+      items.forEach(function (i) {
+        if (i.isIntersecting) {
+          i.target.classList.add('is-in');
+          io.unobserve(i.target);
+        }
+      });
+    },
+    { threshold: 0.6 }
+  );
+  arrows.forEach(function (a) {
+    io.observe(a);
+  });
 });
 
 /* trade verdict pop */
 mw.hook('wikipage.content').add(function ($content) {
-  var SEL = '.mw-trade-verdict';  // change this to your verdict element
+  var SEL = '.mw-trade-verdict'; // change this to your verdict element
   $content.find(SEL).each(function () {
-    var el = this, last = el.textContent.trim();
+    var el = this,
+      last = el.textContent.trim();
     if (el.getAttribute('data-pop')) return;
     el.setAttribute('data-pop', '1');
     new MutationObserver(function () {
       var now = el.textContent.trim();
       if (now === last) return;
       last = now;
-      el.classList.remove('mw-pop'); void el.offsetWidth; el.classList.add('mw-pop');
+      el.classList.remove('mw-pop');
+      void el.offsetWidth;
+      el.classList.add('mw-pop');
     }).observe(el, { childList: true, characterData: true, subtree: true });
   });
 });
@@ -6836,16 +8086,64 @@ mw.hook('wikipage.content').add(function ($content) {
 
   // Edit the words to move a card into another category. Anything not listed stays "units" (orange).
   var CATEGORIES = [
-    { name: 'economy', words: ['trading', 'trade', 'shop', 'cash', 'resource', 'value', 'planner', 'calculator', 'codes', 'market', 'economy', 'money'] },
-    { name: 'events', words: ['halloween', 'event', 'update', 'patch', 'battle', 'pass', 'quest', 'season', 'admin', 'cold war', 'christmas'] },
-    { name: 'community', words: ['clan', 'youtube', 'help', 'rules', 'discord', 'community', 'staff', 'wiki', 'guide', 'faq', 'about'] }
+    {
+      name: 'economy',
+      words: [
+        'trading',
+        'trade',
+        'shop',
+        'cash',
+        'resource',
+        'value',
+        'planner',
+        'calculator',
+        'codes',
+        'market',
+        'economy',
+        'money'
+      ]
+    },
+    {
+      name: 'events',
+      words: [
+        'halloween',
+        'event',
+        'update',
+        'patch',
+        'battle',
+        'pass',
+        'quest',
+        'season',
+        'admin',
+        'cold war',
+        'christmas'
+      ]
+    },
+    {
+      name: 'community',
+      words: [
+        'clan',
+        'youtube',
+        'help',
+        'rules',
+        'discord',
+        'community',
+        'staff',
+        'wiki',
+        'guide',
+        'faq',
+        'about'
+      ]
+    }
   ];
 
   function pick(text) {
     var t = String(text || '').toLowerCase();
     for (var i = 0; i < CATEGORIES.length; i++) {
       for (var j = 0; j < CATEGORIES[i].words.length; j++) {
-        if (t.indexOf(CATEGORIES[i].words[j]) !== -1) { return CATEGORIES[i].name; }
+        if (t.indexOf(CATEGORIES[i].words[j]) !== -1) {
+          return CATEGORIES[i].name;
+        }
       }
     }
     return 'units';
@@ -6855,10 +8153,15 @@ mw.hook('wikipage.content').add(function ($content) {
     var cards = document.querySelectorAll('.mw-nav-card');
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i];
-      if (card.getAttribute('data-mw-cat')) { continue; }
+      if (card.getAttribute('data-mw-cat')) {
+        continue;
+      }
       var link = card.querySelector('a');
       var title = card.querySelector('.mw-nav-card-title');
-      var text = (title ? title.textContent : '') + ' ' + (link ? (link.getAttribute('title') || link.getAttribute('href') || '') : '');
+      var text =
+        (title ? title.textContent : '') +
+        ' ' +
+        (link ? link.getAttribute('title') || link.getAttribute('href') || '' : '');
       card.setAttribute('data-mw-cat', pick(text));
     }
   }
@@ -6875,11 +8178,16 @@ mw.hook('wikipage.content').add(function ($content) {
   'use strict';
   function init() {
     var table = document.querySelector('table.mwt-every');
-    if (!table || table.getAttribute('data-mw-ev')) { return; }
+    if (!table || table.getAttribute('data-mw-ev')) {
+      return;
+    }
     table.setAttribute('data-mw-ev', '1');
     var rows = Array.prototype.slice.call(table.querySelectorAll('tr[data-cat]'));
-    if (!rows.length) { return; }
-    var cats = {}, rars = {};
+    if (!rows.length) {
+      return;
+    }
+    var cats = {},
+      rars = {};
     rows.forEach(function (r) {
       r._t = r.textContent.toLowerCase();
       cats[r.getAttribute('data-cat')] = 1;
@@ -6889,14 +8197,18 @@ mw.hook('wikipage.content').add(function ($content) {
     var bar = document.createElement('div');
     bar.className = 'mw-every-tools';
     var input = document.createElement('input');
-    input.type = 'search'; input.className = 'mw-every-search';
+    input.type = 'search';
+    input.className = 'mw-every-search';
     input.placeholder = 'Search ' + rows.length + ' buildings…';
     input.setAttribute('aria-label', 'Search the table');
     function makeSelect(label, map) {
       var s = document.createElement('select');
-      s.className = 'mw-every-select'; s.setAttribute('aria-label', label);
+      s.className = 'mw-every-select';
+      s.setAttribute('aria-label', label);
       s.appendChild(new Option('All ' + label, ''));
-      Object.keys(map).forEach(function (k) { s.appendChild(new Option(k, k)); });
+      Object.keys(map).forEach(function (k) {
+        s.appendChild(new Option(k, k));
+      });
       return s;
     }
     var selCat = makeSelect('categories', cats);
@@ -6905,248 +8217,2663 @@ mw.hook('wikipage.content').add(function ($content) {
     market.className = 'mw-every-select';
     var mk = document.createElement('input');
     mk.type = 'checkbox';
-    market.appendChild(mk); market.appendChild(document.createTextNode(' Black Market only'));
+    market.appendChild(mk);
+    market.appendChild(document.createTextNode(' Black Market only'));
     var reset = document.createElement('button');
-    reset.type = 'button'; reset.className = 'mw-every-reset'; reset.textContent = 'Reset';
+    reset.type = 'button';
+    reset.className = 'mw-every-reset';
+    reset.textContent = 'Reset';
     var count = document.createElement('span');
     count.className = 'mw-every-count';
-    [input, selCat, selRar, market, reset, count].forEach(function (el) { bar.appendChild(el); });
+    [input, selCat, selRar, market, reset, count].forEach(function (el) {
+      bar.appendChild(el);
+    });
     wrap.parentNode.insertBefore(bar, wrap);
     var empty = document.createElement('tr');
-    empty.className = 'mw-every-empty'; empty.hidden = true;
+    empty.className = 'mw-every-empty';
+    empty.hidden = true;
     empty.innerHTML = '<td colspan="7">Nothing matches. Try fewer words.</td>';
     table.appendChild(empty);
 
     function apply() {
       var q = input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-      var c = selCat.value, r = selRar.value, m = mk.checked, shown = 0;
+      var c = selCat.value,
+        r = selRar.value,
+        m = mk.checked,
+        shown = 0;
       rows.forEach(function (row) {
-        var ok = (!c || row.getAttribute('data-cat') === c) &&
-                 (!r || row.getAttribute('data-rarity') === r) &&
-                 (!m || row.getAttribute('data-market') === '1');
-        for (var i = 0; ok && i < q.length; i++) { if (row._t.indexOf(q[i]) === -1) { ok = false; } }
+        var ok =
+          (!c || row.getAttribute('data-cat') === c) &&
+          (!r || row.getAttribute('data-rarity') === r) &&
+          (!m || row.getAttribute('data-market') === '1');
+        for (var i = 0; ok && i < q.length; i++) {
+          if (row._t.indexOf(q[i]) === -1) {
+            ok = false;
+          }
+        }
         row.hidden = !ok;
-        if (ok) { shown++; }
+        if (ok) {
+          shown++;
+        }
       });
       empty.hidden = shown !== 0;
       count.textContent = 'Showing ' + shown + ' of ' + rows.length;
     }
     var timer;
-    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(apply, 120); });
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(apply, 120);
+    });
     selCat.addEventListener('change', apply);
     selRar.addEventListener('change', apply);
     mk.addEventListener('change', apply);
-    reset.addEventListener('click', function () { input.value = ''; selCat.value = ''; selRar.value = ''; mk.checked = false; apply(); input.focus(); });
+    reset.addEventListener('click', function () {
+      input.value = '';
+      selCat.value = '';
+      selRar.value = '';
+      mk.checked = false;
+      apply();
+      input.focus();
+    });
     apply();
   }
-  if (window.mw && mw.hook) { mw.hook('wikipage.content').add(init); }
-  else if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); }
-  else { init(); }
+  if (window.mw && mw.hook) {
+    mw.hook('wikipage.content').add(init);
+  } else if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
 
 /* ----- Mini War: Advent Calendar & Research Tree ----- */
 (function () {
-    function initMiniWarEvents() {
-        /* ----- Advent Calendar ----- */
-        var doors = document.querySelectorAll('.cwa-door');
+  function initMiniWarEvents() {
+    /* ----- Advent Calendar ----- */
+    var doors = document.querySelectorAll('.cwa-door');
 
-        var overlay = document.createElement('div');
-        overlay.className = 'cwa-popup-overlay';
-        overlay.innerHTML =
-            '<div class="cwa-popup" role="dialog" aria-modal="true" aria-labelledby="cwa-popup-title">' +
-                '<div class="cwa-popup-icon">🎁</div>' +
-                '<div class="cwa-popup-day"></div>' +
-                '<div class="cwa-popup-title" id="cwa-popup-title">Daily Reward</div>' +
-                '<div class="cwa-popup-reward"></div>' +
-                '<button type="button" class="cwa-popup-close">Continue</button>' +
-            '</div>';
+    var overlay = document.createElement('div');
+    overlay.className = 'cwa-popup-overlay';
+    overlay.innerHTML =
+      '<div class="cwa-popup" role="dialog" aria-modal="true" aria-labelledby="cwa-popup-title">' +
+      '<div class="cwa-popup-icon">🎁</div>' +
+      '<div class="cwa-popup-day"></div>' +
+      '<div class="cwa-popup-title" id="cwa-popup-title">Daily Reward</div>' +
+      '<div class="cwa-popup-reward"></div>' +
+      '<button type="button" class="cwa-popup-close">Continue</button>' +
+      '</div>';
 
-        document.body.appendChild(overlay);
+    document.body.appendChild(overlay);
 
-        var popupDay = overlay.querySelector('.cwa-popup-day');
-        var popupReward = overlay.querySelector('.cwa-popup-reward');
-        var closeButton = overlay.querySelector('.cwa-popup-close');
-        var activeDoor = null;
+    var popupDay = overlay.querySelector('.cwa-popup-day');
+    var popupReward = overlay.querySelector('.cwa-popup-reward');
+    var closeButton = overlay.querySelector('.cwa-popup-close');
+    var activeDoor = null;
 
-        function closeReward() {
-            overlay.classList.remove('is-open');
-            if (activeDoor) {
-                activeDoor.focus();
-                activeDoor = null;
-            }
-        }
-
-        function showReward(door) {
-            var info = door.dataset.reward || '';
-            var separator = info.indexOf(':');
-
-            var day = separator >= 0 ? info.substring(0, separator) : 'Daily Reward';
-            var reward = separator >= 0 ? info.substring(separator + 1).trim() : info;
-
-            popupDay.textContent = day;
-            popupReward.textContent = reward || 'Reward information unavailable';
-
-            activeDoor = door;
-            overlay.classList.add('is-open');
-            closeButton.focus();
-        }
-
-        doors.forEach(function (door) {
-            var reward = door.getAttribute('title') || '';
-            door.dataset.reward = reward;
-            door.removeAttribute('title');
-            door.setAttribute('role', 'button');
-            door.setAttribute('tabindex', '0');
-            door.setAttribute('aria-label', reward || 'Open calendar reward');
-
-            function openDoor() {
-                if (door.classList.contains('is-opening')) return;
-
-                door.classList.remove('is-opening');
-                void door.offsetWidth;
-                door.classList.add('is-opening');
-
-                window.setTimeout(function () {
-                    door.classList.remove('is-opening');
-                    showReward(door);
-                }, 420);
-            }
-
-            door.addEventListener('click', openDoor);
-
-            door.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    openDoor();
-                }
-            });
-        });
-
-        closeButton.addEventListener('click', closeReward);
-
-        overlay.addEventListener('click', function (event) {
-            if (event.target === overlay) closeReward();
-        });
-
-        document.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape' && overlay.classList.contains('is-open')) {
-                closeReward();
-            }
-        });
-
-        /* ----- Research Tree ----- */
-        var hexes = document.querySelectorAll('.cwr-hex');
-
-        var tooltip = document.createElement('div');
-        tooltip.className = 'cwr-tooltip';
-        tooltip.setAttribute('role', 'tooltip');
-        tooltip.innerHTML =
-            '<span class="cwr-tooltip-title"></span>' +
-            '<span class="cwr-tooltip-description"></span>';
-
-        document.body.appendChild(tooltip);
-
-        var tooltipTitle = tooltip.querySelector('.cwr-tooltip-title');
-        var tooltipDescription = tooltip.querySelector('.cwr-tooltip-description');
-        var currentHex = null;
-
-        function showResearch(hex) {
-            var info = hex.dataset.info || '';
-            var separator = info.indexOf(':');
-
-            var name = separator >= 0 ? info.substring(0, separator) : info;
-            var description = separator >= 0 ? info.substring(separator + 1).trim() : '';
-
-            tooltipTitle.textContent = name;
-            tooltipDescription.textContent = description;
-
-            currentHex = hex;
-            tooltip.classList.add('is-visible');
-
-            var rect = hex.getBoundingClientRect();
-            var tooltipRect = tooltip.getBoundingClientRect();
-
-            var left = rect.left + rect.width / 2;
-            var top = rect.bottom + 10;
-
-            left = Math.max(tooltipRect.width / 2 + 8,
-                Math.min(left, window.innerWidth - tooltipRect.width / 2 - 8));
-
-            if (top + tooltipRect.height > window.innerHeight - 8) {
-                top = rect.top - tooltipRect.height - 10;
-            }
-
-            if (top < 8) top = 8;
-
-            tooltip.style.left = left + 'px';
-            tooltip.style.top = top + 'px';
-            tooltip.style.transform = 'translateX(-50%)';
-        }
-
-        function hideResearch(hex) {
-            if (hex && currentHex !== hex) return;
-            tooltip.classList.remove('is-visible');
-            currentHex = null;
-        }
-
-        hexes.forEach(function (hex) {
-            var info = hex.getAttribute('title') || '';
-            hex.dataset.info = info;
-            hex.removeAttribute('title');
-
-            hex.setAttribute('tabindex', '0');
-            hex.setAttribute('role', 'button');
-            hex.setAttribute('aria-label', info || 'Research upgrade');
-
-            hex.addEventListener('pointerenter', function (event) {
-                if (event.pointerType !== 'touch') showResearch(hex);
-            });
-
-            hex.addEventListener('pointerleave', function (event) {
-                if (event.pointerType !== 'touch') hideResearch(hex);
-            });
-
-            hex.addEventListener('focus', function () {
-                showResearch(hex);
-            });
-
-            hex.addEventListener('blur', function () {
-                hideResearch(hex);
-            });
-
-            hex.addEventListener('click', function () {
-                if (currentHex === hex) {
-                    hideResearch(hex);
-                } else {
-                    showResearch(hex);
-                }
-            });
-
-            hex.addEventListener('keydown', function (event) {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    showResearch(hex);
-                }
-
-                if (event.key === 'Escape') {
-                    hideResearch(hex);
-                    hex.blur();
-                }
-            });
-        });
-
-        window.addEventListener('scroll', function () {
-            hideResearch();
-        }, true);
-
-        window.addEventListener('resize', function () {
-            hideResearch();
-        });
+    function closeReward() {
+      overlay.classList.remove('is-open');
+      if (activeDoor) {
+        activeDoor.focus();
+        activeDoor = null;
+      }
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initMiniWarEvents);
+    function showReward(door) {
+      var info = door.dataset.reward || '';
+      var separator = info.indexOf(':');
+
+      var day = separator >= 0 ? info.substring(0, separator) : 'Daily Reward';
+      var reward = separator >= 0 ? info.substring(separator + 1).trim() : info;
+
+      popupDay.textContent = day;
+      popupReward.textContent = reward || 'Reward information unavailable';
+
+      activeDoor = door;
+      overlay.classList.add('is-open');
+      closeButton.focus();
+    }
+
+    doors.forEach(function (door) {
+      var reward = door.getAttribute('title') || '';
+      door.dataset.reward = reward;
+      door.removeAttribute('title');
+      door.setAttribute('role', 'button');
+      door.setAttribute('tabindex', '0');
+      door.setAttribute('aria-label', reward || 'Open calendar reward');
+
+      function openDoor() {
+        if (door.classList.contains('is-opening')) return;
+
+        door.classList.remove('is-opening');
+        void door.offsetWidth;
+        door.classList.add('is-opening');
+
+        window.setTimeout(function () {
+          door.classList.remove('is-opening');
+          showReward(door);
+        }, 420);
+      }
+
+      door.addEventListener('click', openDoor);
+
+      door.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openDoor();
+        }
+      });
+    });
+
+    closeButton.addEventListener('click', closeReward);
+
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay) closeReward();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && overlay.classList.contains('is-open')) {
+        closeReward();
+      }
+    });
+
+    /* ----- Research Tree ----- */
+    var hexes = document.querySelectorAll('.cwr-hex');
+
+    var tooltip = document.createElement('div');
+    tooltip.className = 'cwr-tooltip';
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.innerHTML =
+      '<span class="cwr-tooltip-title"></span>' + '<span class="cwr-tooltip-description"></span>';
+
+    document.body.appendChild(tooltip);
+
+    var tooltipTitle = tooltip.querySelector('.cwr-tooltip-title');
+    var tooltipDescription = tooltip.querySelector('.cwr-tooltip-description');
+    var currentHex = null;
+
+    function showResearch(hex) {
+      var info = hex.dataset.info || '';
+      var separator = info.indexOf(':');
+
+      var name = separator >= 0 ? info.substring(0, separator) : info;
+      var description = separator >= 0 ? info.substring(separator + 1).trim() : '';
+
+      tooltipTitle.textContent = name;
+      tooltipDescription.textContent = description;
+
+      currentHex = hex;
+      tooltip.classList.add('is-visible');
+
+      var rect = hex.getBoundingClientRect();
+      var tooltipRect = tooltip.getBoundingClientRect();
+
+      var left = rect.left + rect.width / 2;
+      var top = rect.bottom + 10;
+
+      left = Math.max(
+        tooltipRect.width / 2 + 8,
+        Math.min(left, window.innerWidth - tooltipRect.width / 2 - 8)
+      );
+
+      if (top + tooltipRect.height > window.innerHeight - 8) {
+        top = rect.top - tooltipRect.height - 10;
+      }
+
+      if (top < 8) top = 8;
+
+      tooltip.style.left = left + 'px';
+      tooltip.style.top = top + 'px';
+      tooltip.style.transform = 'translateX(-50%)';
+    }
+
+    function hideResearch(hex) {
+      if (hex && currentHex !== hex) return;
+      tooltip.classList.remove('is-visible');
+      currentHex = null;
+    }
+
+    hexes.forEach(function (hex) {
+      var info = hex.getAttribute('title') || '';
+      hex.dataset.info = info;
+      hex.removeAttribute('title');
+
+      hex.setAttribute('tabindex', '0');
+      hex.setAttribute('role', 'button');
+      hex.setAttribute('aria-label', info || 'Research upgrade');
+
+      hex.addEventListener('pointerenter', function (event) {
+        if (event.pointerType !== 'touch') showResearch(hex);
+      });
+
+      hex.addEventListener('pointerleave', function (event) {
+        if (event.pointerType !== 'touch') hideResearch(hex);
+      });
+
+      hex.addEventListener('focus', function () {
+        showResearch(hex);
+      });
+
+      hex.addEventListener('blur', function () {
+        hideResearch(hex);
+      });
+
+      hex.addEventListener('click', function () {
+        if (currentHex === hex) {
+          hideResearch(hex);
+        } else {
+          showResearch(hex);
+        }
+      });
+
+      hex.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          showResearch(hex);
+        }
+
+        if (event.key === 'Escape') {
+          hideResearch(hex);
+          hex.blur();
+        }
+      });
+    });
+
+    window.addEventListener(
+      'scroll',
+      function () {
+        hideResearch();
+      },
+      true
+    );
+
+    window.addEventListener('resize', function () {
+      hideResearch();
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initMiniWarEvents);
+  } else {
+    initMiniWarEvents();
+  }
+})();
+/* Cold War Event: advent calendar + research tree. Add to MediaWiki:Common.js (replace the old advent/research script). */
+(function () {
+  'use strict';
+  var START = Date.UTC(2026, 11, 1, 11, 0, 0); // Dec 1, 12:00 UTC+1
+  var TOTAL = 25;
+
+  function adventDay() {
+    var d = Math.floor((Date.now() - START) / 86400000) + 1;
+    return Math.max(0, Math.min(TOTAL, d));
+  }
+
+  /* ---------- one shared pop-up ---------- */
+  var pop,
+    cur = null,
+    raf = 0,
+    hideT = 0;
+  function el(tag, cls, txt) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt) e.textContent = txt;
+    return e;
+  }
+  function getPop() {
+    if (!pop) {
+      pop = el('div', 'cw-pop');
+      document.body.appendChild(pop);
+    }
+    return pop;
+  }
+  function imgSrc(img) {
+    var s = img.currentSrc || img.src || '';
+    if (!s || s.indexOf('data:') === 0) s = img.getAttribute('data-src') || '';
+    return s;
+  }
+  function place() {
+    raf = 0;
+    if (!cur || !pop) return;
+    var r = cur.getBoundingClientRect(),
+      w = pop.offsetWidth,
+      h = pop.offsetHeight,
+      m = 8;
+    var x = r.left + r.width / 2 - w / 2;
+    var y = r.top - h - 10;
+    if (y < m) y = r.bottom + 10;
+    x = Math.max(m, Math.min(x, window.innerWidth - w - m));
+    y = Math.max(m, Math.min(y, window.innerHeight - h - m));
+    pop.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
+  }
+  function schedule() {
+    if (!raf) raf = requestAnimationFrame(place);
+  }
+  function show(target, build) {
+    clearTimeout(hideT);
+    var p = getPop();
+    if (cur !== target) {
+      cur = target;
+      while (p.firstChild) p.removeChild(p.firstChild);
+      build(p);
+    }
+    p.classList.add('is-visible');
+    place();
+  }
+  function hide() {
+    cur = null;
+    if (pop) pop.classList.remove('is-visible');
+  }
+
+  /* ---------- advent calendar ---------- */
+  function buildDoor(door) {
+    return function (p) {
+      var day = door.getAttribute('data-day');
+      var name = door.getAttribute('data-name');
+      var locked = door.classList.contains('is-locked');
+      p.appendChild(el('span', 'cw-pop-sub', 'Day ' + day));
+      if (locked) {
+        p.appendChild(el('span', 'cw-pop-title', 'Locked'));
+        p.appendChild(el('span', 'cw-pop-note', 'Opens Dec ' + day + ' at 12:00 UTC+1'));
+        return;
+      }
+      if (!name) {
+        p.appendChild(el('span', 'cw-pop-title', 'Reward not added yet'));
+        return;
+      }
+      p.appendChild(el('span', 'cw-pop-title', name));
+      var box = el('span', 'cw-pop-img');
+      var src = door.querySelector('.cwa-gift img');
+      if (src && imgSrc(src)) {
+        var im = document.createElement('img');
+        im.src = imgSrc(src);
+        im.alt = name;
+        box.appendChild(im);
+      } else {
+        box.className += ' is-empty';
+      }
+      p.appendChild(box);
+      p.appendChild(el('span', 'cw-pop-amt', door.getAttribute('data-amt')));
+      var rar = door.getAttribute('data-rar') || '';
+      p.appendChild(el('span', 'cw-pop-rar r-' + rar.toLowerCase(), rar));
+    };
+  }
+
+  function initAdvent() {
+    var scene = document.querySelector('.cwa-scene');
+    if (!scene) return;
+    var today = adventDay();
+    var doors = scene.querySelectorAll('.cwa-door');
+    var ready = [];
+    Array.prototype.forEach.call(doors, function (d) {
+      var n = parseInt(d.getAttribute('data-day'), 10);
+      d.setAttribute('tabindex', '0');
+      d.setAttribute('role', 'button');
+      if (n > today) {
+        d.classList.add('is-locked');
+        d.setAttribute('aria-disabled', 'true');
+      } else {
+        d.classList.add('is-ready');
+        if (n === today) d.classList.add('is-today');
+        ready.push(d);
+      }
+    });
+
+    function openAll() {
+      ready.forEach(function (d, i) {
+        setTimeout(
+          function () {
+            d.classList.add('is-open');
+          },
+          120 + i * 140
+        );
+      });
+    }
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(
+        function (en) {
+          if (en[0].isIntersecting) {
+            io.disconnect();
+            openAll();
+          }
+        },
+        { threshold: 0.35 }
+      );
+      io.observe(scene);
     } else {
-        initMiniWarEvents();
+      openAll();
     }
+
+    function door(e) {
+      return e.target.closest ? e.target.closest('.cwa-door') : null;
+    }
+    scene.addEventListener('mouseover', function (e) {
+      var d = door(e);
+      if (!d) return;
+      if (!d.classList.contains('is-locked')) d.classList.add('is-open');
+      show(d, buildDoor(d));
+    });
+    scene.addEventListener('mouseout', function (e) {
+      var d = door(e);
+      if (d && !d.contains(e.relatedTarget)) hide();
+    });
+    scene.addEventListener('click', function (e) {
+      var d = door(e);
+      if (!d) return;
+      if (!d.classList.contains('is-locked')) d.classList.add('is-open');
+      if (cur === d && pop.classList.contains('is-visible') && e.detail === 0) {
+        hide();
+        return;
+      }
+      show(d, buildDoor(d));
+    });
+    scene.addEventListener('keydown', function (e) {
+      var d = door(e);
+      if (d && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        d.click();
+      }
+    });
+    scene.addEventListener('focusout', hide);
+  }
+
+  /* ---------- research tree ---------- */
+  function buildHex(h) {
+    return function (p) {
+      p.appendChild(el('span', 'cw-pop-title', h.getAttribute('data-name')));
+      var eff = h.getAttribute('data-eff');
+      if (eff) p.appendChild(el('span', 'cw-pop-tip', eff));
+      var meta = el('span', 'cw-pop-meta');
+      meta.appendChild(el('span', '', h.getAttribute('data-cost') || ''));
+      meta.appendChild(el('span', '', h.getAttribute('data-time') || ''));
+      p.appendChild(meta);
+    };
+  }
+  function initTree() {
+    var tree = document.querySelector('.cwr-tree');
+    if (!tree) return;
+    Array.prototype.forEach.call(tree.querySelectorAll('.cwr-hex'), function (h) {
+      h.setAttribute('tabindex', '0');
+      h.setAttribute('role', 'button');
+    });
+    function hex(e) {
+      return e.target.closest ? e.target.closest('.cwr-hex') : null;
+    }
+    tree.addEventListener('mouseover', function (e) {
+      var h = hex(e);
+      if (h) show(h, buildHex(h));
+    });
+    tree.addEventListener('mouseout', function (e) {
+      var h = hex(e);
+      if (h && !h.contains(e.relatedTarget)) hide();
+    });
+    tree.addEventListener('click', function (e) {
+      var h = hex(e);
+      if (!h) return;
+      if (cur === h && pop.classList.contains('is-visible') && e.detail === 0) hide();
+      else show(h, buildHex(h));
+    });
+    tree.addEventListener('focusin', function (e) {
+      var h = hex(e);
+      if (h) show(h, buildHex(h));
+    });
+    tree.addEventListener('focusout', hide);
+  }
+
+  window.addEventListener(
+    'scroll',
+    function () {
+      if (cur) schedule();
+    },
+    { passive: true }
+  );
+  window.addEventListener('resize', function () {
+    if (cur) schedule();
+  });
+  document.addEventListener(
+    'touchstart',
+    function (e) {
+      if (
+        cur &&
+        !(e.target.closest && (e.target.closest('.cwa-door') || e.target.closest('.cwr-hex')))
+      )
+        hide();
+    },
+    { passive: true }
+  );
+
+  function init() {
+    initAdvent();
+    initTree();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+/* ===== Upcoming Update: "Notify me" button for .mw-countdown timers =====
+   Works on every <span class="mw-countdown mw-cd-boxes" data-end="..."> on the page.
+   Optional on that span: data-title="Christmas Admin Abuse" (used in the notification).
+   Add data-nonotify="1" to a countdown that should not get a button.
+   Same limits as the Black Market tracker: the page must stay open in a tab. */
+(function () {
+  var PREFIX = 'mwUpdateNotify:';
+  var items = [];
+
+  function supported() {
+    return typeof window.Notification !== 'undefined';
+  }
+  function read(key) {
+    try {
+      return localStorage.getItem(key) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+  function write(key, on) {
+    try {
+      if (on) {
+        localStorage.setItem(key, '1');
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch (e) {}
+  }
+
+  function titleFor(cd) {
+    var t = cd.getAttribute('data-title');
+    if (t) {
+      return t;
+    }
+    var box = cd.closest('.mw-home-card, .mw-upcoming, section, article') || cd.parentNode;
+    var h = box && box.querySelector('h2, h3, h4, [class*="title"]');
+    return (h && h.textContent.replace(/\s+/g, ' ').trim()) || 'The next update';
+  }
+
+  function build(cd) {
+    var end = Date.parse(cd.getAttribute('data-end'));
+    if (
+      isNaN(end) ||
+      end <= Date.now() ||
+      cd.getAttribute('data-nonotify') ||
+      cd.getAttribute('data-notify-ready')
+    ) {
+      return;
+    }
+    cd.setAttribute('data-notify-ready', '1');
+
+    var key = PREFIX + cd.getAttribute('data-end');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mw-un-btn';
+    var item = { end: end, key: key, title: titleFor(cd), btn: btn, fired: false };
+
+    function paint() {
+      if (!supported()) {
+        btn.textContent = 'Notifications not supported';
+        btn.disabled = true;
+        return;
+      }
+      if (Notification.permission === 'denied') {
+        btn.textContent = 'Notifications blocked';
+        btn.disabled = true;
+        btn.title = 'Allow notifications for this site in your browser settings.';
+        return;
+      }
+      btn.disabled = false;
+      if (read(key) && Notification.permission === 'granted') {
+        btn.textContent = '🔔 Notifications on';
+        btn.className = 'mw-un-btn is-on';
+        btn.title = 'Click to turn off. Keep this page open in a tab to get the alert.';
+      } else {
+        btn.textContent = '🔔 Notify me';
+        btn.className = 'mw-un-btn';
+        btn.title = 'Get an alert when this starts. Works while this page is open.';
+      }
+    }
+    item.paint = paint;
+
+    btn.addEventListener('click', function () {
+      if (!supported()) {
+        return;
+      }
+      if (read(key) && Notification.permission === 'granted') {
+        write(key, false);
+        paint();
+        return;
+      }
+      var done = function (perm) {
+        if (perm === 'granted') {
+          write(key, true);
+        }
+        paint();
+      };
+      try {
+        var r = Notification.requestPermission(done);
+        if (r && typeof r.then === 'function') {
+          r.then(done);
+        }
+      } catch (e) {
+        paint();
+      }
+    });
+
+    var wrap = document.createElement('div');
+    wrap.className = 'mw-un-wrap';
+    wrap.appendChild(btn);
+
+    // countdown inside the update banner: put the Notify button in its footer, no pinning
+    var strip = cd.closest ? cd.closest('.mw-ub-soon') : null;
+    if (strip) {
+      var foot = strip.querySelector('.mw-ub-foot') || strip;
+      foot.appendChild(wrap);
+      paint();
+      items.push(item);
+      return;
+    }
+    // the card = closest ancestor that holds both the countdown and the banner image
+    var card = cd.parentNode,
+      pic = null;
+    while (card && card !== document.body) {
+      pic = card.querySelector('img');
+      if (pic) {
+        break;
+      }
+      card = card.parentNode;
+    }
+    if (pic) {
+      if (getComputedStyle(card).position === 'static') {
+        card.style.position = 'relative';
+      }
+      wrap.className = 'mw-un-wrap is-pinned';
+      card.appendChild(wrap);
+      item.place = function () {
+        var c = card.getBoundingClientRect(),
+          p = pic.getBoundingClientRect();
+        if (!p.width) {
+          return;
+        }
+        wrap.style.top = Math.round(p.bottom - c.top + 10) + 'px';
+        wrap.style.right = Math.round(c.right - p.right) + 'px';
+      };
+      item.place();
+      window.addEventListener('resize', item.place);
+      pic.addEventListener('load', item.place);
+      setTimeout(item.place, 600);
+    } else {
+      var host = cd.parentNode;
+      host.parentNode.insertBefore(wrap, host.nextSibling);
+    }
+    paint();
+    items.push(item);
+  }
+
+  function check() {
+    var now = Date.now();
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.fired || now < it.end) {
+        continue;
+      }
+      it.fired = true;
+      if (supported() && Notification.permission === 'granted' && read(it.key)) {
+        try {
+          new Notification(it.title + ' is here!', {
+            body: 'It just started in Mini War.',
+            tag: 'mw-upcoming-' + it.end
+          });
+        } catch (e) {}
+        write(it.key, false);
+      }
+      if (it.btn.parentNode) {
+        it.btn.parentNode.removeChild(it.btn);
+      }
+      if (it.place) {
+        window.removeEventListener('resize', it.place);
+      }
+    }
+  }
+
+  function init() {
+    var list = document.querySelectorAll('.mw-countdown.mw-cd-boxes[data-end]');
+    for (var i = 0; i < list.length; i++) {
+      build(list[i]);
+    }
+    if (items.length && !init.timer) {
+      init.timer = setInterval(check, 1000);
+    }
+  }
+
+  if (window.mw && mw.hook) {
+    mw.hook('wikipage.content').add(init);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+  window.addEventListener('load', init);
+  setTimeout(init, 1500);
+})();
+/* Christmas Scavenger Hunt (Polar Express). Add to Common.js. ES5, no dependencies. */
+(function () {
+  'use strict';
+  var KEY = 'mwHuntXmas26',
+    MUTE = 'mwHuntMute',
+    HIDE = 'mwHuntHideHints';
+  var HUNT_PAGE = 'Christmas Scavenger Hunt';
+
+  /* ---- 12 hidden items. page = the wiki page it hides on (underscores or spaces both fine).
+         Change pages to match your wiki. ---- */
+  var ITEMS = [
+    { id: 'ornament', name: 'Glass Ornament', page: 'Home' },
+    { id: 'cane', name: 'Candy Cane', page: 'Factories' },
+    { id: 'gift', name: 'Wrapped Gift', page: 'Houses' },
+    { id: 'bell', name: "Conductor's Bell", page: 'Crates' },
+    { id: 'star', name: 'Tree Topper Star', page: 'Technology Tree' },
+    { id: 'mitten', name: 'Lost Mitten', page: 'Military' },
+    { id: 'cookie', name: 'Burnt Cookie', page: 'Secret Page' },
+    { id: 'globe', name: 'Snow Globe', page: 'Black Market' },
+    { id: 'stocking', name: 'Stocking', page: 'Quests' },
+    { id: 'wreath', name: 'Door Wreath', page: 'Territories' },
+    { id: 'hat', name: "Santa's Hat", page: 'Cold War Event' },
+    { id: 'whistle', name: 'Train Whistle', page: 'Codes' }
+  ];
+
+  /* ---- icons (inline SVG, 32x32) ---- */
+  var IC = {
+    ornament:
+      '<circle cx="16" cy="19" r="10" fill="#d7263d"/>' +
+      '<rect x="13" y="6" width="6" height="5" fill="#d9c27a"/>' +
+      '<path d="M16 2v5" stroke="#d9c27a" stroke-width="1.5"/>' +
+      '<path d="M9 17q2-6 8-6" stroke="#fff" stroke-width="2" fill="none" opacity=".7"/>' +
+      '<path d="M7 21h18" stroke="#ffd66b" stroke-width="2"/>',
+    cane:
+      '<path d="M10 29V12q0-8 7-8t7 6" stroke="#fff" stroke-width="6" fill="none" ' +
+      'stroke-linecap="round"/><path d="M10 29V12q0-8 7-8t7 6" stroke="#d7263d" stroke-width="6" ' +
+      'fill="none" stroke-dasharray="4 5"/>',
+    gift:
+      '<rect x="4" y="13" width="24" height="16" rx="2" fill="#1f7a4d"/>' +
+      '<rect x="14" y="13" width="4" height="16" fill="#ffd66b"/>' +
+      '<rect x="3" y="9" width="26" height="6" rx="2" fill="#2a9460"/>' +
+      '<path d="M16 9q-8-8-9-2t9 2q9 4 9-2t-9 2z" fill="#ffd66b"/>',
+    bell:
+      '<path d="M16 4q-9 2-9 13l-3 6h24l-3-6q0-11-9-13z" fill="#f3c01c"/>' +
+      '<circle cx="16" cy="26" r="3" fill="#a87f0a"/>' +
+      '<path d="M10 14q1-6 6-7" stroke="#fff" stroke-width="2" fill="none" opacity=".6"/>',
+    star:
+      '<path d="M16 2l4 9h10l-8 6 3 10-9-6-9 6 3-10-8-6h10z" fill="#ffe27a" stroke="#f3c01c" ' +
+      'stroke-width="1.5"/>',
+    mitten:
+      '<path d="M9 28V14q-3-4 0-8t5 2q1-6 5-4t0 8l6 4q2 4 0 10z" fill="#2a6fd0"/>' +
+      '<rect x="9" y="24" width="14" height="5" fill="#fff"/>',
+    cookie:
+      '<circle cx="16" cy="16" r="12" fill="#5a3a1c"/><circle cx="11" cy="12" r="2" fill="#2b1608"/>' +
+      '<circle cx="20" cy="14" r="2" fill="#2b1608"/><circle cx="14" cy="21" r="2" fill="#2b1608"/>' +
+      '<circle cx="21" cy="21" r="1.6" fill="#2b1608"/>' +
+      '<path d="M22 6l6-3" stroke="#aaa" stroke-width="2" opacity=".7"/>',
+    globe:
+      '<circle cx="16" cy="14" r="11" fill="#bfe6ff" opacity=".85"/>' +
+      '<path d="M6 14q10 8 20 0" stroke="#fff" stroke-width="1.5" fill="none"/>' +
+      '<path d="M12 14l4-8 4 8z" fill="#1f7a4d"/>' +
+      '<rect x="7" y="24" width="18" height="6" rx="2" fill="#7a3b1a"/>' +
+      '<circle cx="12" cy="9" r="1" fill="#fff"/><circle cx="21" cy="11" r="1" fill="#fff"/>',
+    stocking:
+      '<path d="M10 3h12v15q7 3 7 9-5 4-12 2-7-2-7-10z" fill="#d7263d"/>' +
+      '<rect x="9" y="3" width="14" height="6" rx="2" fill="#fff"/>' +
+      '<path d="M12 24q6 3 14 0" stroke="#fff" stroke-width="2" fill="none"/>',
+    wreath:
+      '<circle cx="16" cy="16" r="11" fill="none" stroke="#1f7a4d" stroke-width="8"/>' +
+      '<circle cx="16" cy="16" r="11" fill="none" stroke="#2a9460" stroke-width="3" ' +
+      'stroke-dasharray="3 4"/><circle cx="9" cy="22" r="2.4" fill="#d7263d"/>' +
+      '<circle cx="12" cy="24" r="2.4" fill="#d7263d"/>' +
+      '<path d="M16 27l-5 4 3-5zM16 27l5 4-3-5z" fill="#d7263d"/>',
+    hat:
+      '<path d="M4 24L10 8q6-6 14 2l4 14z" fill="#d7263d"/>' +
+      '<rect x="3" y="22" width="26" height="7" rx="3.5" fill="#fff"/>' +
+      '<circle cx="26" cy="9" r="4" fill="#fff"/>',
+    whistle:
+      '<rect x="5" y="12" width="20" height="10" rx="4" fill="#9aa3ad"/>' +
+      '<rect x="21" y="10" width="7" height="6" fill="#6f7882"/>' +
+      '<circle cx="12" cy="17" r="2" fill="#2b2f33"/>' +
+      '<path d="M26 6q3 2 3 5M23 4q4 1 5 4" stroke="#fff" stroke-width="1.5" fill="none" ' +
+      'opacity=".8"/>',
+    ticket:
+      '<path d="M2 8h28v6a3 3 0 0 0 0 6v6H2v-6a3 3 0 0 0 0-6z" fill="#f3c01c"/>' +
+      '<path d="M10 8v18" stroke="#a87f0a" stroke-dasharray="2 2"/>' +
+      '<path d="M15 15h10M15 19h7" stroke="#7a5a05" stroke-width="2"/>'
+  };
+  function icon(id, size) {
+    return (
+      '<svg viewBox="0 0 32 32" width="' +
+      size +
+      '" height="' +
+      size +
+      '" aria-hidden="true">' +
+      (IC[id] || '') +
+      '</svg>'
+    );
+  }
+
+  /* ---- state ---- */
+  var RANKS = [
+    [0, 'Rookie Elf'],
+    [3, 'Junior Elf'],
+    [6, 'Head Elf'],
+    [9, "Santa's Helper"],
+    [12, 'Polar Conductor']
+  ];
+  function load() {
+    try {
+      return JSON.parse(localStorage.getItem(KEY)) || fresh();
+    } catch (e) {
+      return fresh();
+    }
+  }
+  function fresh() {
+    return {
+      found: {},
+      started: 0,
+      done: 0,
+      t0: 0,
+      time: 0,
+      score: 0,
+      last: 0,
+      hints: {},
+      ach: {}
+    };
+  }
+  function save(s) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(s));
+    } catch (e) {}
+  }
+  var S = load();
+  if (!S.hints) S.hints = {};
+  if (!S.ach) S.ach = {};
+  function count() {
+    var n = 0,
+      i;
+    for (i = 0; i < ITEMS.length; i++) if (S.found[ITEMS[i].id]) n++;
+    return n;
+  }
+  function nHints() {
+    var n = 0,
+      k;
+    for (k in S.hints) if (S.hints[k]) n++;
+    return n;
+  }
+  function byId(id) {
+    var i;
+    for (i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i];
+  }
+  function rank(n) {
+    var r = RANKS[0][1],
+      i;
+    for (i = 0; i < RANKS.length; i++) if (n >= RANKS[i][0]) r = RANKS[i][1];
+    return r;
+  }
+  function fmt(ms) {
+    var s = Math.floor(ms / 1000),
+      m = Math.floor(s / 60);
+    s = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  /* ---- sound ---- */
+  var ac;
+  function tone(notes, step, vol) {
+    try {
+      if (localStorage.getItem(MUTE) === '1') return;
+    } catch (e) {}
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      var t = ac.currentTime,
+        i;
+      for (i = 0; i < notes.length; i++) {
+        var o = ac.createOscillator(),
+          g = ac.createGain();
+        o.type = 'sine';
+        o.frequency.value = notes[i];
+        g.gain.setValueAtTime(0.0001, t + i * step);
+        g.gain.exponentialRampToValueAtTime(vol || 0.15, t + i * step + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * step + 0.7);
+        o.connect(g);
+        g.connect(ac.destination);
+        o.start(t + i * step);
+        o.stop(t + i * step + 0.75);
+      }
+    } catch (e) {}
+  }
+  function ding() {
+    tone([988, 1319], 0.12);
+  }
+  function fanfare() {
+    tone([523, 659, 784, 1047, 1319, 1568], 0.13, 0.17);
+  }
+  function ping() {
+    tone([660, 880], 0.18, 0.1);
+  }
+
+  /* ---- helpers ---- */
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+  function pageName() {
+    return (
+      (window.mw && mw.config.get('wgPageName')) ||
+      location.pathname.replace(/^.*\//, '')
+    ).replace(/_/g, ' ');
+  }
+  function same(a, b) {
+    return (
+      String(a).replace(/_/g, ' ').toLowerCase() === String(b).replace(/_/g, ' ').toLowerCase()
+    );
+  }
+  function hash(s) {
+    var h = 7,
+      i;
+    for (i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h;
+  }
+  function rm(n) {
+    if (n && n.parentNode) n.parentNode.removeChild(n);
+  }
+  function url(t) {
+    return window.mw && mw.util ? mw.util.getUrl(t) : '/wiki/' + t.replace(/ /g, '_');
+  }
+
+  function toast(html, cls) {
+    var box = document.getElementById('mw-hunt-toasts');
+    if (!box) {
+      box = el('div', '');
+      box.id = 'mw-hunt-toasts';
+      document.body.appendChild(box);
+    }
+    while (box.children.length >= 4) rm(box.children[0]);
+    var t = el('div', 'mw-hunt-toast' + (cls ? ' ' + cls : ''), html);
+    box.appendChild(t);
+    setTimeout(function () {
+      t.className += ' is-in';
+    }, 20);
+    setTimeout(function () {
+      t.className = t.className.replace(' is-in', '') + ' is-out';
+      setTimeout(function () {
+        rm(t);
+      }, 450);
+    }, 4200);
+  }
+  function burst(x, y, n, hue) {
+    var i;
+    for (i = 0; i < n; i++) {
+      var p = el('span', 'mw-hunt-spark'),
+        a = (Math.PI * 2 * i) / n,
+        d = 40 + Math.random() * 70;
+      p.style.left = x + 'px';
+      p.style.top = y + 'px';
+      p.style.setProperty('--dx', Math.cos(a) * d + 'px');
+      p.style.setProperty('--dy', Math.sin(a) * d + 'px');
+      if (hue) p.style.background = hue;
+      document.body.appendChild(p);
+      (function (q) {
+        setTimeout(function () {
+          rm(q);
+        }, 900);
+      })(p);
+    }
+    var r = el('span', 'mw-hunt-ring');
+    r.style.left = x + 'px';
+    r.style.top = y + 'px';
+    document.body.appendChild(r);
+    setTimeout(function () {
+      rm(r);
+    }, 800);
+  }
+  function flyTo(id, x, y) {
+    var tgt = document.querySelector('.mw-hunt-chip') || document.querySelector('.mw-hunt-score');
+    var f = el('div', 'mw-hunt-fly', icon(id, 52));
+    f.style.left = x - 26 + 'px';
+    f.style.top = y - 26 + 'px';
+    document.body.appendChild(f);
+    var dx = innerWidth * 0.1 - x,
+      dy = innerHeight - 30 - y;
+    if (tgt) {
+      var r = tgt.getBoundingClientRect();
+      dx = r.left + r.width / 2 - x;
+      dy = r.top + r.height / 2 - y;
+    }
+    if (f.animate) {
+      var a = f.animate(
+        [
+          { transform: 'translate(0,0) scale(.6) rotate(0)', opacity: 1 },
+          {
+            transform:
+              'translate(' + dx * 0.25 + 'px,' + (dy * 0.25 - 90) + 'px) scale(1.7) rotate(-20deg)',
+            opacity: 1,
+            offset: 0.35
+          },
+          {
+            transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.25) rotate(300deg)',
+            opacity: 0.3
+          }
+        ],
+        { duration: 1000, easing: 'cubic-bezier(.45,0,.3,1)' }
+      );
+      a.onfinish = function () {
+        rm(f);
+        bump();
+      };
+    } else {
+      setTimeout(function () {
+        rm(f);
+        bump();
+      }, 600);
+    }
+  }
+  function bump() {
+    var t = document.querySelector('.mw-hunt-chip');
+    if (t) {
+      t.className = t.className.replace(' is-bump', '') + ' is-bump';
+      setTimeout(function () {
+        t.className = t.className.replace(' is-bump', '');
+      }, 500);
+    }
+    var sc = document.querySelector('.mw-hunt-score');
+    if (sc) {
+      sc.className = sc.className.replace(' is-bump', '') + ' is-bump';
+      setTimeout(function () {
+        sc.className = sc.className.replace(' is-bump', '');
+      }, 500);
+    }
+  }
+
+  /* ---- scoring + achievements ---- */
+  var ACH = [
+    [
+      'first',
+      'First Find',
+      function () {
+        return count() >= 1;
+      }
+    ],
+    [
+      'half',
+      'Halfway There',
+      function () {
+        return count() >= 6;
+      }
+    ],
+    [
+      'combo',
+      'Combo Elf',
+      function () {
+        return !!S.combo;
+      }
+    ],
+    [
+      'nohint',
+      'No Hints Needed',
+      function () {
+        return count() === ITEMS.length && nHints() === 0;
+      }
+    ],
+    [
+      'speed',
+      'Speed Runner',
+      function () {
+        return S.done && S.time && S.time < 15 * 60 * 1000;
+      }
+    ],
+    [
+      'golden',
+      'Golden Ticket',
+      function () {
+        return !!S.done;
+      }
+    ]
+  ];
+  function checkAch() {
+    var i,
+      newOnes = [];
+    for (i = 0; i < ACH.length; i++)
+      if (!S.ach[ACH[i][0]] && ACH[i][2]()) {
+        S.ach[ACH[i][0]] = 1;
+        newOnes.push(ACH[i][1]);
+      }
+    for (i = 0; i < newOnes.length; i++)
+      (function (n, d) {
+        setTimeout(function () {
+          toast('<span><b>Achievement: ' + n + '</b></span>', 'is-ach');
+        }, d);
+      })(newOnes[i], 1400 + i * 900);
+  }
+
+  /* ---- collect ---- */
+  function find(id, ev) {
+    if (S.found[id]) return;
+    var now = Date.now(),
+      it = byId(id),
+      x = ev ? ev.clientX : innerWidth / 2,
+      y = ev ? ev.clientY : innerHeight / 2,
+      bonus = 0;
+    if (!S.t0) S.t0 = now;
+    if (S.last && now - S.last < 120000) {
+      bonus = 50;
+      S.combo = 1;
+    }
+    S.last = now;
+    S.found[id] = now;
+    S.started = 1;
+    S.score = (S.score || 0) + 100 + bonus;
+    var n = count();
+    save(S);
+    burst(x, y, 16);
+    flyTo(id, x, y);
+    ding();
+    toast(
+      '<span class="mw-hunt-toast-ic">' +
+        icon(id, 30) +
+        '</span><span><b>Found: ' +
+        it.name +
+        '</b><br><small>+' +
+        (100 + bonus) +
+        (bonus ? ' (combo +50)' : '') +
+        ' &middot; ' +
+        n +
+        ' of ' +
+        ITEMS.length +
+        '</small></span>'
+    );
+    if (!chip) makeChip();
+    refresh(id);
+    checkAch();
+    save(S);
+    if (n === ITEMS.length) setTimeout(finish, 1500);
+  }
+  function finish() {
+    if (S.done) return;
+    S.done = Date.now();
+    S.time = S.done - (S.t0 || S.done);
+    S.score += 500;
+    save(S);
+    try {
+      localStorage.setItem('mwHuntGolden', '1');
+    } catch (e) {}
+    checkAch();
+    save(S);
+    showFinale(S.time, S.score);
+  }
+  function showFinale(time, score) {
+    fanfare();
+    var who = ((window.mw && mw.config.get('wgUserName')) || 'Anonymous Passenger').replace(
+      /[<>&"]/g,
+      ''
+    );
+    var o = el('div', 'mw-hunt-modal');
+    o.innerHTML =
+      '<div class="mw-hunt-modal-box"><div class="mw-hunt-modal-h">ALL ABOARD</div>' +
+      '<div class="mw-hunt-ticket"><div class="mw-hunt-ticket-ic">' +
+      icon('ticket', 58) +
+      '</div><div class="mw-hunt-ticket-t"><b>GOLDEN TICKET</b><br>Admit one: ' +
+      who +
+      '<br><small>Time ' +
+      fmt(time) +
+      ' &middot; Score ' +
+      score +
+      ' &middot; ' +
+      rank(12) +
+      '</small></div></div>' +
+      '<p>Every present is back on the train. Santa owes you one, blown-up secret page and all.</p>' +
+      '<p class="mw-hunt-unlock"><b>Secret Golden theme unlocked!</b> Find it in the theme picker.</p>' +
+      '<button type="button" class="mw-hunt-btn mw-hunt-equip">Equip Golden theme</button>' +
+      ' <button type="button" class="mw-hunt-btn mw-hunt-btn-s mw-hunt-later">Later</button></div>';
+    document.body.appendChild(o);
+    o.querySelector('.mw-hunt-later').onclick = function () {
+      rm(o);
+      refresh();
+    };
+    o.querySelector('.mw-hunt-equip').onclick = function () {
+      try {
+        localStorage.setItem('mwTheme3', 'golden');
+      } catch (e) {}
+      location.reload();
+    };
+    var i;
+    for (i = 0; i < 44; i++) {
+      var f = el('span', 'mw-hunt-flake');
+      f.style.left = Math.random() * 100 + 'vw';
+      f.style.animationDelay = Math.random() * 2 + 's';
+      f.style.animationDuration = 3 + Math.random() * 3 + 's';
+      o.appendChild(f);
+    }
+    var k;
+    for (k = 0; k < 7; k++)
+      (function (d) {
+        setTimeout(function () {
+          burst(
+            innerWidth * (0.15 + Math.random() * 0.7),
+            innerHeight * (0.12 + Math.random() * 0.4),
+            20,
+            ['#ffd66b', '#ff6b78', '#7dffb0', '#8ad8ff'][d % 4]
+          );
+        }, d * 450);
+      })(k);
+  }
+
+  /* ---- hidden item placement (3 different hiding styles) ---- */
+  var hidden = [];
+  function place(it) {
+    if (S.found[it.id]) return;
+    var root =
+      document.querySelector('.mw-parser-output') ||
+      document.getElementById('mw-content-text') ||
+      document.body;
+    var all = root.querySelectorAll(
+        '.mw-section-title, h2, h3, .mw-card-title, .mw-nav-card-title, .mw-detail-stat, ' +
+          '.mw-gallery-card, .mw-data-card, p, li, td'
+      ),
+      cand = [],
+      i;
+    for (i = 0; i < all.length; i++)
+      if (all[i].offsetWidth > 60 && all[i].offsetHeight > 10) cand.push(all[i]);
+    var host = cand.length ? cand[hash(it.id + pageName()) % cand.length] : root,
+      v = hash(it.id) % 3;
+    var b = el('button', 'mw-hunt-hidden mw-hunt-v' + v, icon(it.id, 26));
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Something shiny');
+    b.setAttribute('data-id', it.id);
+    b.onclick = function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      hidden = hidden.filter(function (h) {
+        return h !== b;
+      });
+      rm(b);
+      find(it.id, e);
+    };
+    if (v > 0 && host !== root) {
+      var cs = window.getComputedStyle(host);
+      if (cs.position === 'static') host.style.position = 'relative';
+    }
+    host.appendChild(b);
+    hidden.push(b);
+  }
+  /* hot / cold: hidden items twinkle more the closer your cursor gets */
+  var moving = 0;
+  function onMove(e) {
+    if (moving || !hidden.length) return;
+    moving = 1;
+    requestAnimationFrame(function () {
+      moving = 0;
+      for (var i = 0; i < hidden.length; i++) {
+        var r = hidden[i].getBoundingClientRect(),
+          dx = e.clientX - (r.left + r.width / 2),
+          dy = e.clientY - (r.top + r.height / 2),
+          d = Math.sqrt(dx * dx + dy * dy);
+        hidden[i].setAttribute('data-heat', d < 80 ? 3 : d < 190 ? 2 : d < 340 ? 1 : 0);
+      }
+    });
+  }
+
+  /* ---- Elf Radar ---- */
+  var radarAt = 0;
+  function radar() {
+    var now = Date.now(),
+      wait = 45000 - (now - radarAt);
+    if (wait > 0) {
+      toast(
+        '<span><b>Radar recharging</b><br><small>' +
+          Math.ceil(wait / 1000) +
+          's left</small></span>'
+      );
+      return;
+    }
+    radarAt = now;
+    ping();
+    if (!hidden.length) {
+      toast('<span><b>Radar: nothing on this page.</b><br><small>Try another one.</small></span>');
+      return;
+    }
+    var h = hidden[0];
+    h.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    h.className += ' is-radar';
+    setTimeout(function () {
+      h.className = h.className.replace(' is-radar', '');
+    }, 4500);
+    toast('<span><b>Radar: something is on this page!</b></span>');
+  }
+
+  /* ---- chip ---- */
+  var chip;
+  function makeChip() {
+    if (chip || same(pageName(), HUNT_PAGE)) return;
+    chip = el(
+      'div',
+      'mw-hunt-chip',
+      '<a class="mw-hunt-chip-a">' +
+        icon('ticket', 20) +
+        '<span>Hunt <b>0/' +
+        ITEMS.length +
+        '</b></span></a><button type="button" class="mw-hunt-radar" title="Elf Radar (45s cooldown)">' +
+        'Radar</button>'
+    );
+    chip.querySelector('a').href = url(HUNT_PAGE);
+    chip.querySelector('button').onclick = radar;
+    document.body.appendChild(chip);
+    refresh();
+  }
+
+  /* ---- refresh all ui ---- */
+  var tickT;
+  function roll(node, to) {
+    if (!node) return;
+    var from = parseInt(node.getAttribute('data-v') || '0', 10);
+    node.setAttribute('data-v', to);
+    if (from === to) {
+      node.textContent = to;
+      return;
+    }
+    var t0 = Date.now(),
+      dur = 700;
+    (function step() {
+      var k = Math.min(1, (Date.now() - t0) / dur);
+      node.textContent = Math.round(from + (to - from) * k);
+      if (k < 1) requestAnimationFrame(step);
+    })();
+  }
+  function refresh(justId) {
+    var n = count();
+    if (chip) chip.querySelector('b').textContent = n + '/' + ITEMS.length;
+    var app = document.getElementById('mw-hunt-app');
+    if (!app) return;
+    var q = function (s) {
+      return app.querySelector(s);
+    };
+    var fill = q('.mw-hunt-bar-fill');
+    if (fill) fill.style.width = (n / ITEMS.length) * 100 + '%';
+    var num = q('.mw-hunt-num');
+    if (num) num.textContent = n + ' / ' + ITEMS.length;
+    roll(q('.mw-hunt-score'), S.score || 0);
+    var rk = q('.mw-hunt-rank');
+    if (rk && rk.textContent !== rank(n)) {
+      rk.textContent = rank(n);
+      rk.className = 'mw-hunt-rank is-up';
+      setTimeout(function () {
+        rk.className = 'mw-hunt-rank';
+      }, 900);
+    }
+    var hn = q('.mw-hunt-hints');
+    if (hn) hn.textContent = nHints();
+    var tr = q('.mw-hunt-train-mk');
+    if (tr) tr.style.left = (n / ITEMS.length) * 100 + '%';
+    var stops = app.querySelectorAll('.mw-hunt-stop'),
+      i;
+    for (i = 0; i < stops.length; i++)
+      stops[i].className = 'mw-hunt-stop' + (i < n ? ' is-lit' : '');
+    var clues = app.querySelectorAll('.mw-hunt-clue');
+    for (i = 0; i < clues.length; i++) {
+      var id = clues[i].getAttribute('data-hunt'),
+        f = !!S.found[id],
+        was = /is-found/.test(clues[i].className);
+      clues[i].className =
+        'mw-hunt-clue' +
+        (f ? ' is-found' : '') +
+        (f && !was && justId === id ? ' is-new' : '') +
+        (S.hints[id] && !f ? ' has-hint' : '');
+      var st = clues[i].querySelector('.mw-hunt-clue-st');
+      if (st) st.textContent = f ? 'FOUND' : 'MISSING';
+      var hb = clues[i].querySelector('.mw-hunt-hintbtn');
+      if (hb) hb.style.display = f || S.hints[id] ? 'none' : '';
+      var hp = clues[i].querySelector('.mw-hunt-hintp'),
+        hit = byId(id);
+      if (hp && hit)
+        hp.innerHTML =
+          S.hints[id] && !f
+            ? 'Elf says: check <a href="' + url(hit.page) + '">' + hit.page + '</a>'
+            : '';
+    }
+    var ab = q('.mw-hunt-ach');
+    if (ab) {
+      var h = '',
+        j;
+      for (j = 0; j < ACH.length; j++)
+        h +=
+          '<span class="mw-hunt-badge' +
+          (S.ach[ACH[j][0]] ? ' is-on' : '') +
+          '">' +
+          ACH[j][1] +
+          '</span>';
+      ab.innerHTML = h;
+    }
+    var tk = q('.mw-hunt-golden');
+    if (tk) tk.style.display = S.done ? 'flex' : 'none';
+    clearInterval(tickT);
+    var tm = q('.mw-hunt-time');
+    if (tm) {
+      var upd = function () {
+        tm.textContent = S.done ? fmt(S.time) : S.t0 ? fmt(Date.now() - S.t0) : '00:00';
+      };
+      upd();
+      if (!S.done && S.t0) tickT = setInterval(upd, 1000);
+    }
+  }
+
+  /* ---- hunt page ---- */
+  function huntPage() {
+    var app = document.getElementById('mw-hunt-app');
+    if (!app) return;
+    app.className += ' mw-hunt-js';
+    try {
+      if (localStorage.getItem(HIDE) === '1') app.className += ' mw-hunt-nohints';
+    } catch (e) {}
+    var clues = app.querySelectorAll('.mw-hunt-clue'),
+      i;
+    for (i = 0; i < clues.length; i++)
+      (function (c) {
+        var id = c.getAttribute('data-hunt'),
+          ic = c.querySelector('.mw-hunt-clue-ic');
+        if (ic && !ic.innerHTML) ic.innerHTML = icon(id, 34);
+        if (!c.querySelector('.mw-hunt-clue-st'))
+          c.appendChild(el('div', 'mw-hunt-clue-st', 'MISSING'));
+        if (!c.querySelector('.mw-hunt-hintbtn')) {
+          var hb = el('button', 'mw-hunt-hintbtn', 'Ask an elf for a hint');
+          hb.type = 'button';
+          var pg = el('div', 'mw-hunt-hintp', '');
+          var it = byId(id);
+          hb.onclick = function () {
+            S.hints[id] = 1;
+            save(S);
+            refresh();
+          };
+          c.querySelector('div:nth-child(2)').appendChild(hb);
+          c.querySelector('div:nth-child(2)').appendChild(pg);
+        }
+      })(clues[i]);
+    var route = app.querySelector('.mw-hunt-route-stops');
+    if (route && !route.children.length)
+      for (i = 0; i < ITEMS.length; i++) route.appendChild(el('i', 'mw-hunt-stop'));
+    var ctl = app.querySelector('.mw-hunt-controls');
+    if (ctl && !ctl.children.length) {
+      var mute = el('button', 'mw-hunt-btn mw-hunt-btn-s', ''),
+        hh = el('button', 'mw-hunt-btn mw-hunt-btn-s', ''),
+        rs = el('button', 'mw-hunt-btn mw-hunt-btn-s mw-hunt-btn-r', 'Reset hunt');
+      var hidH = function () {
+        try {
+          return localStorage.getItem(HIDE) === '1';
+        } catch (e) {
+          return false;
+        }
+      };
+      var setH = function () {
+        var h = hidH();
+        hh.textContent = h ? 'Elf hints: hidden' : 'Elf hints: shown';
+        app.className =
+          app.className.replace(' mw-hunt-nohints', '') + (h ? ' mw-hunt-nohints' : '');
+      };
+      hh.onclick = function () {
+        try {
+          localStorage.setItem(HIDE, hidH() ? '0' : '1');
+        } catch (e) {}
+        setH();
+      };
+      var setM = function () {
+        var m = 0;
+        try {
+          m = localStorage.getItem(MUTE) === '1';
+        } catch (e) {}
+        mute.textContent = m ? 'Sound: off' : 'Sound: on';
+      };
+      mute.onclick = function () {
+        var m = 0;
+        try {
+          m = localStorage.getItem(MUTE) === '1';
+          localStorage.setItem(MUTE, m ? '0' : '1');
+        } catch (e) {}
+        setM();
+      };
+      rs.onclick = function () {
+        if (
+          confirm(
+            'Reset all your hunt progress, achievements and elf hints? (The Golden theme stays unlocked if ' +
+              'you already earned it.)'
+          )
+        ) {
+          S = fresh();
+          S.started = 1;
+          save(S);
+          refresh();
+        }
+      };
+      setM();
+      setH();
+      ctl.appendChild(mute);
+      ctl.appendChild(hh);
+      ctl.appendChild(rs);
+    }
+    if (!S.started) {
+      S.started = 1;
+      save(S);
+    }
+    refresh();
+  }
+
+  /* ---- small API used by the admin panel (testing only; does not change normal play) ---- */
+  window.mwHuntAPI = {
+    items: ITEMS,
+    huntPage: HUNT_PAGE,
+    previewFinale: function () {
+      showFinale(612000, 1850);
+    },
+    previewFind: function (id) {
+      id = id || 'ornament';
+      var x = innerWidth / 2,
+        y = innerHeight / 2;
+      burst(x, y, 16);
+      flyTo(id, x, y);
+      ding();
+      toast(
+        '<span class="mw-hunt-toast-ic">' +
+          icon(id, 30) +
+          '</span><span><b>Found: ' +
+          byId(id).name +
+          '</b><br><small>+150 (combo +50) &middot; preview</small></span>'
+      );
+    },
+    previewAch: function (name) {
+      toast('<span><b>Achievement: ' + (name || 'Combo Elf') + '</b></span>', 'is-ach');
+    },
+    previewRadar: function () {
+      ping();
+      toast('<span><b>Radar: something is on this page!</b></span>');
+    },
+    toast: toast,
+    hiddenHere: function () {
+      return hidden.length;
+    },
+    revealHere: function (on) {
+      for (var i = 0; i < hidden.length; i++) {
+        hidden[i].setAttribute('data-heat', on ? 3 : 0);
+        hidden[i].className =
+          hidden[i].className.replace(' is-radar', '') + (on ? ' is-radar' : '');
+      }
+      if (on && hidden[0]) hidden[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    findHere: function () {
+      var h = hidden.slice(),
+        i;
+      for (i = 0; i < h.length; i++) h[i].click();
+    }
+  };
+
+  /* ---- release gate: nothing is visible or playable before the unlock time (admin debug bypasses) ---- */
+  function released() {
+    return window.mwRelease
+      ? window.mwRelease.open()
+      : Date.now() >= Date.UTC(2026, 11, 12, 19, 0, 0);
+  }
+  function unlockAt() {
+    return window.mwRelease ? window.mwRelease.at : Date.UTC(2026, 11, 12, 19, 0, 0);
+  }
+  function nowMs() {
+    return window.mwRelease ? window.mwRelease.now() : Date.now();
+  }
+  function lockScreen() {
+    var cd = document.querySelector('.mw-hunt-lock-cd');
+    if (!cd) return;
+    cd.innerHTML =
+      '<div class="mw-hunt-cd"><b data-u="d">--</b><small>DAYS</small></div><div class="mw-hunt-cd">' +
+      '<b data-u="h">--</b><small>HOURS</small></div><div class="mw-hunt-cd"><b data-u="m">--</b>' +
+      '<small>MIN</small></div><div class="mw-hunt-cd"><b data-u="s">--</b><small>SEC</small></div>';
+    var t;
+    function tick() {
+      var ms = Math.max(0, unlockAt() - nowMs()),
+        s = Math.floor(ms / 1000);
+      var v = {
+          d: Math.floor(s / 86400),
+          h: Math.floor((s % 86400) / 3600),
+          m: Math.floor((s % 3600) / 60),
+          s: s % 60
+        },
+        k;
+      for (k in v) {
+        var n = cd.querySelector('[data-u="' + k + '"]');
+        if (n) {
+          var txt = (v[k] < 10 ? '0' : '') + v[k];
+          if (n.textContent !== txt) {
+            n.textContent = txt;
+            n.className = 'tick';
+            (function (q) {
+              setTimeout(function () {
+                q.className = '';
+              }, 300);
+            })(n);
+          }
+        }
+      }
+      if (ms <= 0) {
+        clearInterval(t);
+        setTimeout(function () {
+          location.reload();
+        }, 600);
+      }
+    }
+    tick();
+    t = setInterval(tick, 1000);
+  }
+  function adminBanner() {
+    var app = document.getElementById('mw-hunt-app');
+    if (!app || !window.mwRelease || window.mwRelease.natural() || !window.mwRelease.bypass())
+      return;
+    var b = el(
+      'div',
+      'mw-hunt-adminbar',
+      'ADMIN PREVIEW. This is locked for visitors until Saturday, December 12 at 2:00 PM EST. You can ' +
+        'see it because debug mode is on.'
+    );
+    app.insertBefore(b, app.firstChild);
+  }
+
+  function init() {
+    if (window.mw && mw.config && mw.config.get('wgAction') !== 'view') return;
+    if (!released()) {
+      lockScreen();
+      return;
+    }
+    var here = pageName(),
+      i;
+    for (i = 0; i < ITEMS.length; i++)
+      if (ITEMS[i].page && same(ITEMS[i].page, here)) place(ITEMS[i]);
+    if (hidden.length) document.addEventListener('mousemove', onMove);
+    if (S.started) makeChip();
+    huntPage();
+    adminBanner();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+/* Mini War Wiki Admin Panel. Add to Common.js (needs staff approval).
+   Visible ONLY to the owner (OWNER below) and to the admins the owner adds.
+   NOTE: this is a client-side tool. It hides the panel from everyone else, and every "cheat" only changes
+   the viewer's OWN browser storage, so nothing here can affect other players or the wiki. */
+(function () {
+  'use strict';
+  if (!window.mw || !mw.config) {
+    try {
+      console.log('[AdminPanel] loaded, but mw is not ready');
+    } catch (e) {}
+    return;
+  }
+  var OWNER = 'thecatcops'; // compared lowercase with spaces removed, so "The Cat Cops" matches
+  var LIST_PAGE = 'MediaWiki:Custom-MwAdmins'; // JSON list of extra admins. Protect this page (admins only).
+  var user = mw.config.get('wgUserName');
+  try {
+    console.log('[AdminPanel] script loaded. user =', user);
+  } catch (e) {}
+  if (!user) return;
+  function key(n) {
+    return String(n)
+      .toLowerCase()
+      .replace(/[\s_]+/g, '');
+  }
+  var me = key(user);
+  var isOwner = me === OWNER;
+
+  /* keys that cheats / "fresh visitor" mode may touch. They are snapshotted first and restored exactly. */
+  var KEYS = [
+    'mwHuntXmas26',
+    'mwHuntGolden',
+    'mwHuntMute',
+    'mwHuntHideHints',
+    'mwTheme3',
+    'mwNoAnim',
+    'mwHighContrast',
+    'mwAdminDebug'
+  ];
+  var SNAP = 'mwAdminSnapshot',
+    VSNAP = 'mwAdminViewSnap',
+    VIEW = 'mwAdminViewAs',
+    POS = 'mwAdminPos';
+
+  function ls(k) {
+    try {
+      return localStorage.getItem(k);
+    } catch (e) {
+      return null;
+    }
+  }
+  function lset(k, v) {
+    try {
+      if (v === null || v === undefined) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    } catch (e) {}
+  }
+  function ss(k) {
+    try {
+      return sessionStorage.getItem(k);
+    } catch (e) {
+      return null;
+    }
+  }
+  function sset(k, v) {
+    try {
+      if (v === null) sessionStorage.removeItem(k);
+      else sessionStorage.setItem(k, v);
+    } catch (e) {}
+  }
+  function el(t, c, h) {
+    var e = document.createElement(t);
+    if (c) e.className = c;
+    if (h != null) e.innerHTML = h;
+    return e;
+  }
+  function esc(t) {
+    return String(t).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function url(t) {
+    return mw.util ? mw.util.getUrl(t) : '/wiki/' + encodeURIComponent(t.replace(/ /g, '_'));
+  }
+
+  function snapshot(key) {
+    var o = {},
+      i;
+    for (i = 0; i < KEYS.length; i++) o[KEYS[i]] = ls(KEYS[i]);
+    lset(key, JSON.stringify(o));
+  }
+  function restore(key) {
+    var raw = ls(key);
+    if (!raw) return false;
+    try {
+      var o = JSON.parse(raw),
+        i;
+      for (i = 0; i < KEYS.length; i++) lset(KEYS[i], o[KEYS[i]] === undefined ? null : o[KEYS[i]]);
+    } catch (e) {
+      return false;
+    }
+    lset(key, null);
+    return true;
+  }
+  function debugOn() {
+    return ls('mwAdminDebug') === '1';
+  }
+  function viewMode() {
+    return ss(VIEW);
+  }
+
+  /* ================== who is an admin ================== */
+  var admins = [];
+  function api() {
+    return new mw.Api();
+  }
+  function loadAdmins() {
+    return api()
+      .get({
+        action: 'query',
+        prop: 'revisions',
+        titles: LIST_PAGE,
+        rvprop: 'content',
+        rvslots: 'main',
+        formatversion: 2,
+        uselang: 'content'
+      })
+      .then(
+        function (d) {
+          var pg = d.query && d.query.pages && d.query.pages[0],
+            txt = pg && pg.revisions && pg.revisions[0] && pg.revisions[0].slots.main.content;
+          try {
+            var a = JSON.parse(txt);
+            admins = Array.isArray(a)
+              ? a.map(function (x) {
+                  return String(x);
+                })
+              : [];
+          } catch (e) {
+            admins = [];
+          }
+          return admins;
+        },
+        function () {
+          admins = [];
+          return admins;
+        }
+      );
+  }
+  function saveAdmins(list) {
+    return api()
+      .postWithEditToken({
+        action: 'edit',
+        title: LIST_PAGE,
+        text: JSON.stringify(list),
+        summary: 'Admin panel: update admin list',
+        contentmodel: 'text'
+      })
+      .then(function () {
+        admins = list;
+      });
+  }
+  function norm(n) {
+    return key(n);
+  }
+
+  function start() {
+    if (isOwner) {
+      boot();
+      return;
+    }
+    var c = ss('mwAdminCache');
+    if (c) {
+      try {
+        var o = JSON.parse(c);
+        if (Date.now() - o.t < 600000) {
+          if (o.ok) boot();
+          return;
+        }
+      } catch (e) {}
+    }
+    loadAdmins().then(function (list) {
+      var ok = list.some(function (n) {
+        return norm(n) === me;
+      });
+      sset('mwAdminCache', JSON.stringify({ t: Date.now(), ok: ok }));
+      try {
+        console.log('[AdminPanel] not owner. on admin list =', ok);
+      } catch (e) {}
+      if (ok) boot();
+    });
+  }
+
+  /* ================== boot ================== */
+  var panel, btn, banner, pill;
+  function boot() {
+    try {
+      console.log('[AdminPanel] access granted, building button');
+    } catch (e) {}
+    injectCss();
+    if (viewMode()) {
+      showPill();
+      return;
+    } // viewing as a normal visitor: no admin UI at all
+    makeButton();
+    if (debugOn()) showBanner();
+  }
+
+  function injectCss() {
+    if (document.getElementById('mw-adm-css')) return;
+    var rules = [
+      /* floating button */
+      '#mw-adm-btn {',
+      '  position: fixed; z-index: 100001; top: 160px; right: 12px;',
+      '  display: flex; align-items: center; gap: 6px; padding: 8px 14px;',
+      '  border-radius: 999px; border: 1px solid rgba(125, 255, 176, 0.6);',
+      '  background: linear-gradient(135deg, #0f2a20, #0a1812); color: #7dffb0;',
+      '  font: 800 12px/1 system-ui, sans-serif; letter-spacing: 1.5px; cursor: pointer;',
+      '  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), 0 0 14px rgba(125, 255, 176, 0.25);',
+      '  transition: transform 0.15s, box-shadow 0.15s;',
+      '}',
+      '#mw-adm-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), 0 0 20px rgba(125, 255, 176, 0.4); }',
+      '#mw-adm-btn.is-dbg { border-color: #ff6b78; color: #ff8a94; animation: mwAdmBlink 1.4s ease-in-out infinite; }',
+      '@keyframes mwAdmBlink { 50% { box-shadow: 0 0 20px rgba(255, 107, 120, 0.7); } }',
+      /* slide-in panel */
+      '#mw-adm-panel {',
+      '  position: fixed; z-index: 100002; top: 0; right: 0; bottom: 0; width: min(480px, 100vw);',
+      '  display: flex; flex-direction: column; color: #e6f0ea; font: 13px/1.5 system-ui, sans-serif;',
+      '  background: radial-gradient(circle at 100% 0, rgba(125, 255, 176, 0.1), transparent 45%), #0a110e;',
+      '  border-left: 1px solid rgba(125, 255, 176, 0.35);',
+      '  box-shadow: -14px 0 50px rgba(0, 0, 0, 0.65);',
+      '  transform: translateX(105%); transition: transform 0.28s cubic-bezier(0.3, 0.9, 0.3, 1);',
+      '}',
+      '#mw-adm-panel.is-open { transform: none; }',
+      /* header */
+      '.mw-adm-h {',
+      '  display: flex; align-items: center; gap: 10px; padding: 14px 16px;',
+      '  background: linear-gradient(180deg, #14291f, #0d1b15);',
+      '  border-bottom: 1px solid rgba(125, 255, 176, 0.25);',
+      '}',
+      '.mw-adm-h b { font-size: 15px; color: #7dffb0; letter-spacing: 2px; }',
+      '.mw-adm-h small { flex: 1; opacity: 0.6; }',
+      '.mw-adm-x {',
+      '  cursor: pointer; width: 30px; height: 30px; border: 0; border-radius: 50%;',
+      '  background: rgba(255, 255, 255, 0.08); color: #fff; transition: background 0.15s;',
+      '}',
+      '.mw-adm-x:hover { background: rgba(255, 107, 120, 0.5); }',
+      /* tabs */
+      '.mw-adm-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }',
+      '.mw-adm-tab {',
+      '  cursor: pointer; padding: 6px 13px; border-radius: 999px; background: rgba(255, 255, 255, 0.04);',
+      '  border: 1px solid rgba(255, 255, 255, 0.14); color: #cfe9dc; font: 700 12px system-ui, sans-serif;',
+      '  transition: background 0.15s, color 0.15s;',
+      '}',
+      '.mw-adm-tab:hover { background: rgba(125, 255, 176, 0.14); }',
+      '.mw-adm-tab.is-on { background: #7dffb0; color: #04120b; border-color: #7dffb0; box-shadow: 0 0 14px rgba(125, 255, 176, 0.35); }',
+      /* body + section cards */
+      '.mw-adm-body { flex: 1; overflow-y: auto; padding: 14px 16px 34px; }',
+      '.mw-adm-sec {',
+      '  margin: 0 0 14px; padding: 12px 14px; border-radius: 12px;',
+      '  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08);',
+      '}',
+      '.mw-adm-sec h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: 2.5px; color: #7dffb0; text-transform: uppercase; }',
+      '.mw-adm-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }',
+      /* buttons + inputs */
+      '.mw-adm-b {',
+      '  cursor: pointer; padding: 7px 12px; border-radius: 8px; color: #d9fbe8;',
+      '  border: 1px solid rgba(125, 255, 176, 0.4); background: rgba(125, 255, 176, 0.08);',
+      '  font: 700 12px system-ui, sans-serif; transition: background 0.15s, transform 0.1s;',
+      '}',
+      '.mw-adm-b:hover { background: rgba(125, 255, 176, 0.22); }',
+      '.mw-adm-b:active { transform: scale(0.97); }',
+      '.mw-adm-b.red { border-color: rgba(255, 107, 120, 0.55); background: rgba(255, 107, 120, 0.1); color: #ffd0d4; }',
+      '.mw-adm-b.red:hover { background: rgba(255, 107, 120, 0.28); }',
+      '.mw-adm-b[disabled] { opacity: 0.35; cursor: not-allowed; }',
+      '.mw-adm-in {',
+      '  flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; color: #fff;',
+      '  background: #060d0a; border: 1px solid rgba(255, 255, 255, 0.18); font: 13px system-ui, sans-serif;',
+      '}',
+      '.mw-adm-in:focus { outline: 0; border-color: #7dffb0; box-shadow: 0 0 0 2px rgba(125, 255, 176, 0.2); }',
+      '.mw-adm-note { font-size: 11.5px; opacity: 0.7; }',
+      '.mw-adm-warn { color: #ffb347; opacity: 1; }',
+      /* lists */
+      '.mw-adm-list { border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px; overflow: hidden; }',
+      '.mw-adm-li { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }',
+      '.mw-adm-li:last-child { border: 0; }',
+      '.mw-adm-li:nth-child(odd) { background: rgba(255, 255, 255, 0.025); }',
+      '.mw-adm-li a { color: #8ad8ff; text-decoration: none; font-weight: 600; }',
+      '.mw-adm-li a:hover { text-decoration: underline; }',
+      '.mw-adm-li .m { margin-left: auto; font-size: 11px; opacity: 0.6; text-align: right; }',
+      '.mw-adm-tag { padding: 2px 8px; border-radius: 99px; background: #1f7a4d; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 1px; }',
+      '.mw-adm-tag.off { background: #555; }',
+      /* debug banner + view-as pill */
+      '#mw-adm-banner {',
+      '  position: fixed; z-index: 100003; top: 0; left: 50%; transform: translateX(-50%);',
+      '  display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-radius: 0 0 12px 12px;',
+      '  background: #ff6b78; color: #1a0306; font: 800 11px/1.2 system-ui, sans-serif; letter-spacing: 1.5px;',
+      '  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);',
+      '}',
+      '#mw-adm-banner button, #mw-adm-pill button {',
+      '  cursor: pointer; border: 0; border-radius: 99px; padding: 3px 11px;',
+      '  background: #1a0306; color: #fff; font: 800 11px system-ui, sans-serif;',
+      '}',
+      '#mw-adm-pill {',
+      '  position: fixed; z-index: 100003; top: 160px; right: 12px; display: flex; align-items: center; gap: 8px;',
+      '  padding: 7px 13px; border-radius: 999px; background: #151b30; color: #cde;',
+      '  border: 1px solid #8ad8ff; font: 700 11px system-ui, sans-serif; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);',
+      '}',
+      'html.mw-adm-outline * { outline: 1px solid rgba(125, 255, 176, 0.35) !important; }',
+      '.mw-adm-pre {',
+      '  padding: 10px; border-radius: 8px; background: #060d0a; border: 1px solid rgba(255, 255, 255, 0.08);',
+      '  font: 11px/1.5 monospace; white-space: pre-wrap; word-break: break-all;',
+      '}'
+    ];
+    var s = el('style');
+    s.id = 'mw-adm-css';
+    s.textContent = rules.join('\n');
+    document.head.appendChild(s);
+  }
+
+  /* ================== button + panel ================== */
+  function makeButton() {
+    btn = el('button', debugOn() ? 'is-dbg' : '', 'ADMIN');
+    btn.id = 'mw-adm-btn';
+    btn.type = 'button';
+    btn.title = 'Admin panel (only you can see this)';
+    try {
+      var p = JSON.parse(ls(POS) || 'null');
+      if (p) {
+        btn.style.top = p.t + 'px';
+        btn.style.right = 'auto';
+        btn.style.left = p.l + 'px';
+      }
+    } catch (e) {}
+    var moved = false;
+    btn.addEventListener('mousedown', function (e) {
+      var sx = e.clientX,
+        sy = e.clientY,
+        r = btn.getBoundingClientRect(),
+        ox = r.left,
+        oy = r.top;
+      moved = false;
+      function mv(ev) {
+        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 5) moved = true;
+        if (!moved) return;
+        btn.style.left = Math.max(0, ox + ev.clientX - sx) + 'px';
+        btn.style.top = Math.max(0, oy + ev.clientY - sy) + 'px';
+        btn.style.right = 'auto';
+      }
+      function up() {
+        document.removeEventListener('mousemove', mv);
+        document.removeEventListener('mouseup', up);
+        if (moved)
+          lset(
+            POS,
+            JSON.stringify({ t: parseInt(btn.style.top, 10), l: parseInt(btn.style.left, 10) })
+          );
+      }
+      document.addEventListener('mousemove', mv);
+      document.addEventListener('mouseup', up);
+    });
+    btn.addEventListener('click', function () {
+      if (!moved) openPanel();
+    });
+    document.body.appendChild(btn);
+  }
+  var tabs = [
+      ['over', 'Overview'],
+      ['mods', 'Lua modules'],
+      ['dbg', 'Debug'],
+      ['view', 'View as']
+    ],
+    cur = 'over';
+  function openPanel() {
+    if (!panel) {
+      panel = el('div');
+      panel.id = 'mw-adm-panel';
+      panel.innerHTML =
+        '<div class="mw-adm-h"><b>ADMIN PANEL</b><small>' +
+        esc(user) +
+        (isOwner ? ' (owner)' : ' (admin)') +
+        '</small><button class="mw-adm-x" type="button">&#10005;</button></div><div class="mw-adm-tabs">' +
+        '</div><div class="mw-adm-body"></div>';
+      panel.querySelector('.mw-adm-x').onclick = function () {
+        panel.classList.remove('is-open');
+      };
+      document.body.appendChild(panel);
+      if (isOwner) tabs.splice(3, 0, ['admins', 'Admins']);
+      var tb = panel.querySelector('.mw-adm-tabs');
+      tabs.forEach(function (t) {
+        var b = el('button', 'mw-adm-tab', t[1]);
+        b.type = 'button';
+        b.setAttribute('data-t', t[0]);
+        b.onclick = function () {
+          show(t[0]);
+        };
+        tb.appendChild(b);
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') panel.classList.remove('is-open');
+      });
+    }
+    panel.classList.add('is-open');
+    show(cur);
+  }
+  function show(t) {
+    cur = t;
+    var bs = panel.querySelectorAll('.mw-adm-tab'),
+      i;
+    for (i = 0; i < bs.length; i++)
+      bs[i].className = 'mw-adm-tab' + (bs[i].getAttribute('data-t') === t ? ' is-on' : '');
+    var body = panel.querySelector('.mw-adm-body');
+    body.innerHTML = '';
+    ({ over: tOver, mods: tMods, dbg: tDbg, admins: tAdmins, view: tView })[t](body);
+  }
+  function sec(body, title) {
+    var s = el('div', 'mw-adm-sec', '<h4>' + title + '</h4>');
+    body.appendChild(s);
+    return s;
+  }
+  function button(parent, label, fn, cls) {
+    var b = el('button', 'mw-adm-b ' + (cls || ''), label);
+    b.type = 'button';
+    b.onclick = fn;
+    parent.appendChild(b);
+    return b;
+  }
+
+  /* ---------- Overview ---------- */
+  function tOver(body) {
+    var s = sec(body, 'This page'),
+      c = mw.config;
+    s.appendChild(
+      el(
+        'div',
+        'mw-adm-pre',
+        'page: ' +
+          esc(c.get('wgPageName')) +
+          '\nnamespace: ' +
+          c.get('wgNamespaceNumber') +
+          '\nrevision: ' +
+          c.get('wgCurRevisionId') +
+          '\naction: ' +
+          c.get('wgAction') +
+          '\ngroups: ' +
+          esc((c.get('wgUserGroups') || []).join(', ')) +
+          '\nskin: ' +
+          esc(c.get('skin') || '')
+      )
+    );
+    var h = sec(body, 'Status');
+    h.innerHTML +=
+      '<div class="mw-adm-li"><span>Debug mode</span><span class="m"><span class="mw-adm-tag ' +
+      (debugOn() ? '' : 'off') +
+      '">' +
+      (debugOn() ? 'ON' : 'OFF') +
+      '</span></span></div>' +
+      '<div class="mw-adm-li"><span>Role</span><span class="m">' +
+      (isOwner ? 'Owner' : 'Admin') +
+      '</span></div>' +
+      '<div class="mw-adm-li"><span>Hunt API loaded</span><span class="m">' +
+      (window.mwHuntAPI ? 'yes' : 'no') +
+      '</span></div>' +
+      '<div class="mw-adm-li"><span>Theme API loaded</span><span class="m">' +
+      (window.mwThemeAPI ? 'yes' : 'no') +
+      '</span></div>';
+    var q = sec(body, 'Quick links'),
+      r = el('div', 'mw-adm-row');
+    q.appendChild(r);
+    [
+      ['Christmas Scavenger Hunt', 'Christmas Scavenger Hunt'],
+      ['Recent changes', 'Special:RecentChanges'],
+      ['All modules', 'Special:AllPages?namespace=828'],
+      ['Admin list page', LIST_PAGE]
+    ].forEach(function (l) {
+      var a = el('a', 'mw-adm-b', l[0]);
+      a.href = url(l[1]);
+      a.style.textDecoration = 'none';
+      r.appendChild(a);
+    });
+  }
+
+  /* ---------- Lua modules ---------- */
+  var modCache = null;
+  function tMods(body) {
+    var top = sec(body, 'Active Lua modules'),
+      row = el('div', 'mw-adm-row');
+    top.appendChild(row);
+    var inp = el('input', 'mw-adm-in');
+    inp.placeholder = 'Filter modules...';
+    row.appendChild(inp);
+    var only = el('label', 'mw-adm-note', '<input type="checkbox" checked> active only');
+    row.appendChild(only);
+    button(row, 'Refresh', function () {
+      modCache = null;
+      tMods(((body.innerHTML = ''), body));
+    });
+    var out = el('div', 'mw-adm-list', '<div class="mw-adm-li">Loading modules...</div>');
+    body.appendChild(out);
+    var note = el(
+      'div',
+      'mw-adm-note',
+      'Active = the module is used by at least one page (via #invoke or require). Counts come from ' +
+        'the wiki API.'
+    );
+    body.appendChild(note);
+    function draw() {
+      var q = inp.value.toLowerCase(),
+        act = only.querySelector('input').checked,
+        h = '',
+        n = 0;
+      modCache.forEach(function (m) {
+        if (act && !m.used) return;
+        if (q && m.name.toLowerCase().indexOf(q) < 0) return;
+        n++;
+        h +=
+          '<div class="mw-adm-li"><span class="mw-adm-tag ' +
+          (m.used ? '' : 'off') +
+          '">' +
+          (m.used ? 'ACTIVE' : 'UNUSED') +
+          '</span><a href="' +
+          url('Module:' + m.name) +
+          '">' +
+          esc(m.name) +
+          '</a><span class="m">' +
+          (m.used
+            ? m.used +
+              (m.more ? '+' : '') +
+              ' page' +
+              (m.used === 1 ? '' : 's') +
+              '<br>' +
+              esc(m.sample.slice(0, 2).join(', '))
+            : '') +
+          '</span></div>';
+      });
+      out.innerHTML = h || '<div class="mw-adm-li">No modules match.</div>';
+      note.textContent =
+        n +
+        ' shown of ' +
+        modCache.length +
+        ' modules. Active = used by at least one page (#invoke or require).';
+    }
+    inp.oninput = function () {
+      if (modCache) draw();
+    };
+    only.querySelector('input').onchange = function () {
+      if (modCache) draw();
+    };
+    if (modCache) {
+      draw();
+      return;
+    }
+    var names = [];
+    (function page(cont) {
+      var p = {
+        action: 'query',
+        list: 'allpages',
+        apnamespace: 828,
+        aplimit: 'max',
+        formatversion: 2
+      };
+      if (cont) p.apcontinue = cont;
+      api()
+        .get(p)
+        .then(
+          function (d) {
+            (d.query.allpages || []).forEach(function (x) {
+              if (!/\/(doc|sandbox|testcases)$/i.test(x.title))
+                names.push(x.title.replace(/^Module:/, ''));
+            });
+            if (d.continue && d.continue.apcontinue) page(d.continue.apcontinue);
+            else usage();
+          },
+          function () {
+            out.innerHTML =
+              '<div class="mw-adm-li mw-adm-warn">Could not load modules from the API.</div>';
+          }
+        );
+    })();
+    function usage() {
+      var map = {};
+      names.forEach(function (n) {
+        map[n] = { name: n, used: 0, more: false, sample: [] };
+      });
+      var i = 0,
+        batches = [];
+      while (i < names.length) {
+        batches.push(names.slice(i, i + 40));
+        i += 40;
+      }
+      (function next(bi) {
+        if (bi >= batches.length) {
+          modCache = names
+            .map(function (n) {
+              return map[n];
+            })
+            .sort(function (a, b) {
+              return b.used - a.used || (a.name < b.name ? -1 : 1);
+            });
+          draw();
+          return;
+        }
+        (function go(cont) {
+          var p = {
+            action: 'query',
+            prop: 'transcludedin',
+            titles: batches[bi]
+              .map(function (n) {
+                return 'Module:' + n;
+              })
+              .join('|'),
+            tilimit: 'max',
+            tishow: '',
+            formatversion: 2
+          };
+          delete p.tishow;
+          if (cont) p.ticontinue = cont;
+          api()
+            .get(p)
+            .then(
+              function (d) {
+                ((d.query && d.query.pages) || []).forEach(function (pg) {
+                  var m = map[pg.title.replace(/^Module:/, '')];
+                  if (!m) return;
+                  (pg.transcludedin || []).forEach(function (t) {
+                    m.used++;
+                    if (m.sample.length < 3) m.sample.push(t.title);
+                  });
+                });
+                if (d.continue && d.continue.ticontinue) go(d.continue.ticontinue);
+                else next(bi + 1);
+              },
+              function () {
+                next(bi + 1);
+              }
+            );
+        })();
+      })(0);
+    }
+  }
+
+  /* ---------- Debug mode ---------- */
+  function huntState() {
+    try {
+      return JSON.parse(ls('mwHuntXmas26')) || {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function setHunt(n, done) {
+    var items = (window.mwHuntAPI && window.mwHuntAPI.items) || [],
+      st = huntState(),
+      i;
+    st.found = {};
+    for (i = 0; i < n && i < items.length; i++) st.found[items[i].id] = Date.now();
+    st.started = 1;
+    st.t0 = st.t0 || Date.now() - 300000;
+    st.done = done ? Date.now() : 0;
+    st.time = done ? 300000 : 0;
+    st.score = n * 100;
+    st.ach = st.ach || {};
+    st.hints = st.hints || {};
+    lset('mwHuntXmas26', JSON.stringify(st));
+  }
+  function enableDebug() {
+    if (!ls(SNAP)) snapshot(SNAP);
+    lset('mwAdminDebug', '1');
+  }
+  function disableDebug() {
+    restore(SNAP);
+    lset('mwAdminDebug', null);
+    document.documentElement.classList.remove('mw-adm-outline');
+    location.reload();
+  }
+  function tDbg(body) {
+    var m = sec(body, 'Debug mode');
+    if (!debugOn()) {
+      m.appendChild(
+        el(
+          'div',
+          'mw-adm-note',
+          'Turn this on to use the cheats and previews. Before anything changes, your current hunt ' +
+            'progress, theme and settings are saved. Turning debug off restores all of it exactly as it was.'
+        )
+      );
+      var r = el('div', 'mw-adm-row');
+      m.appendChild(r);
+      button(r, 'Turn debug mode ON', function () {
+        enableDebug();
+        location.reload();
+      });
+      return;
+    }
+    var r2 = el('div', 'mw-adm-row');
+    m.appendChild(r2);
+    button(r2, 'Turn debug OFF and restore everything', disableDebug, 'red');
+    m.appendChild(
+      el(
+        'div',
+        'mw-adm-note mw-adm-warn',
+        'Debug is ON. Everything below is temporary and is undone when you turn debug off.'
+      )
+    );
+
+    var h = window.mwHuntAPI,
+      hs = sec(body, 'Scavenger hunt cheats'),
+      r3 = el('div', 'mw-adm-row');
+    hs.appendChild(r3);
+    button(r3, 'Unlock Golden theme', function () {
+      lset('mwHuntGolden', '1');
+      toast('Golden theme unlocked (temporary)');
+    });
+    button(r3, 'Equip Golden', function () {
+      lset('mwHuntGolden', '1');
+      lset('mwTheme3', 'golden');
+      location.reload();
+    });
+    button(r3, 'Complete hunt (12/12)', function () {
+      setHunt(12, true);
+      location.reload();
+    });
+    var r4 = el('div', 'mw-adm-row');
+    hs.appendChild(r4);
+    var rng = el('input', 'mw-adm-in');
+    rng.type = 'range';
+    rng.min = 0;
+    rng.max = 12;
+    rng.value = Math.min(12, Object.keys(huntState().found || {}).length);
+    var lab = el('span', 'mw-adm-note', rng.value + ' / 12');
+    rng.oninput = function () {
+      lab.textContent = rng.value + ' / 12';
+    };
+    r4.appendChild(rng);
+    r4.appendChild(lab);
+    button(r4, 'Set', function () {
+      setHunt(parseInt(rng.value, 10), false);
+      location.reload();
+    });
+    var r5 = el('div', 'mw-adm-row');
+    hs.appendChild(r5);
+    button(r5, 'Reveal presents on this page', function () {
+      if (h) {
+        h.revealHere(true);
+        toast(h.hiddenHere() + ' present(s) on this page');
+      } else toast('Hunt script not loaded');
+    });
+    button(r5, 'Collect all on this page', function () {
+      if (h) h.findHere();
+    });
+    button(
+      r5,
+      'Reset hunt',
+      function () {
+        lset('mwHuntXmas26', null);
+        location.reload();
+      },
+      'red'
+    );
+    if (h) {
+      var w = el('div', 'mw-adm-list');
+      h.items.forEach(function (it) {
+        var f = (huntState().found || {})[it.id];
+        w.innerHTML +=
+          '<div class="mw-adm-li"><span class="mw-adm-tag ' +
+          (f ? '' : 'off') +
+          '">' +
+          (f ? 'FOUND' : 'MISSING') +
+          '</span><span>' +
+          esc(it.name) +
+          '</span><span class="m"><a href="' +
+          url(it.page || h.huntPage) +
+          '">' +
+          esc(it.page || '') +
+          '</a></span></div>';
+      });
+      hs.appendChild(el('div', 'mw-adm-note', 'Where every present hides:'));
+      hs.appendChild(w);
+    }
+
+    var an = sec(body, 'Animation previews'),
+      r6 = el('div', 'mw-adm-row');
+    an.appendChild(r6);
+    button(r6, 'Finale (Golden Ticket)', function () {
+      if (h) h.previewFinale();
+      else toast('Hunt script not loaded');
+    });
+    button(r6, 'Find animation', function () {
+      if (h) h.previewFind('star');
+    });
+    button(r6, 'Achievement toast', function () {
+      if (h) h.previewAch('Combo Elf');
+    });
+    button(r6, 'Radar ping', function () {
+      if (h) h.previewRadar();
+    });
+    button(r6, 'Toast stack x4', function () {
+      if (h)
+        for (var i = 1; i <= 4; i++)
+          (function (k) {
+            setTimeout(function () {
+              h.previewAch('Test ' + k);
+            }, k * 300);
+          })(i);
+    });
+    var th = sec(body, 'Preview a theme (not saved, refresh to undo)'),
+      r7 = el('div', 'mw-adm-row');
+    th.appendChild(r7);
+    if (window.mwThemeAPI)
+      window.mwThemeAPI.themes.forEach(function (t) {
+        button(r7, t.name, function () {
+          window.mwThemeAPI.apply(t.id);
+        });
+      });
+    else r7.innerHTML = '<span class="mw-adm-note">Theme picker not loaded</span>';
+
+    var ui = sec(body, 'Layout tools'),
+      r8 = el('div', 'mw-adm-row');
+    ui.appendChild(r8);
+    button(r8, 'Toggle element outlines', function () {
+      document.documentElement.classList.toggle('mw-adm-outline');
+    });
+    button(r8, 'Toggle reduce animations', function () {
+      document.documentElement.classList.toggle('mw-no-anim');
+    });
+  }
+  function toast(t) {
+    if (window.mwHuntAPI) window.mwHuntAPI.toast('<span><b>' + esc(t) + '</b></span>', 'is-ach');
+    else alert(t);
+  }
+  function showBanner() {
+    banner = el('div', '', 'DEBUG MODE <button type="button">Exit and restore</button>');
+    banner.id = 'mw-adm-banner';
+    banner.querySelector('button').onclick = disableDebug;
+    document.body.appendChild(banner);
+  }
+
+  /* ---------- Admins (owner only) ---------- */
+  function tAdmins(body) {
+    var s = sec(body, 'Admins'),
+      list = el('div', 'mw-adm-list', '<div class="mw-adm-li">Loading...</div>');
+    s.appendChild(list);
+    var add = el('div', 'mw-adm-row'),
+      inp = el('input', 'mw-adm-in');
+    inp.placeholder = 'Username to add';
+    add.appendChild(inp);
+    var msg = el('div', 'mw-adm-note');
+    body.appendChild(add);
+    body.appendChild(msg);
+    function draw() {
+      list.innerHTML =
+        '<div class="mw-adm-li"><b>' +
+        esc(user) +
+        '</b><span class="mw-adm-tag">OWNER</span></div>';
+      admins.forEach(function (n) {
+        var li = el(
+          'div',
+          'mw-adm-li',
+          '<span>' + esc(n) + '</span><span class="mw-adm-tag">ADMIN</span>'
+        );
+        var rm = el('button', 'mw-adm-b red', 'Remove');
+        rm.type = 'button';
+        rm.style.marginLeft = 'auto';
+        rm.onclick = function () {
+          saveAdmins(
+            admins.filter(function (x) {
+              return x !== n;
+            })
+          ).then(draw, function () {
+            msg.textContent = 'Could not save (do you have edit rights on ' + LIST_PAGE + '?)';
+          });
+        };
+        li.appendChild(rm);
+        list.appendChild(li);
+      });
+    }
+    button(add, 'Add admin', function () {
+      var n = inp.value.replace(/_/g, ' ').trim();
+      if (!n) return;
+      if (
+        norm(n) === OWNER ||
+        admins.some(function (x) {
+          return norm(x) === norm(n);
+        })
+      ) {
+        msg.textContent = 'Already an admin.';
+        return;
+      }
+      msg.textContent = 'Checking user...';
+      api()
+        .get({ action: 'query', list: 'users', ususers: n, formatversion: 2 })
+        .then(function (d) {
+          var u = d.query.users[0];
+          if (!u || u.missing || u.invalid) {
+            msg.textContent = 'That user does not exist.';
+            return;
+          }
+          return saveAdmins(admins.concat([u.name])).then(function () {
+            msg.textContent = u.name + ' added. They see the panel on their next page load.';
+            inp.value = '';
+            draw();
+          });
+        })
+        .then(null, function () {
+          msg.textContent = 'Could not save. Check you can edit ' + LIST_PAGE + '.';
+        });
+    });
+    body.appendChild(
+      el(
+        'div',
+        'mw-adm-note',
+        'The list is stored on the wiki page <b>' +
+          esc(LIST_PAGE) +
+          '</b>. Protect that page so only wiki admins can edit it. Admins can use Lua module view, debug ' +
+          'and view-as, but only you can manage this list.'
+      )
+    );
+    loadAdmins().then(draw);
+  }
+
+  /* ---------- View as a normal person ---------- */
+  function tView(body) {
+    var s = sec(body, 'View the wiki as a normal visitor');
+    s.appendChild(
+      el(
+        'div',
+        'mw-adm-note',
+        'Hides every admin tool and ignores debug cheats, so you see exactly what a regular player ' +
+          'sees. Only this browser tab is affected. A small bar lets you come back.'
+      )
+    );
+    var r = el('div', 'mw-adm-row');
+    s.appendChild(r);
+    button(r, 'View as normal visitor', function () {
+      sset(VIEW, '1');
+      location.reload();
+    });
+    var s2 = sec(body, 'View as a brand-new visitor');
+    s2.appendChild(
+      el(
+        'div',
+        'mw-adm-note',
+        'Same as above, and also hides YOUR hunt progress, Golden theme and saved theme so it looks ' +
+          'like a first visit. Your real data is saved first and restored when you exit.'
+      )
+    );
+    var r2 = el('div', 'mw-adm-row');
+    s2.appendChild(r2);
+    button(r2, 'View as new visitor', function () {
+      snapshot(VSNAP);
+      KEYS.forEach(function (k) {
+        lset(k, null);
+      });
+      lset(VSNAP, ls(VSNAP));
+      sset(VIEW, '2');
+      location.reload();
+    });
+  }
+  function showPill() {
+    pill = el(
+      'div',
+      '',
+      'Viewing as ' +
+        (viewMode() === '2' ? 'a new visitor' : 'a normal visitor') +
+        ' <button type="button">Exit</button>'
+    );
+    pill.id = 'mw-adm-pill';
+    pill.querySelector('button').onclick = function () {
+      if (viewMode() === '2') restore(VSNAP);
+      sset(VIEW, null);
+      location.reload();
+    };
+    document.body.appendChild(pill);
+  }
+
+  function go() {
+    var run = function () {
+      if (document.body) start();
+      else document.addEventListener('DOMContentLoaded', start);
+    };
+    if (mw.loader && mw.loader.using) {
+      mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(run, run);
+    } else {
+      run();
+    }
+  }
+  go();
 })();

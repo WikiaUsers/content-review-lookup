@@ -2,6 +2,7 @@
 importScript('MediaWiki:ModStats.js');
 importScript('MediaWiki:CodecDiscord.js');
 importScript('MediaWiki:MainPageRows.js');
+importScript('MediaWiki:Carousel.js');
 
 /* MapsExtended global config */
 window.mapsExtendedConfig = {

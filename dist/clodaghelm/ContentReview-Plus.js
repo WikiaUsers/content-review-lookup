@@ -40,7 +40,7 @@
             if (!$title.find('.wds-icon').length) {
                 $title.prepend(
                     '<svg class="wds-icon wds-icon-small" style="margin-right: 6px; opacity: 0.75; vertical-align: middle;">' +
-                        '<use xlink:href="#wds-icons-review-requests"></use>' +
+                        '<use xlink:href="#wds-icons-preformat-small"></use>' +
                     '</svg>'
                 );
             }

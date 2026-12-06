@@ -60,23 +60,25 @@ mw.hook('wikipage.content').add(function($content) {
 
 //Portrayal toggle snap
 mw.hook('wikipage.content').add(function ($content) {
-	function set(level, updateUrl) {
-		document.documentElement.setAttribute('data-pl', level);
+	var root = document.documentElement;
+
+	function setState(facet, level, updateUrl) {
+		root.setAttribute('data-st', facet + '-' + level);
 		if (updateUrl) {
-			history.replaceState(null, '', '#pl-' + level);
+			history.replaceState(null, '', '#facet-' + facet + '-pl-' + level);
 		}
 	}
 
-	var init = /^#pl-(\d+)$/.exec(location.hash);
+	var init = /^#facet-(\d+)-pl-(\d+)$/.exec(location.hash);
 	if (init) {
-		set(init[1], false);
+		setState(init[1], init[2], false);
 	}
 
-	$content.find('.portrayal-toggle a, .pl-row a').on('click', function (e) {
-		var m = /^#pl-(\d+)$/.exec($(this).attr('href'));
+	$content.find('a[href^="#facet-"]').on('click', function (e) {
+		var m = /^#facet-(\d+)-pl-(\d+)$/.exec($(this).attr('href'));
 		if (!m) return;
 		e.preventDefault();
-		set(m[1], true);
+		setState(m[1], m[2], true);
 	});
 });
 

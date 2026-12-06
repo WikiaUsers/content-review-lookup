@@ -1,6 +1,36 @@
 (function (window, $, mw) {
     'use strict';
 
+    function bindHoverTooltip($content, cardSelector, tooltipSelector, clonedClass) {
+        var selectorAll = '.' + clonedClass;
+        $content.off('mouseenter', cardSelector).on('mouseenter', cardSelector, function () {
+            if ($(window).width() <= 768) return;
+            $(selectorAll).remove();
+            var $orig = $(this).find(tooltipSelector);
+            if ($orig.length) {
+                $orig.clone().removeAttr('id').addClass(clonedClass).appendTo('body');
+            }
+        });
+
+        $content.off('mouseleave', cardSelector).on('mouseleave', cardSelector, function () {
+            $(selectorAll).remove();
+        });
+
+        $content.off('mousemove', cardSelector).on('mousemove', cardSelector, function (e) {
+            if ($(window).width() <= 768) return;
+            var $tooltip = $(selectorAll);
+            if ($tooltip.length) {
+                var x = e.clientX + 15;
+                var y = e.clientY + 15;
+                var w = $tooltip.outerWidth() || 270;
+                var h = $tooltip.outerHeight() || 160;
+                if (window.innerWidth && x + w > window.innerWidth) { x = e.clientX - w - 15; }
+                if (window.innerHeight && y + h > window.innerHeight) { y = Math.max(10, window.innerHeight - h - 15); }
+                $tooltip.css({ left: x + 'px', top: y + 'px', transform: 'none', margin: '0' });
+            }
+        });
+    }
+
     function initFilters($scope) {
         var $content = ($scope && $scope.length) ? $scope : $(document);
         // Expand button logic for Mobile
@@ -18,36 +48,9 @@
         }
     });
 
-    // Tooltip follow mouse logic for Desktop
-    $content.off('mouseenter', '.ao-item-card').on('mouseenter', '.ao-item-card', function () {
-        if ($(window).width() <= 768) return; 
-        $('.ao-cloned-tooltip').remove();
-        var $orig = $(this).find('.ao-item-tooltip');
-        if ($orig.length) {
-            $orig.clone().addClass('ao-cloned-tooltip').appendTo('body');
-        }
-    });
-
-    $content.off('mouseleave', '.ao-item-card').on('mouseleave', '.ao-item-card', function () {
-        $('.ao-cloned-tooltip').remove();
-    });
-
-    $content.off('mousemove', '.ao-item-card').on('mousemove', '.ao-item-card', function (e) {
-        if ($(window).width() <= 768) return;
-        var $tooltip = $('.ao-cloned-tooltip');
-        if ($tooltip.length) {
-            var x = e.clientX + 15;
-            var y = e.clientY + 15;
-            
-            var w = $tooltip.outerWidth() || 260;
-            var h = $tooltip.outerHeight() || 150;
-            
-            if (window.innerWidth && x + w > window.innerWidth) { x = e.clientX - w - 15; }
-            if (window.innerHeight && y + h > window.innerHeight) { y = window.innerHeight - h - 15; }
-            
-            $tooltip.css({ left: x + 'px', top: y + 'px', transform: 'none', margin: '0' });
-        }
-    });
+    // Tooltip
+    bindHoverTooltip($content, '.ao-item-card', '.ao-item-tooltip', 'ao-cloned-tooltip');
+    bindHoverTooltip($content, '.tl-tile', '.tl-tooltip', 'tl-cloned-tooltip');
 
     var $browserItems = $content.find('.ao-items-browser').addBack('.ao-items-browser');
     if ($browserItems.length) {

@@ -3789,6 +3789,18 @@ function renderWikiText(text) {
     return container;
 }
 
+function appendTextWithBreaks(container, text) {
+    var parts = String(text).split(/<br\s*\/?>|&lt;br\s*\/?&gt;/i);
+    for (var i = 0; i < parts.length; i++) {
+        if (i > 0) {
+            container.appendChild(document.createElement('br'));
+        }
+        if (parts[i]) {
+            container.appendChild(document.createTextNode(parts[i]));
+        }
+    }
+}
+
 function renderDescription(text) {
 
     var container =
@@ -3821,11 +3833,7 @@ function renderDescription(text) {
 
         if (!match) {
 
-            container.appendChild(
-                document.createTextNode(
-                    remaining
-                )
-            );
+            appendTextWithBreaks(container, remaining);
 
             break;
         }
@@ -3838,11 +3846,7 @@ function renderDescription(text) {
 
         if (before) {
 
-            container.appendChild(
-                document.createTextNode(
-                    before
-                )
-            );
+            appendTextWithBreaks(container, before);
         }
 
         var pageName =
@@ -8707,37 +8711,9 @@ function getGuideButtonTitle(sectionId) {
 
 })();
 
-mw.loader.getScript('https://swordburst2.fandom.com/wiki/MediaWiki:GearGen.js?action=raw&ctype=text/javascript&v=1');
-
-(function () {
-    if (window.sb2GearGenLoader) return;
+// Preset Builds gear card: load GearGen.js (Fandom's reviewed import) only on pages that have the card.
+mw.hook('wikipage.content').add(function () {
+    if (window.sb2GearGenLoader || !document.getElementById('sb2-gear-gen')) return;
     window.sb2GearGenLoader = true;
-
-    function run() {
-        var host = document.getElementById("sb2-gear-gen");
-        if (!host || host.getAttribute("data-ready") === "1") return;
-        if (window.sb2GearGenStart) {
-            window.sb2GearGenStart();
-            return;
-        }
-        if (window.sb2GearGenData) return;
-        window.sb2GearGenData = true;
-        var api = (window.mw && mw.util && mw.util.wikiScript("api")) || "/api.php";
-        fetch(api + "?action=query&prop=revisions&rvprop=content&rvslots=main&titles="
-            + encodeURIComponent("MediaWiki:GearGenData.js")
-            + "&format=json&formatversion=2")
-            .then(function (response) { return response.json(); })
-            .then(function (data) {
-                var page = data.query.pages[0];
-                var js = page.revisions[0].slots.main.content;
-                (0, eval)(js);
-            })
-            .catch(function () {
-                window.sb2GearGenData = false;
-            });
-    }
-
-    if (window.mw && mw.hook) mw.hook("wikipage.content").add(run);
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
-    else run();
-})();
+    importArticles({ type: 'script', articles: ['MediaWiki:GearGen.js'] });
+});

@@ -283,6 +283,7 @@ window.DisplayClockJS = {
   // WDS menus can be created after startup, including on pages without the header.
   loadFeatures([
     "MediaWiki:PageReveals.js",
+    "MediaWiki:CommentPlaceholders.js",
     "MediaWiki:ClockFormatting.js",
     "MediaWiki:WikiNavigationMotion.js"
   ]);
@@ -316,3 +317,62 @@ window.DisplayClockJS = {
   });
 })();
 /* END LOCAL FEATURE IMPORTS */
+
+(() => {
+  const retryParameter = "d1930-image-retry";
+  const retryCounts = new WeakMap();
+
+  function retryWikiImage(image) {
+    if (!(image instanceof HTMLImageElement)) return;
+    const attempts = retryCounts.get(image) ?? 0;
+    if (attempts >= 3) return;
+
+    const failedSource = image.currentSrc || image.getAttribute("src");
+    if (!failedSource) return;
+
+    let retryUrl;
+    try {
+      retryUrl = new URL(failedSource, document.baseURI);
+    } catch {
+      return;
+    }
+
+    if (retryUrl.origin !== "https://static.wikia.nocookie.net" ||
+        !/^\/downtown_1930s_mafia\/images\/[\da-f]\/[\da-f]{2}\/[^/]+\/revision\//i.test(retryUrl.pathname) ||
+        (attempts === 0 && retryUrl.searchParams.has(retryParameter))) return;
+
+    // Retry the thumbnail under another cache key, then without its cache version.
+    if (attempts === 2) {
+      // A few files still load when Fandom's resizer cannot serve their thumbnails.
+      const originalPath = retryUrl.pathname.replace(/\/scale-to-(?:width|height)(?:-down)?\/\d+$/, "");
+      if (originalPath === retryUrl.pathname) return;
+      retryUrl.pathname = originalPath;
+      retryUrl.searchParams.delete("cb");
+      retryUrl.searchParams.delete(retryParameter);
+    } else if (attempts === 1 && retryUrl.searchParams.has("cb")) {
+      retryUrl.searchParams.delete("cb");
+      retryUrl.searchParams.delete(retryParameter);
+    } else {
+      retryUrl.searchParams.set(retryParameter, String(attempts + 1));
+    }
+    retryCounts.set(image, attempts + 1);
+
+    // Otherwise the browser can select the failed srcset candidate again.
+    if (image.parentElement?.localName === "picture") {
+      for (const source of image.parentElement.querySelectorAll(":scope > source[srcset]")) {
+        source.removeAttribute("srcset");
+      }
+    }
+    image.removeAttribute("srcset");
+    image.src = retryUrl.href;
+  }
+
+  document.addEventListener("error", (event) => retryWikiImage(event.target), true);
+
+  // The shared script may load after an eager image has already failed.
+  mw.hook("wikipage.content").add(($content) => {
+    for (const image of $content[0]?.querySelectorAll("img") ?? []) {
+      if (image.complete && image.naturalWidth === 0) retryWikiImage(image);
+    }
+  });
+})();
