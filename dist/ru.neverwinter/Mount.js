@@ -13,12 +13,12 @@ window.initializeMountPower = function() {
 
     // Таблица качества
 	var qualityLevels = {
-	    common: 0.0047,
-	    uncommon: 0.0551,
-	    rare: 0.1524,
-	    epic: 0.3317,
-	    legendary: 0.57,
-	    mythic: 0.8294,
+	    common: 10 / 1750,
+	    uncommon: 100 / 1750,
+	    rare: 300 / 1750,
+	    epic: 600 / 1750,
+	    legendary: 1000 / 1750,
+	    mythic: 1500 / 1750,
 	    celestial: 1.0
 	};
 
@@ -181,35 +181,40 @@ window.initializeMountPower = function() {
             }
 
             var values = extractAllValues(baseHtml);
-            if (values.length === 0) {
-                $target.html('Ошибка: Укажите максимальные значения в {}');
-                return;
-            }
+			if (values.length === 0) {
+			    return;
+			}
 
             var updatedHtml = baseHtml;
             var valueIndex = 0;
 
-            updatedHtml = updatedHtml.replace(/\{[\d,.]+\}/g, function() {
-                var item = values[valueIndex++];
-                var maxValue = item.value;
-                var hasComma = item.hasComma;
-                var original = item.original;
-
-                var finalValue, formattedValue;
-
-                if (hasComma) {
-                    var tempValue = parseFloat(original.replace(',', ''));
-                    finalValue = tempValue * qualityLevels[globalQuality] * (1 + globalBolster / 100);
-                    var rounded = Math.round(finalValue);
-                    formattedValue = rounded.toString().replace(/(\d)(?=(\d{3})+$)/g, '$1,');
-                } else {
-                    finalValue = maxValue * qualityLevels[globalQuality] * (1 + globalBolster / 100);
-                    formattedValue = finalValue.toFixed(1);
-                }
-
-                formattedValue = formatNumber(formattedValue);
-                return '<b>' + formattedValue + '</b>';
-            });
+			var updatedHtml = baseHtml.replace(/\{[\d,.]+\}/g, function(match, offset) {
+			    var original = match.slice(1, -1);
+			    var value = parseFloat(original.replace(/,/g, ''));
+			
+			    var finalValue = value
+			        * qualityLevels[globalQuality]
+			        * (1 + globalBolster / 100);
+			
+			    var isPercent = /^\s*%/.test(
+			        baseHtml.slice(offset + match.length)
+			    );
+			
+			    var isItemLevel = $target.hasClass('itemlevel')
+			        || $target.hasClass('mount-item-level');
+			
+			    var formattedValue;
+			
+			    if (isItemLevel) {
+			        formattedValue = formatNumber(Math.floor(finalValue + 1e-9));
+			    } else if (isPercent || original.includes('.')) {
+			        formattedValue = finalValue.toFixed(1).replace(/\.0$/, '');
+			    } else {
+			        formattedValue = formatNumber(Math.round(finalValue));
+			    }
+			
+			    return '<b>' + formattedValue + '</b>';
+			});
 
             $target.html(updatedHtml);
             

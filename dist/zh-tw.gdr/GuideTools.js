@@ -1,4 +1,5 @@
 /* REBORN guide tools. Read-only same-wiki API; no external scripts or tracking.
+ * Calculator version follows the data module date.
  * Data and descriptions stay in Lua data modules, separate from this reviewed UI.
  */
 (function () {
@@ -361,7 +362,7 @@
                             var text = inputs[i].value >= target.value ? "已達目標，不計費" : row.effects[Number(target.value) - 1];
                             output.appendChild(el("p", row.name + "：" + text));
                         });
-                        status.textContent = "依 2026-10-10 客戶端聖物強化表計算；套組加成另見聖物收藏頁。";
+                        status.textContent = "依 " + data.date + " 客戶端聖物強化表計算；套組加成另見聖物收藏頁。";
                     } catch (value) { error(status, value); }
                 }
                 function changeGroup() {

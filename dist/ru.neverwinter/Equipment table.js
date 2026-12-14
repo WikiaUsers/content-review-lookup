@@ -416,27 +416,50 @@ $(function () {
             const baseMul = qualityLevels[baseQuality] || 1;
             const factor = makeFactor(selectedMul, baseMul);
 
-            const updatedHtml = baseHtml.replace(/\{([\d.,]+)\}/g, (_, rawValue) => {
-                let valueStr = rawValue.trim();
-                const parseNum = v => parseFloat(v.replace(',', '.').replace(/\s/g, ''));
-                const value = parseNum(valueStr);
-
-                if (isNaN(value)) return `{${rawValue}}`;
-
-                const finalValue = value * factor;
-                let formatted;
-                if (valueStr.includes(',') && !valueStr.includes('.')) {
-                    formatted = Math.round(finalValue).toLocaleString('ru-RU');
-                } else if (valueStr.includes('.') || valueStr.includes(',')) {
-                    formatted = finalValue.toFixed(2).replace(/\.00$/, '');
-                } else if (finalValue >= 1000) {
-                    formatted = Math.round(finalValue).toLocaleString('ru-RU');
-                } else {
-                    formatted = +finalValue.toFixed(1);
-                }
-
-                return `<b>${formatted}</b>`;
-            });
+			const updatedHtml = baseHtml.replace(/\{([\d.,]+)\}/g, (match, rawValue, offset) => {
+			    const valueStr = rawValue.trim();
+			
+			    // Различаем разделитель тысяч и десятичную запятую.
+			    const isGrouped = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(valueStr);
+			    const value = Number(
+			        isGrouped
+			            ? valueStr.replace(/,/g, '')
+			            : valueStr.replace(',', '.')
+			    );
+			
+			    if (!Number.isFinite(value)) return match;
+			
+			    const finalValue = value * factor;
+			    const isMount = $tableElement.attr('data-category') === 'Скакун';
+			
+			    let formatted;
+			
+			    if (isMount) {
+			        const isPercent = /^(?:\s|<[^>]+>)*%/.test(
+			            baseHtml.slice(offset + match.length)
+			        );
+			
+			        if (el.classList.contains('dt-power-level')) {
+			            formatted = Math.floor(finalValue + 1e-9).toLocaleString('en-US');
+			        } else if (isPercent || valueStr.includes('.') || (!isGrouped && valueStr.includes(','))) {
+			            formatted = (Math.round(finalValue * 10 + 1e-9) / 10)
+			                .toFixed(1)
+			                .replace(/\.0$/, '');
+			        } else {
+			            formatted = Math.round(finalValue).toLocaleString('en-US');
+			        }
+			    } else if (valueStr.includes(',') && !valueStr.includes('.')) {
+			        formatted = Math.round(finalValue).toLocaleString('ru-RU');
+			    } else if (valueStr.includes('.') || valueStr.includes(',')) {
+			        formatted = finalValue.toFixed(2).replace(/\.00$/, '');
+			    } else if (finalValue >= 1000) {
+			        formatted = Math.round(finalValue).toLocaleString('ru-RU');
+			    } else {
+			        formatted = +finalValue.toFixed(1);
+			    }
+			
+			    return `<b>${formatted}</b>`;
+			});
 
             el.innerHTML = updatedHtml;
         });

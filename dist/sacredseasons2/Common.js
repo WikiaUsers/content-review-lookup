@@ -54,7 +54,7 @@ function loadgooglemapscode() {
 	}
 }
 
-addOnloadHook(loadgooglemapscode);
+//addOnloadHook(loadgooglemapscode);
 
 /*!
 * jQuery resize event - v1.1 - 3/14/2010
@@ -339,8 +339,8 @@ function addPurgeButton() {
 	}
 }
 
-if (wgNamespaceNumber >= 0 && wgNamespaceNumber < 400 && document.getElementById('ca-talk') == null) { /* addOnloadHook( addDiscussionTab ); */
-}
+//if (wgNamespaceNumber >= 0 && wgNamespaceNumber < 400 && document.getElementById('ca-talk') == null) { /* addOnloadHook( addDiscussionTab ); */
+//}
 
 function addDiscussionTab() {
 
@@ -396,9 +396,9 @@ function addDiscussionButton() {
 	}
 }
 
-if (wgNamespaceNumber >= 0 && wgNamespaceNumber < 400 && document.getElementById('ca-talk') == null) {
-	addOnloadHook(addDiscussionButton);
-}
+//if (wgNamespaceNumber >= 0 && wgNamespaceNumber < 400 && document.getElementById('ca-talk') == null) {
+//	addOnloadHook(addDiscussionButton);
+//}
 
 function UpdateTableHeaders() {
 	$("div.divTableWithFloatingHeader").each( function () {
@@ -448,7 +448,7 @@ $(document).ready( function() {
 
 
 function htmlbodyready(htmlbody, subpage) {
- 
+ debugger;
 	//$('div[id^="flytabs_"][id$="-content-wrapper"] > div',htmlbody).addClass("TabViewUnloaded");
  	//$('div[id^="flytabs_"][id$="-content-wrapper"]',htmlbody).addClass("TabViewUnloaded2");
 	$('div[id^="flytabs_"]',htmlbody).css("display", "none");

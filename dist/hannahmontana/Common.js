@@ -16,10 +16,8 @@ window.AddRailModule = [{prepend: true}];
     var $navBtn = $content.find('.NavBtn');
     var $navBtns = $content.find('#NavBtns');
 
-    // Parse slide configuration from class (e.g. "5|3000")
-    var data = ($sliderView.attr('class') || '').split('|');
-    var slideCount = parseInt(data[0], 10) || $sld.length;
-    var slideInterval = parseInt(data[1], 10);
+    var slideCount = parseInt($sliderView.data('slide-count'), 10) || $sld.length;
+    var slideInterval = parseInt($sliderView.data('slide-interval'), 10);
 
     if (isNaN(slideInterval) || slideInterval < 1000) {
       slideInterval = 3000;

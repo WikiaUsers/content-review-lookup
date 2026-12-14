@@ -818,3 +818,57 @@ if (document.readyState === 'loading') {
     }
 
 })();
+
+// NEOX: botones para copiar fragmentos de código.
+(function () {
+    'use strict';
+
+    mw.hook('wikipage.content').add(function ($content) {
+
+        $content.find('.neox-copiar').each(function () {
+
+            var contenedor = this;
+            var codigo = contenedor.querySelector('pre');
+
+            if (!codigo ||
+                contenedor.querySelector('.neox-boton-copiar')) {
+                return;
+            }
+
+            var boton = document.createElement('button');
+
+            boton.type = 'button';
+            boton.className = 'neox-boton-copiar';
+            boton.textContent = 'Copiar código';
+
+            boton.addEventListener('click', function () {
+
+                navigator.clipboard.writeText(
+                    codigo.textContent.trim()
+                ).then(function () {
+
+                    boton.textContent = '✓ Copiado';
+
+                    setTimeout(function () {
+                        boton.textContent = 'Copiar código';
+                    }, 1800);
+
+                }).catch(function () {
+
+                    boton.textContent = 'Error al copiar';
+
+                    setTimeout(function () {
+                        boton.textContent = 'Copiar código';
+                    }, 1800);
+
+                });
+
+            });
+
+            contenedor.appendChild(boton);
+
+        });
+
+    });
+
+}());

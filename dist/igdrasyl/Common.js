@@ -1,1136 +1,1509 @@
 /* =====================================================================
-   IGDRASYL | MediaWiki:Common.js
-   Revision: The Living Archive
+   MediaWiki:Common.js
+   IGDRASYL | THE GILDED ARCHIVE
+   ---------------------------------------------------------------------
+   Optional enhancements for the Igdrasyl wiki. Everything on the site
+   reads and works without this script: it only adds behaviour on top
+   of the markup and classes documented in MediaWiki:Common.css.
 
-   Reader experience and editor conveniences for FandomDesktop.
-   Works with MediaWiki:Common.css (classes .ig-*, tokens --ig-*).
+   Conventions
+     ES5 only, one isolated function scope, one-time guard.
+     Namespace: ig- classes, --ig- properties, data-ig- attributes,
+     localStorage key "ig-prefs".
+     No external requests, no tracking, no automatic edits. The only
+     network call is a read-only title check through the wiki's own API
+     when someone uses the New Page dialog.
+     Every feature can be switched off in CONFIG.features without
+     deleting its code.
 
-   What it does
-   01  New Page shortcut in the community and sticky headers
-   02  Back to top button
-   03  Reading progress line
-   04  Section permalinks (copy a link to any heading)
-   05  Spoilers that reveal on click, Enter or Space
-   06  Accessible custom accordions, navboxes and spoiler panels
-   07  Opt-in table search (data-ig-filterable)
-   08  Copy buttons on code blocks
-   09  Stillness: one control that quiets every animation, remembered
-   10  Scroll reveal for headings, panels and illustrations
-   11  Float guard: article images never bleed into the next section
-   12  Image arrival: loading images fade in instead of popping
-   13  Spotlight and tilt on cards and relic panels
-   14  Counters that count up once when first seen
-   15  Cipher text that resolves from shifting glyphs
-   16  The celestial readout: Heilon by day, Selûne by night
-   17  Gentle parallax for elements marked data-ig-parallax
-   18  The atmosphere layer: leaves of Irminsul, Gihon motes, Selûne's glow
-
-   Rules it keeps
-   No third-party code, network calls, auto-editing or analytics.
-   No change to wiki content, canon, global navigation or ads.
-   ES5 syntax only, so Fandom's script review accepts it unchanged.
-   Every motion feature respects prefers-reduced-motion and Stillness.
-
-   INSTALL: igdrasyl.fandom.com/wiki/MediaWiki:Common.js
-   NOTE: Fandom must enable site JavaScript and approve each revision.
+   CONTENTS
+     00  Guard, configuration and helpers
+     01  Editorial toolbar
+     02  Page creation dialog
+     03  Back-to-top control
+     04  Reading progress indicator
+     05  Section permalinks
+     06  Spoiler disclosure
+     07  Navigation box enhancement
+     08  Searchable tables
+     09  Code copy
+     10  Reader preference dock (Still, Plain, Dim)
+     11  Scroll-triggered reveal
+     12  Float guard
+     13  Image arrival
+     14  Pointer-responsive light and tilt
+     15  Animated counters
+     16  Ambient layer (embers and compass rings)
+     17  Page classification and Bough accent
+     18  Header subtitle
+     19  Article closing line
+     20  Theme transition veil
+     21  Asset fallback detection
+     22  Idle dimming and hidden-tab pause
+     23  Contents tracking
+     99  Start
    ===================================================================== */
-/* global mw, jQuery */
-(function ($, mw, window, document) {
-    'use strict';
+;(function (window, document, $, mw) {
+	'use strict';
 
-    if (!$ || !mw || !mw.loader || !mw.config || window.IgdrasylCommonJSLoaded) {
-        return;
-    }
-    window.IgdrasylCommonJSLoaded = true;
+	/* =================================================================
+	   00  GUARD, CONFIGURATION AND HELPERS
+	   ================================================================= */
+	if (!window || !document || window.igdrasylLoaded) {
+		return;
+	}
+	window.igdrasylLoaded = true;
 
-    /* Switch any optional enhancement off here without removing its code. */
-    var IG = {
-        newPageButton: true,
-        backToTop: true,
-        readingProgress: true,
-        sectionPermalinks: true,
-        interactiveSpoilers: true,
-        collapsiblePanels: true,
-        searchableTables: true,
-        codeCopyButtons: true,
-        stillnessToggle: true,
-        scrollReveal: true,
-        floatGuard: true,
-        imageArrival: true,
-        spotlight: true,
-        tilt: true,
-        counters: true,
-        cipher: true,
-        celestial: true,
-        parallax: true,
-        atmosphere: true,
-        backToTopAfter: 520,
-        atmosphereMinWidth: 900,
-        stillnessKey: 'igdrasyl-stillness'
-    };
+	var CONFIG = {
+		features: {
+			toolbar: true,
+			createDialog: true,
+			toTop: true,
+			progress: true,
+			permalinks: true,
+			spoilers: true,
+			navboxes: true,
+			tableFilter: true,
+			codeCopy: true,
+			dock: true,
+			reveal: true,
+			floatGuard: true,
+			imageArrival: true,
+			pointer: true,
+			counters: true,
+			ambient: true,
+			bough: true,
+			subtitle: true,
+			closingLine: true,
+			themeVeil: true,
+			assets: true,
+			idle: true,
+			tocTrack: true
+		},
 
-    var html = document.documentElement;
-    html.classList.add('ig-js');
+		storageKey: 'ig-prefs',
+		toTopThreshold: 600,
+		idleAfterMs: 120000,
+		floatMinTextWidth: 260,
+		emberCount: 16,
+		ambientMinWidth: 760,
+		tiltMaxDeg: 6,
+		counterDurationMs: 1400,
+		imageGraceMs: 8000,
 
-    /* Stillness is applied before anything else so nothing flickers into motion. */
-    function readStillness() {
-        try { return window.localStorage.getItem(IG.stillnessKey) === '1'; } catch (ignore) { return false; }
-    }
-    function writeStillness(on) {
-        try { window.localStorage.setItem(IG.stillnessKey, on ? '1' : '0'); } catch (ignore) { /* private mode */ }
-    }
-    if (readStillness()) { html.classList.add('ig-still'); }
+		/* Elements that reveal automatically as they scroll into view,
+		   in addition to anything given .ig-reveal or .ig-stagger. */
+		autoReveal: [
+			'.ig-card', '.ig-tile', '.ig-panel', '.ig-feature', '.ig-stat',
+			'.ig-tl', '.ig-notice', '.ig-quote', '.ig-detail', '.ig-series',
+			'.ig-bough', '.ig-mstat', '.ig-power', '.ig-people', '.ig-age',
+			'.ig-atlas__theater', '.ig-roster__item', '.ig-compare', '.ig-splash'
+		],
 
-    mw.loader.using(['mediawiki.util']).then(function () {
-        $(function () {
-            var isArticleView = mw.config.get('wgAction') === 'view' &&
-                Number(mw.config.get('wgNamespaceNumber')) >= 0;
-            var reducedMotionQuery = window.matchMedia ?
-                window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-            var finePointer = window.matchMedia ?
-                window.matchMedia('(hover: hover) and (pointer: fine)').matches : false;
-            var createPageUrl = mw.util.getUrl('Special:CreatePage');
-            var root = getArticleRoot();
-            var progressBar = null;
-            var topButton = null;
-            var scrollQueued = false;
-            var lastHeaderCheck = 0;
-            var revealObserver = null;
-            var seenObserver = null;
-            var guardTimer = null;
-            var parallaxNodes = [];
-            var atmosphere = null;
+		/* Pointer light (writes --ig-mx / --ig-my) and tilt targets */
+		lightTargets: '.ig-card, .ig-glow, .ig-torch, .ig-torch-border, .ig-bough, .ig-tile, .ig-power',
+		tiltTargets: '.ig-tilt, .ig-bough, .ig-splash',
 
-            if (mw.config.get('wgIsMainPage')) { html.classList.add('ig-mainpage'); }
-            html.setAttribute('data-ig-ns', String(mw.config.get('wgNamespaceNumber')));
+		/* The four Boughs. Labels must match MediaWiki:Wiki-navigation.
+		   Categories are matched exactly (case-insensitive) against the
+		   page's categories; add approved category names as the wiki
+		   grows. Infobox types follow the approved information
+		   architecture (Implementation directive §06). */
+		boughs: {
+			characters: {
+				label: 'Characters',
+				categories: ['Characters'],
+				infoboxTypes: ['character', 'esper']
+			},
+			locations: {
+				label: 'Locations',
+				categories: ['Locations'],
+				infoboxTypes: ['location', 'world', 'continent', 'ocean', 'river', 'sovereign', 'dungeon', 'tower', 'celestial']
+			},
+			species: {
+				label: 'Species',
+				categories: ['Species'],
+				infoboxTypes: ['species']
+			},
+			lore: {
+				label: 'Lore',
+				categories: ['Lore'],
+				infoboxTypes: ['deity', 'principle', 'supernatural', 'remnant', 'resource', 'hazard', 'era', 'event',
+					'doctrine', 'organization', 'artifact', 'discipline', 'ability', 'class', 'material', 'equipment', 'publication']
+			}
+		},
 
-            function element(tag, className, text) {
-                var node = document.createElement(tag);
-                if (className) { node.className = className; }
-                if (typeof text === 'string') { node.textContent = text; }
-                return node;
-            }
+		/* Approved text only. Leave empty until the creator supplies it;
+		   empty entries are simply not shown. */
+		subtitles: {
+			characters: '',
+			locations: '',
+			species: '',
+			lore: ''
+		},
+		closingLines: {
+			characters: '',
+			locations: '',
+			species: '',
+			lore: '',
+			fallback: ''
+		},
 
-            function each(list, fn) {
-                Array.prototype.forEach.call(list || [], fn);
-            }
+		/* Site assets checked for fallback presentation */
+		assets: {
+			'ig-no-wordmark': 'Wordmark.png',
+			'ig-no-banner': 'Banner.jpg',
+			'ig-no-seal': 'Seal.png'
+		}
+	};
 
-            function getArticleRoot() {
-                return document.querySelector('.page-content .mw-parser-output') ||
-                    document.querySelector('.page-content');
-            }
+	var body = document.body;
+	var root = document.documentElement;
+	var hasIO = typeof window.IntersectionObserver === 'function';
+	var hasMO = typeof window.MutationObserver === 'function';
+	var mqReduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+	var mqHover = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+	var prefs = { still: false, plain: false, dim: false };
 
-            function motionAllowed() {
-                var reduced = reducedMotionQuery ? reducedMotionQuery.matches : false;
-                return !reduced && !html.classList.contains('ig-still');
-            }
+	function cfg(key) {
+		return mw && mw.config ? mw.config.get(key) : null;
+	}
 
-            function notice(message) {
-                if (typeof mw.notify === 'function') {
-                    mw.notify(message, { title: 'Igdrasyl', autoHide: true });
-                }
-            }
+	function on(el, type, fn, opts) {
+		if (el && el.addEventListener) {
+			el.addEventListener(type, fn, opts || false);
+		}
+	}
 
-            function insideInfobox(node) {
-                return !!(node.closest && node.closest('.portable-infobox'));
-            }
+	function qsa(sel, scope) {
+		return Array.prototype.slice.call((scope || document).querySelectorAll(sel));
+	}
 
-            /* Only approved fonts, through the --ig-font-* tokens. */
-            function addEnhancementStyles() {
-                if (document.getElementById('ig-commonjs-styles')) { return; }
-                var styles = element('style');
-                styles.id = 'ig-commonjs-styles';
-                styles.textContent = [
-                    '.fandom-sticky-header .ig-sticky-newpage{height:32px;margin-right:5px;padding:3px 10px 0;min-width:34px;justify-content:center;}',
-                    '.fandom-sticky-header .ig-sticky-newpage__label{display:none;}',
-                    '.fandom-sticky-header .ig-sticky-newpage__icon{font-size:21px;line-height:1;}',
-                    '.ig-reading-progress{position:fixed;left:0;bottom:0;z-index:21;width:100%;height:3px;pointer-events:none;opacity:0;transition:opacity .2s ease;}',
-                    '.ig-reading-progress.is-visible{opacity:1;}',
-                    '.ig-reading-progress__fill{height:100%;width:100%;transform:scaleX(0);transform-origin:left center;background:linear-gradient(90deg,var(--ig-gihon),var(--ig-root-gold),var(--ig-gihon));box-shadow:0 0 5px var(--ig-glow);}',
-                    '.ig-section-permalink{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;min-width:25px;min-height:25px;margin-left:9px;padding:0 4px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--ig-text-mute);font:600 15px/1 var(--ig-font-ui);cursor:pointer;opacity:.56;}',
-                    '.page-content h2:hover .ig-section-permalink,.page-content h3:hover .ig-section-permalink,.ig-section-permalink:focus-visible{opacity:1;color:var(--ig-accent-hot);border-color:var(--ig-edge);}',
-                    '.ig-section-permalink:focus-visible,.ig-code-copy:focus-visible,.ig-table-filter__input:focus-visible{outline:2px solid var(--ig-accent-hot);outline-offset:2px;}',
-                    '.ig-code-wrap{position:relative;}',
-                    '.ig-code-copy{position:absolute;top:7px;right:7px;z-index:1;padding:5px 9px;background:var(--ig-surface-2);color:var(--ig-accent-hot);border:1px solid var(--ig-edge);border-radius:3px;font:600 11px/1.3 var(--ig-font-ui);cursor:pointer;}',
-                    '.ig-code-copy:hover{background:var(--ig-accent);color:var(--ig-on-accent);}',
-                    '.ig-table-filter{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:13px 0 6px;padding:9px 11px;background:var(--ig-surface-2);border:1px solid var(--ig-edge);}',
-                    '.ig-table-filter__label{color:var(--ig-text-dim);font:600 12px/1.4 var(--ig-font-ui);letter-spacing:.04em;}',
-                    '.ig-table-filter__input{flex:1 1 175px;min-width:100px;padding:7px 9px;background:var(--ig-surface);color:var(--ig-text);border:1px solid var(--ig-line-strong);border-radius:2px;font:400 13px/1.3 var(--ig-font-ui);}',
-                    '.ig-table-filter__count{color:var(--ig-text-mute);font:400 12px/1.3 var(--ig-font-meta);}',
-                    '.ig-spoiler[data-ig-spoiler-ready="1"]:focus-visible{outline:2px solid var(--ig-accent-hot);outline-offset:3px;}',
-                    '.ig-accordion__head[role="button"]:focus-visible,.ig-navbox__head[role="button"]:focus-visible,.ig-spoiler-panel__head[role="button"]:focus-visible{outline:2px solid var(--ig-accent-hot);outline-offset:-3px;}',
-                    '.ig-js-collapsed > .ig-accordion__content,.ig-js-collapsed > .ig-spoiler-panel__content,.ig-js-collapsed > .ig-navbox__content,.ig-js-collapsed > .ig-navbox__row,.ig-js-collapsed > .ig-navbox__above,.ig-js-collapsed > .ig-navbox__below{display:none!important;}',
-                    '.ig-sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}',
-                    '@media print{.ig-reading-progress,.ig-section-permalink,.ig-code-copy,.ig-table-filter{display:none!important;}}',
-                    '@media (prefers-reduced-motion:reduce){.ig-reading-progress,.ig-section-permalink{transition:none!important;}}'
-                ].join('\n');
-                (document.head || document.documentElement).appendChild(styles);
-            }
+	function qs(sel, scope) {
+		return (scope || document).querySelector(sel);
+	}
 
-            /* 01. "New Page" joins Fandom's existing header shortcut tools,
-               in both the community header and the sticky header. */
-            function addNewPageButton() {
-                if (!IG.newPageButton || !mw.config.get('wgUserName')) { return; }
-                var hosts = document.querySelectorAll(
-                    '.fandom-community-header .wiki-tools, ' +
-                    '.fandom-sticky-header .wiki-tools'
-                );
-                /* Fallback for older desktop layouts without header shortcuts. */
-                if (!hosts.length) {
-                    hosts = document.querySelectorAll('.page-header__actions');
-                }
-                each(hosts, function (host, index) {
-                    if (host.querySelector('.ig-sticky-newpage')) { return; }
-                    var link = element('a', 'ig-sticky-newpage');
-                    link.id = 'ig-newpage-shortcut-' +
-                        (host.closest('.fandom-sticky-header') ? 'sticky' :
-                            host.closest('.fandom-community-header') ? 'community' : 'page-' + index);
-                    link.href = createPageUrl;
-                    link.title = 'Create a new article on Igdrasyl';
-                    link.setAttribute('aria-label', 'Create a new page');
-                    var icon = element('span', 'ig-sticky-newpage__icon', '+');
-                    icon.setAttribute('aria-hidden', 'true');
-                    var label = element('span', 'ig-sticky-newpage__label', 'New Page');
-                    link.appendChild(icon);
-                    link.appendChild(label);
-                    host.insertBefore(link, host.firstChild);
-                });
-            }
+	function make(tag, cls, attrs) {
+		var el = document.createElement(tag);
+		var k;
+		if (cls) {
+			el.className = cls;
+		}
+		if (attrs) {
+			for (k in attrs) {
+				if (Object.prototype.hasOwnProperty.call(attrs, k)) {
+					if (k === 'text') {
+						el.textContent = attrs[k];
+					} else {
+						el.setAttribute(k, attrs[k]);
+					}
+				}
+			}
+		}
+		return el;
+	}
 
-            /* 02. Back to top, matching Common.css section 64. */
-            function addBackToTop() {
-                if (!IG.backToTop || topButton) { return; }
-                topButton = element('button', 'ig-back-to-top');
-                topButton.type = 'button';
-                topButton.id = 'ig-back-to-top';
-                topButton.title = 'Back to top';
-                topButton.setAttribute('aria-label', 'Back to top of the page');
-                var arrow = element('span', 'ig-back-to-top__arrow', '↑');
-                arrow.setAttribute('aria-hidden', 'true');
-                topButton.appendChild(arrow);
-                topButton.appendChild(element('span', 'ig-back-to-top__label', 'Top'));
-                topButton.addEventListener('click', function () {
-                    window.scrollTo({ top: 0, behavior: motionAllowed() ? 'smooth' : 'auto' });
-                });
-                document.body.appendChild(topButton);
-            }
+	function trim(t) {
+		return String(t == null ? '' : t).replace(/^[\s\uFEFF\xA0]+|[\s\uFEFF\xA0]+$/g, '');
+	}
 
-            /* 03. Thin reading progress line along the bottom of the viewport. */
-            function addReadingProgress() {
-                if (!IG.readingProgress || !isArticleView || progressBar || !root) { return; }
-                progressBar = element('div', 'ig-reading-progress');
-                progressBar.setAttribute('aria-hidden', 'true');
-                progressBar.appendChild(element('div', 'ig-reading-progress__fill'));
-                document.body.appendChild(progressBar);
-            }
+	function hasClass(el, c) {
+		return !!el && (' ' + el.className + ' ').indexOf(' ' + c + ' ') > -1;
+	}
 
-            function updateScrollUI() {
-                scrollQueued = false;
-                var y = window.pageYOffset || document.documentElement.scrollTop || 0;
-                var viewH = window.innerHeight || document.documentElement.clientHeight;
-                /* Re-attach if Fandom recreates its sticky header after scrolling. */
-                if (IG.newPageButton && y > 100 && Date.now() - lastHeaderCheck > 1200) {
-                    lastHeaderCheck = Date.now();
-                    addNewPageButton();
-                }
-                if (topButton) {
-                    topButton.classList.toggle('is-visible', y > IG.backToTopAfter);
-                }
-                if (progressBar && root && document.documentElement.contains(root)) {
-                    var rect = root.getBoundingClientRect();
-                    var articleTop = rect.top + y;
-                    var articleEnd = rect.bottom + y - viewH * 0.6;
-                    var travel = Math.max(1, articleEnd - articleTop);
-                    var fraction = Math.max(0, Math.min(1, (y - articleTop) / travel));
-                    progressBar.firstChild.style.transform = 'scaleX(' + fraction.toFixed(4) + ')';
-                    progressBar.classList.toggle('is-visible', y > articleTop + 90);
-                }
-                updateParallax(viewH);
-            }
+	function addClass(el, c) {
+		if (el && el.classList) {
+			el.classList.add(c);
+		}
+	}
 
-            function onScroll() {
-                if (scrollQueued) { return; }
-                scrollQueued = true;
-                window.requestAnimationFrame(updateScrollUI);
-            }
+	function removeClass(el, c) {
+		if (el && el.classList) {
+			el.classList.remove(c);
+		}
+	}
 
-            /* Clipboard: modern API, with a legacy fallback. */
-            function copyText(value, button) {
-                function finish(ok) {
-                    if (!ok) { notice('Copy failed. Select the text and copy it by hand.'); return; }
-                    var original = button.textContent;
-                    button.textContent = 'Copied';
-                    window.setTimeout(function () { button.textContent = original; }, 1500);
-                }
-                if (window.navigator.clipboard && window.navigator.clipboard.writeText) {
-                    window.navigator.clipboard.writeText(value).then(function () {
-                        finish(true);
-                    }, function () {
-                        finish(fallbackCopy(value));
-                    });
-                } else {
-                    finish(fallbackCopy(value));
-                }
-            }
+	function toggleClass(el, c, state) {
+		if (el && el.classList) {
+			if (state) {
+				el.classList.add(c);
+			} else {
+				el.classList.remove(c);
+			}
+		}
+	}
 
-            function fallbackCopy(value) {
-                var field = element('textarea');
-                field.value = value;
-                field.setAttribute('readonly', '');
-                field.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
-                document.body.appendChild(field);
-                field.select();
-                var ok = false;
-                try { ok = document.execCommand('copy'); } catch (ignore) { ok = false; }
-                if (field.parentNode) { field.parentNode.removeChild(field); }
-                return ok;
-            }
+	function motionAllowed() {
+		return !(mqReduce && mqReduce.matches) && !prefs.still;
+	}
 
-            /* 04. Copy accurate deep links from headings, without replacing [edit]. */
-            function addSectionPermalinks(scope) {
-                if (!IG.sectionPermalinks) { return; }
-                each(scope.querySelectorAll('h2, h3'), function (heading) {
-                    if (!heading.closest('.page-content') || insideInfobox(heading)) { return; }
-                    if (heading.querySelector('.ig-section-permalink')) { return; }
-                    var headline = heading.querySelector('.mw-headline[id]');
-                    var id = headline ? headline.id : heading.id;
-                    if (!id) { return; }
-                    var button = element('button', 'ig-section-permalink', '§');
-                    button.type = 'button';
-                    button.title = 'Copy link to this section';
-                    button.setAttribute('aria-label', 'Copy link to section: ' +
-                        (headline || heading).textContent.trim());
-                    button.addEventListener('click', function () {
-                        var url = window.location.href.split('#')[0] + '#' + encodeURIComponent(id);
-                        copyText(url, button);
-                    });
-                    heading.appendChild(button);
-                });
-            }
+	function decorationAllowed() {
+		return motionAllowed() && !prefs.plain;
+	}
 
-            /* 05. Spoilers: click, Enter or Space to reveal; again to conceal. */
-            function addInteractiveSpoilers(scope) {
-                if (!IG.interactiveSpoilers) { return; }
-                each(scope.querySelectorAll('.ig-spoiler'), function (spoiler) {
-                    if (spoiler.getAttribute('data-ig-spoiler-ready') || spoiler.hasAttribute('data-ig-no-reveal')) { return; }
-                    if (spoiler.querySelector('button,a,input,select,textarea')) { return; }
-                    spoiler.setAttribute('data-ig-spoiler-ready', '1');
-                    if (!spoiler.hasAttribute('tabindex')) { spoiler.tabIndex = 0; }
-                    spoiler.setAttribute('role', 'button');
-                    spoiler.setAttribute('aria-label', 'Reveal or conceal spoiler');
-                    spoiler.setAttribute('aria-pressed', spoiler.classList.contains('ig-spoiler-revealed') ? 'true' : 'false');
-                    function toggleSpoiler() {
-                        var open = spoiler.classList.toggle('ig-spoiler-revealed');
-                        spoiler.setAttribute('aria-pressed', open ? 'true' : 'false');
-                    }
-                    spoiler.addEventListener('click', toggleSpoiler);
-                    spoiler.addEventListener('keydown', function (event) {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            toggleSpoiler();
-                        }
-                    });
-                });
-            }
+	function content() {
+		return qs('#mw-content-text .mw-parser-output') || qs('.mw-parser-output');
+	}
 
-            /* 06. Igdrasyl accordions, navboxes and spoiler panels.
-               Respects MediaWiki's native mw-collapsible when present. */
-            function addCollapsiblePanels(scope) {
-                if (!IG.collapsiblePanels) { return; }
-                var configs = [
-                    ['.ig-accordion', '.ig-accordion__head', '.ig-accordion__content'],
-                    ['.ig-spoiler-panel', '.ig-spoiler-panel__head', '.ig-spoiler-panel__content'],
-                    ['.ig-navbox', '.ig-navbox__head', '.ig-navbox__content,.ig-navbox__row,.ig-navbox__above,.ig-navbox__below']
-                ];
-                configs.forEach(function (config) {
-                    each(scope.querySelectorAll(config[0]), function (panel) {
-                        if (panel.getAttribute('data-ig-toggle-ready')) { return; }
-                        var head = panel.querySelector(config[1]);
-                        if (!head || head.closest(config[0]) !== panel) { return; }
-                        var children = Array.prototype.filter.call(panel.children, function (node) {
-                            return node.matches(config[2]);
-                        });
-                        if (!children.length) { return; }
-                        panel.setAttribute('data-ig-toggle-ready', '1');
-                        if (!head.matches('button')) {
-                            head.setAttribute('role', 'button');
-                            head.setAttribute('tabindex', '0');
-                        }
-                        head.setAttribute('aria-expanded', panel.classList.contains('mw-collapsed') ? 'false' : 'true');
-                        var usesNative = panel.classList.contains('mw-collapsible');
-                        if (!usesNative && panel.classList.contains('mw-collapsed')) {
-                            panel.classList.add('ig-js-collapsed');
-                        }
-                        function sync() {
-                            head.setAttribute('aria-expanded', panel.classList.contains('mw-collapsed') ? 'false' : 'true');
-                            scheduleFloatGuard();
-                        }
-                        function toggle() {
-                            if (usesNative) {
-                                var nativeLink = panel.querySelector('.mw-collapsible-toggle a, .mw-collapsible-toggle button');
-                                if (nativeLink) {
-                                    nativeLink.click();
-                                    window.setTimeout(sync, 0);
-                                    return;
-                                }
-                            }
-                            var collapsed = panel.classList.toggle('mw-collapsed');
-                            panel.classList.toggle('ig-js-collapsed', collapsed);
-                            sync();
-                        }
-                        head.addEventListener('click', function (event) {
-                            if (event.target !== head && event.target.closest('a,button,input,select,textarea')) { return; }
-                            toggle();
-                        });
-                        head.addEventListener('keydown', function (event) {
-                            if (event.key !== 'Enter' && event.key !== ' ') { return; }
-                            if (event.target !== head || head.matches('button')) { return; }
-                            event.preventDefault();
-                            toggle();
-                        });
-                    });
-                });
-            }
+	function rafThrottle(fn) {
+		var queued = false;
+		var lastArgs = null;
+		var raf = window.requestAnimationFrame || function (cb) { return window.setTimeout(cb, 16); };
+		return function () {
+			lastArgs = arguments;
+			if (!queued) {
+				queued = true;
+				raf(function () {
+					queued = false;
+					fn.apply(null, lastArgs);
+				});
+			}
+		};
+	}
 
-            /* 07. Opt-in table search: add data-ig-filterable to any wiki table.
-               Does not modify rows, their content or the page source. */
-            function addSearchableTables(scope) {
-                if (!IG.searchableTables) { return; }
-                each(scope.querySelectorAll('table[data-ig-filterable], table.ig-filterable'), function (table) {
-                    if (table.getAttribute('data-ig-filter-ready')) { return; }
-                    var rows = Array.prototype.filter.call(table.querySelectorAll('tbody tr'), function (row) {
-                        return !!row.querySelector('td');
-                    });
-                    if (!rows.length) { return; }
-                    table.setAttribute('data-ig-filter-ready', '1');
-                    var bar = element('div', 'ig-table-filter');
-                    var id = 'ig-table-search-' + Math.random().toString(36).slice(2, 9);
-                    var label = element('label', 'ig-table-filter__label', 'Search this table');
-                    label.htmlFor = id;
-                    var input = element('input', 'ig-table-filter__input');
-                    input.id = id;
-                    input.type = 'search';
-                    input.placeholder = 'Filter entries…';
-                    input.autocomplete = 'off';
-                    var counter = element('span', 'ig-table-filter__count', rows.length + ' entries');
-                    counter.setAttribute('aria-live', 'polite');
-                    bar.appendChild(label);
-                    bar.appendChild(input);
-                    bar.appendChild(counter);
-                    table.parentNode.insertBefore(bar, table);
-                    input.addEventListener('input', function () {
-                        var term = input.value.trim().toLocaleLowerCase();
-                        var shown = 0;
-                        rows.forEach(function (row) {
-                            var match = !term || row.textContent.toLocaleLowerCase().indexOf(term) !== -1;
-                            row.hidden = !match;
-                            row.style.display = match ? '' : 'none';
-                            if (match) { shown++; }
-                        });
-                        counter.textContent = shown + ' / ' + rows.length + ' entries';
-                        scheduleFloatGuard();
-                    });
-                });
-            }
+	function storageGet() {
+		try {
+			var raw = window.localStorage.getItem(CONFIG.storageKey);
+			return raw ? JSON.parse(raw) : null;
+		} catch (e) {
+			return null;
+		}
+	}
 
-            /* 08. Copy buttons on preformatted examples. */
-            function addCodeCopyButtons(scope) {
-                if (!IG.codeCopyButtons) { return; }
-                each(scope.querySelectorAll('pre'), function (pre) {
-                    if (!pre.closest('.page-content')) { return; }
-                    if (pre.getAttribute('data-ig-code-ready') || pre.closest('.mw-highlight')) { return; }
-                    if (!pre.textContent.trim() || pre.closest('form, .mw-editform')) { return; }
-                    pre.setAttribute('data-ig-code-ready', '1');
-                    var wrapper = element('div', 'ig-code-wrap');
-                    pre.parentNode.insertBefore(wrapper, pre);
-                    wrapper.appendChild(pre);
-                    var copy = element('button', 'ig-code-copy', 'Copy');
-                    copy.type = 'button';
-                    copy.setAttribute('aria-label', 'Copy this code block');
-                    copy.addEventListener('click', function () { copyText(pre.textContent, copy); });
-                    wrapper.appendChild(copy);
-                });
-            }
+	function storageSet(obj) {
+		try {
+			window.localStorage.setItem(CONFIG.storageKey, JSON.stringify(obj));
+			return true;
+		} catch (e) {
+			return false;
+		}
+	}
 
-            /* 09. Stillness toggle: quiets the whole archive for this reader. */
-            function addStillnessToggle() {
-                if (!IG.stillnessToggle || document.getElementById('ig-ambience-toggle')) { return; }
-                if (mw.config.get('wgAction') !== 'view') { return; }
-                var button = element('button', 'ig-ambience-toggle');
-                button.type = 'button';
-                button.id = 'ig-ambience-toggle';
-                var mark = element('span', 'ig-ambience-toggle__mark', '✦');
-                mark.setAttribute('aria-hidden', 'true');
-                var label = element('span', 'ig-ambience-toggle__label');
-                button.appendChild(mark);
-                button.appendChild(label);
-                function render() {
-                    var still = html.classList.contains('ig-still');
-                    label.textContent = still ? 'Wake the archive' : 'Still the archive';
-                    button.title = still ? 'Turn animations back on' : 'Turn animations off';
-                    button.setAttribute('aria-pressed', still ? 'true' : 'false');
-                    button.setAttribute('aria-label', still ? 'Animations are off. Turn them on.' : 'Animations are on. Turn them off.');
-                }
-                button.addEventListener('click', function () {
-                    var still = !html.classList.contains('ig-still');
-                    html.classList.toggle('ig-still', still);
-                    writeStillness(still);
-                    render();
-                    if (still) {
-                        stopAtmosphere();
-                        resetTilts();
-                    } else {
-                        startAtmosphere();
-                    }
-                });
-                render();
-                document.body.appendChild(button);
-            }
+	/* Toast messages (copy confirmations and similar) */
+	var toastEl = null;
+	var toastTimer = null;
+	function toast(message, isError) {
+		if (!toastEl) {
+			toastEl = make('div', 'ig-toast', { role: 'status', 'aria-live': 'polite' });
+			body.appendChild(toastEl);
+		}
+		toastEl.textContent = message;
+		toggleClass(toastEl, 'is-error', !!isError);
+		addClass(toastEl, 'is-shown');
+		window.clearTimeout(toastTimer);
+		toastTimer = window.setTimeout(function () {
+			removeClass(toastEl, 'is-shown');
+		}, 2200);
+	}
 
-            /* One shared observer for "do this once, the first time it is seen". */
-            function whenSeen(node, callback) {
-                if (!('IntersectionObserver' in window)) { callback(node); return; }
-                if (!seenObserver) {
-                    seenObserver = new window.IntersectionObserver(function (entries) {
-                        entries.forEach(function (entry) {
-                            if (!entry.isIntersecting) { return; }
-                            seenObserver.unobserve(entry.target);
-                            var list = entry.target.igSeenCallbacks || [];
-                            entry.target.igSeenCallbacks = [];
-                            list.forEach(function (fn) { fn(entry.target); });
-                        });
-                    }, { rootMargin: '0px 0px -6% 0px', threshold: 0 });
-                }
-                node.igSeenCallbacks = node.igSeenCallbacks || [];
-                node.igSeenCallbacks.push(callback);
-                seenObserver.observe(node);
-            }
+	/* Clipboard with a textarea fallback; never assumes success */
+	function copyText(text, done) {
+		function fallback() {
+			var ok = false;
+			var ta = make('textarea', 'ig-sr-only');
+			ta.value = text;
+			ta.setAttribute('readonly', '');
+			body.appendChild(ta);
+			ta.select();
+			try {
+				ok = document.execCommand('copy');
+			} catch (e) {
+				ok = false;
+			}
+			body.removeChild(ta);
+			done(ok);
+		}
+		if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) {
+			window.navigator.clipboard.writeText(text).then(function () {
+				done(true);
+			}, fallback);
+		} else {
+			fallback();
+		}
+	}
 
-            /* 10. Scroll reveal. Nothing is hidden unless the observer exists
-               and motion is allowed, so content can never be stranded unseen. */
-            var REVEAL_SELECTOR = [
-                'h2:not(.pi-title):not(.pi-header)',
-                '.ig-card', '.ig-roster__item', '.ig-feature', '.ig-document',
-                '.ig-timeline__entry', '.ig-relic-panel', '.ig-figure', '.thumb',
-                'figure', '.ig-pullquote', '.ig-quote', 'blockquote', '.ig-callout',
-                '.ig-organization', '.ig-location', '.ig-starfield', '.ig-grief',
-                '.ig-threads', '.ig-directory-tile', '.ig-character-gallery__item',
-                '.ig-stats', '.ig-labors > li', '.ig-verdict', '.ig-image-strip',
-                '.ig-map-panel', '.ig-conversation', 'table.wikitable', '[data-ig-reveal]'
-            ].join(',');
-            var STAGGER_PARENTS = '.ig-card-grid,.ig-roster,.ig-directory-grid,.ig-character-gallery,.ig-labors,.ig-figure-row,[data-ig-stagger]';
+	/* Scroll lock limited to the lifetime of a modal */
+	function lockScroll(state) {
+		if (state) {
+			var gap = window.innerWidth - root.clientWidth;
+			body.style.setProperty('--ig-scrollbar-gap', (gap > 0 ? gap : 0) + 'px');
+			addClass(body, 'ig-scroll-locked');
+		} else {
+			removeClass(body, 'ig-scroll-locked');
+			body.style.removeProperty('--ig-scrollbar-gap');
+		}
+	}
 
-            function addScrollReveal(scope) {
-                if (!IG.scrollReveal || !isArticleView || !motionAllowed()) { return; }
-                if (!('IntersectionObserver' in window)) { return; }
-                var area = (scope === document) ? root : scope;
-                if (!area || !area.querySelectorAll) { return; }
-                if (!revealObserver) {
-                    revealObserver = new window.IntersectionObserver(function (entries) {
-                        entries.forEach(function (entry) {
-                            if (!entry.isIntersecting) { return; }
-                            entry.target.classList.add('is-revealed');
-                            revealObserver.unobserve(entry.target);
-                        });
-                    }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
-                }
-                each(area.querySelectorAll(REVEAL_SELECTOR), function (node) {
-                    if (node.classList.contains('ig-reveal') || node.hasAttribute('data-ig-no-reveal')) { return; }
-                    if (insideInfobox(node) || node.closest('.navbox, .ig-navbox, .ig-no-motion')) { return; }
-                    if (node.parentElement && node.parentElement.closest('.ig-reveal')) { return; }
-                    if (node.matches('.tright, .ig-figure--right, figure.mw-halign-right')) {
-                        node.classList.add('ig-reveal--right');
-                    } else if (node.matches('.tleft, .ig-figure--left, figure.mw-halign-left')) {
-                        node.classList.add('ig-reveal--left');
-                    } else if (node.matches('.ig-figure, .thumb, figure, .ig-starfield, .ig-relic-panel')) {
-                        node.classList.add('ig-reveal--bloom');
-                    }
-                    /* data-ig-reveal="left|right|bloom" picks a direction by hand. */
-                    var wanted = node.getAttribute('data-ig-reveal');
-                    if (wanted === 'left' || wanted === 'right' || wanted === 'bloom') {
-                        node.classList.add('ig-reveal--' + wanted);
-                    }
-                    var parent = node.parentElement;
-                    if (parent && parent.matches(STAGGER_PARENTS)) {
-                        var index = Array.prototype.indexOf.call(parent.children, node);
-                        node.style.setProperty('--ig-reveal-delay', ((index % 8) * 0.07).toFixed(2) + 's');
-                    }
-                    node.classList.add('ig-reveal');
-                    revealObserver.observe(node);
-                });
-                html.classList.add('ig-reveal-ready');
-            }
+	/* Shared IntersectionObserver for one-time "is-visible" marking */
+	var revealObserver = null;
+	var revealCallbacks = [];
+	function whenVisible(el, cb, margin) {
+		if (!hasIO) {
+			cb(el);
+			return;
+		}
+		if (!revealObserver) {
+			revealObserver = new window.IntersectionObserver(function (entries) {
+				var i, entry, j;
+				for (i = 0; i < entries.length; i++) {
+					entry = entries[i];
+					if (entry.isIntersecting) {
+						revealObserver.unobserve(entry.target);
+						for (j = revealCallbacks.length - 1; j >= 0; j--) {
+							if (revealCallbacks[j].el === entry.target) {
+								revealCallbacks[j].cb(entry.target);
+								revealCallbacks.splice(j, 1);
+							}
+						}
+					}
+				}
+			}, { rootMargin: margin || '0px 0px -8% 0px', threshold: 0.08 });
+		}
+		revealCallbacks.push({ el: el, cb: cb });
+		revealObserver.observe(el);
+	}
 
-            /* 11. Float guard. Infoboxes may run the length of an article, but an
-               illustration belongs to its own section. When an article image from
-               one section would hang down into the next, the next heading clears it. */
-            var FLOAT_SELECTOR = '.tright,.tleft,figure.mw-halign-right,figure.mw-halign-left,' +
-                '.ig-figure--right,.ig-figure--left,.floatright,.floatleft';
+	/* =================================================================
+	   01  EDITORIAL TOOLBAR
+	   Shortcuts only; every target page enforces its own permissions.
+	   ================================================================= */
+	function initToolbar() {
+		var user = cfg('wgUserName');
+		var groups = cfg('wgUserGroups') || [];
+		var anchor = qs('.fandom-community-header .wiki-tools') || qs('.fandom-community-header__top-container');
+		var bar;
+		var articlePath = cfg('wgArticlePath') || '/wiki/$1';
+		function link(page) {
+			return articlePath.replace('$1', encodeURIComponent(page).replace(/%2F/g, '/').replace(/%3A/g, ':'));
+		}
+		if (!user || !anchor || qs('.ig-toolbar')) {
+			return;
+		}
+		bar = make('div', 'ig-toolbar', { role: 'toolbar', 'aria-label': 'Editor shortcuts' });
 
-            function floatSide(node) {
-                if (node.matches('.tleft, figure.mw-halign-left, .ig-figure--left, .floatleft')) { return 'left'; }
-                return 'right';
-            }
+		if (CONFIG.features.createDialog) {
+			var newBtn = make('button', 'ig-toolbar__btn', { type: 'button', text: 'New page' });
+			on(newBtn, 'click', function () {
+				openCreateDialog(newBtn);
+			});
+			bar.appendChild(newBtn);
+		}
+		if (groups.indexOf('sysop') > -1 || groups.indexOf('content-moderator') > -1) {
+			bar.appendChild(make('a', 'ig-toolbar__btn', {
+				href: link('MediaWiki:Wiki-navigation') + '?action=edit',
+				text: 'Navigation'
+			}));
+		}
+		bar.appendChild(make('a', 'ig-toolbar__btn', { href: link('Special:Upload'), text: 'Upload' }));
+		anchor.appendChild(bar);
+	}
 
-            function runFloatGuard() {
-                guardTimer = null;
-                if (!IG.floatGuard || !isArticleView) { return; }
-                root = getArticleRoot();
-                if (!root) { return; }
-                var floats = Array.prototype.filter.call(root.querySelectorAll(FLOAT_SELECTOR), function (node) {
-                    if (insideInfobox(node)) { return false; }
-                    var outer = node.parentElement && node.parentElement.closest(FLOAT_SELECTOR);
-                    return !outer && window.getComputedStyle(node).cssFloat !== 'none';
-                });
-                var headings = Array.prototype.filter.call(root.querySelectorAll('h2'), function (heading) {
-                    return !insideInfobox(heading) && !heading.closest('.navbox, .ig-navbox, .ig-card, .ig-feature');
-                });
-                headings.forEach(function (heading) {
-                    var box = heading.closest('.mw-heading') || heading;
-                    box.classList.remove('ig-clear-right', 'ig-clear-left');
-                });
-                if (!floats.length) { return; }
-                headings.forEach(function (heading) {
-                    var box = heading.closest('.mw-heading') || heading;
-                    var top = box.getBoundingClientRect().top;
-                    floats.forEach(function (fig) {
-                        /* Only images that come before this heading in the page. */
-                        if (!(fig.compareDocumentPosition(box) & 4)) { return; }
-                        if (fig.getBoundingClientRect().bottom > top + 1) {
-                            box.classList.add(floatSide(fig) === 'left' ? 'ig-clear-left' : 'ig-clear-right');
-                            top = box.getBoundingClientRect().top;
-                        }
-                    });
-                });
-            }
+	/* =================================================================
+	   02  PAGE CREATION DIALOG
+	   Title input, existing-title check through the wiki API, editor
+	   choice, confirm and cancel. Escape closes; focus is contained and
+	   restored; scroll lock is released on every exit path.
+	   ================================================================= */
+	var dialog = null;
+	var dialogReturn = null;
 
-            function scheduleFloatGuard() {
-                if (!IG.floatGuard) { return; }
-                if (guardTimer) { window.clearTimeout(guardTimer); }
-                guardTimer = window.setTimeout(runFloatGuard, 120);
-            }
+	function buildCreateDialog() {
+		var wrap = make('div', 'ig-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'ig-dialog-title' });
+		var panel = make('div', 'ig-dialog__panel');
+		var close = make('button', 'ig-dialog__close', { type: 'button', 'aria-label': 'Close' });
+		var title = make('h2', 'ig-dialog__title', { id: 'ig-dialog-title', text: 'Create a page' });
+		var field = make('label', 'ig-field', { 'for': 'ig-new-title' });
+		var input = make('input', 'ig-input', { id: 'ig-new-title', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'Exact page title' });
+		var editors = make('div', 'ig-radio-row', { role: 'radiogroup', 'aria-label': 'Editor' });
+		var srcLabel = make('label');
+		var srcRadio = make('input', '', { type: 'radio', name: 'ig-editor', value: 'source' });
+		var visLabel = make('label');
+		var visRadio = make('input', '', { type: 'radio', name: 'ig-editor', value: 'visual' });
+		var status = make('p', 'ig-dialog__status', { 'aria-live': 'polite' });
+		var actions = make('div', 'ig-dialog__actions');
+		var cancel = make('button', 'ig-btn ig-btn--secondary', { type: 'button', text: 'Cancel' });
+		var go = make('button', 'ig-btn', { type: 'button', text: 'Create' });
 
-            /* 12. Image arrival: images still loading fade in when ready. */
-            function addImageArrival(scope) {
-                if (!IG.imageArrival || !isArticleView) { return; }
-                var area = (scope === document) ? root : scope;
-                if (!area || !area.querySelectorAll) { return; }
-                each(area.querySelectorAll('img'), function (img) {
-                    if (img.getAttribute('data-ig-img-ready')) { return; }
-                    img.setAttribute('data-ig-img-ready', '1');
-                    if (img.complete || !motionAllowed()) { return; }
-                    img.classList.add('ig-img-pending');
-                    function arrive() {
-                        img.classList.remove('ig-img-pending');
-                        img.classList.add('ig-img-arrived');
-                        img.removeEventListener('load', arrive);
-                        img.removeEventListener('error', arrive);
-                    }
-                    img.addEventListener('load', arrive);
-                    img.addEventListener('error', arrive);
-                    /* Never leave an image invisible if the load event is missed. */
-                    window.setTimeout(arrive, 4000);
-                });
-            }
+		close.textContent = '✕';
+		field.appendChild(document.createTextNode('Page title'));
+		field.appendChild(input);
+		srcRadio.checked = true;
+		srcLabel.appendChild(srcRadio);
+		srcLabel.appendChild(document.createTextNode(' Source editor'));
+		visLabel.appendChild(visRadio);
+		visLabel.appendChild(document.createTextNode(' Visual editor'));
+		editors.appendChild(srcLabel);
+		editors.appendChild(visLabel);
+		actions.appendChild(cancel);
+		actions.appendChild(go);
+		panel.appendChild(close);
+		panel.appendChild(title);
+		panel.appendChild(field);
+		panel.appendChild(editors);
+		panel.appendChild(status);
+		panel.appendChild(actions);
+		wrap.appendChild(panel);
+		body.appendChild(wrap);
 
-            /* 13. Spotlight and tilt. */
-            var SPOT_SELECTOR = '.ig-card,.ig-roster__item,.ig-directory-tile,.ig-relic-panel,' +
-                '.ig-feature,.ig-character-gallery__item,.ig-spot,.ig-tilt-on';
-            var TILT_SELECTOR = '.ig-card,.ig-roster__item,.ig-directory-tile,.ig-character-gallery__item,.ig-tilt-on';
+		function setStatus(msg, kind) {
+			status.textContent = msg || '';
+			toggleClass(status, 'is-error', kind === 'error');
+			toggleClass(status, 'is-ok', kind === 'ok');
+		}
 
-            function resetTilts() {
-                each(document.querySelectorAll('.ig-tilt'), function (node) {
-                    node.style.removeProperty('--ig-rx');
-                    node.style.removeProperty('--ig-ry');
-                    node.classList.remove('is-tilting');
-                });
-            }
+		function normalise(t) {
+			return trim(String(t || '').replace(/_/g, ' ').replace(/\s+/g, ' '));
+		}
 
-            function addSpotlightAndTilt(scope) {
-                if (!finePointer || (!IG.spotlight && !IG.tilt)) { return; }
-                each(scope.querySelectorAll(SPOT_SELECTOR), function (node) {
-                    if (node.getAttribute('data-ig-spot-ready')) { return; }
-                    node.setAttribute('data-ig-spot-ready', '1');
-                    var canTilt = IG.tilt && node.matches(TILT_SELECTOR) && !node.closest('.ig-no-motion');
-                    if (canTilt) { node.classList.add('ig-tilt'); }
-                    var queued = false;
-                    var lastX = 0;
-                    var lastY = 0;
-                    function paint() {
-                        queued = false;
-                        var rect = node.getBoundingClientRect();
-                        if (!rect.width || !rect.height) { return; }
-                        var x = lastX - rect.left;
-                        var y = lastY - rect.top;
-                        if (IG.spotlight) {
-                            node.style.setProperty('--ig-mx', x.toFixed(0) + 'px');
-                            node.style.setProperty('--ig-my', y.toFixed(0) + 'px');
-                        }
-                        if (canTilt && motionAllowed()) {
-                            var ry = ((x / rect.width) - 0.5) * 7;
-                            var rx = (0.5 - (y / rect.height)) * 5;
-                            node.style.setProperty('--ig-rx', rx.toFixed(2) + 'deg');
-                            node.style.setProperty('--ig-ry', ry.toFixed(2) + 'deg');
-                            node.classList.add('is-tilting');
-                        }
-                    }
-                    node.addEventListener('mousemove', function (event) {
-                        lastX = event.clientX;
-                        lastY = event.clientY;
-                        if (!queued) {
-                            queued = true;
-                            window.requestAnimationFrame(paint);
-                        }
-                    });
-                    node.addEventListener('mouseleave', function () {
-                        if (!canTilt) { return; }
-                        node.classList.remove('is-tilting');
-                        node.style.removeProperty('--ig-rx');
-                        node.style.removeProperty('--ig-ry');
-                    });
-                });
-            }
+		function submit() {
+			var t = normalise(input.value);
+			var titleObj = null;
+			var editor = visRadio.checked ? 'visual' : 'source';
+			if (!t) {
+				setStatus('Enter a page title.', 'error');
+				input.setAttribute('aria-invalid', 'true');
+				input.focus();
+				return;
+			}
+			try {
+				titleObj = mw.Title ? mw.Title.newFromText(t) : null;
+			} catch (e) {
+				titleObj = null;
+			}
+			if (mw.Title && !titleObj) {
+				setStatus('That title contains characters a page title cannot use.', 'error');
+				input.setAttribute('aria-invalid', 'true');
+				return;
+			}
+			input.removeAttribute('aria-invalid');
+			setStatus('Checking whether the page exists…');
+			go.disabled = true;
 
-            /* 14. Counters: <span data-ig-count="1000">1,000</span> */
-            function addCounters(scope) {
-                if (!IG.counters) { return; }
-                each(scope.querySelectorAll('[data-ig-count]'), function (node) {
-                    if (node.getAttribute('data-ig-count-ready')) { return; }
-                    node.setAttribute('data-ig-count-ready', '1');
-                    var target = parseFloat(node.getAttribute('data-ig-count'));
-                    if (isNaN(target)) { return; }
-                    var decimals = parseInt(node.getAttribute('data-ig-decimals') || '0', 10) || 0;
-                    var finalText = node.textContent;
-                    function format(value) {
-                        return value.toLocaleString(undefined, {
-                            minimumFractionDigits: decimals,
-                            maximumFractionDigits: decimals
-                        });
-                    }
-                    whenSeen(node, function () {
-                        if (!motionAllowed()) { return; }
-                        var start = null;
-                        var duration = 1500;
-                        node.setAttribute('aria-label', finalText);
-                        function frame(now) {
-                            if (start === null) { start = now; }
-                            var t = Math.min(1, (now - start) / duration);
-                            var eased = 1 - Math.pow(1 - t, 3);
-                            node.textContent = format(target * eased);
-                            if (t < 1) {
-                                window.requestAnimationFrame(frame);
-                            } else {
-                                node.textContent = finalText;
-                                node.removeAttribute('aria-label');
-                            }
-                        }
-                        window.requestAnimationFrame(frame);
-                    });
-                });
-            }
+			mw.loader.using(['mediawiki.api']).then(function () {
+				return new mw.Api().get({
+					action: 'query',
+					titles: titleObj ? titleObj.getPrefixedText() : t,
+					formatversion: 2
+				});
+			}).then(function (data) {
+				var page = data && data.query && data.query.pages && data.query.pages[0];
+				var name = titleObj ? titleObj.getPrefixedText() : t;
+				go.disabled = false;
+				if (page && page.invalid) {
+					setStatus('That title is not valid on this wiki.', 'error');
+					return;
+				}
+				if (page && !page.missing) {
+					setStatus('A page with that title already exists. Choose another title or open the existing page.', 'error');
+					return;
+				}
+				setStatus('Opening the editor…', 'ok');
+				window.location.href = mw.util.getUrl(name, editor === 'visual' ? { veaction: 'edit' } : { action: 'edit' });
+			}, function () {
+				go.disabled = false;
+				setStatus('The title could not be checked (network or permission problem). Try again in a moment.', 'error');
+			});
+		}
 
-            /* 15. Cipher text: resolves from shifting glyphs once, when seen.
-               A hidden copy carries the true line for screen readers throughout. */
-            var CIPHER_GLYPHS = '◆◇✦✧⟡⋄∴∵⁂※⌖⌬';
-            function addCipher(scope) {
-                if (!IG.cipher) { return; }
-                each(scope.querySelectorAll('.ig-cipher'), function (node) {
-                    if (node.getAttribute('data-ig-cipher-ready')) { return; }
-                    node.setAttribute('data-ig-cipher-ready', '1');
-                    if (node.children.length) { return; } /* plain text lines only */
-                    var original = node.textContent;
-                    if (!original.trim()) { return; }
-                    whenSeen(node, function () {
-                        if (!motionAllowed()) { return; }
-                        var visible = element('span', '', original);
-                        visible.setAttribute('aria-hidden', 'true');
-                        var spoken = element('span', 'ig-sr-only', original);
-                        node.textContent = '';
-                        node.appendChild(visible);
-                        node.appendChild(spoken);
-                        node.classList.add('is-ciphering');
-                        var length = original.length;
-                        var start = null;
-                        var duration = Math.min(1800, 500 + length * 35);
-                        function frame(now) {
-                            if (start === null) { start = now; }
-                            var progress = Math.min(1, (now - start) / duration);
-                            var settled = Math.floor(progress * length);
-                            var out = '';
-                            for (var i = 0; i < length; i++) {
-                                var ch = original.charAt(i);
-                                if (i < settled || ch === ' ') {
-                                    out += ch;
-                                } else {
-                                    out += CIPHER_GLYPHS.charAt(Math.floor(Math.random() * CIPHER_GLYPHS.length));
-                                }
-                            }
-                            visible.textContent = out;
-                            if (progress < 1) {
-                                window.requestAnimationFrame(frame);
-                            } else {
-                                node.textContent = original;
-                                node.classList.remove('is-ciphering');
-                            }
-                        }
-                        window.requestAnimationFrame(frame);
-                    });
-                });
-            }
+		function closeDialog() {
+			removeClass(wrap, 'is-open');
+			lockScroll(false);
+			setStatus('');
+			go.disabled = false;
+			if (dialogReturn && dialogReturn.focus) {
+				dialogReturn.focus();
+			}
+		}
 
-            /* 16. Celestial readout, following the reader's own clock. */
-            var CELESTIAL = {
-                dawn: 'Heilon climbs out of the dark',
-                day: 'Heilon stands over the world',
-                dusk: 'Heilon sinks and the Named Fires wake',
-                night: 'Selûne holds the north, as she always has'
-            };
-            function celestialPhase() {
-                var hour = new Date().getHours();
-                if (hour >= 5 && hour < 8) { return 'dawn'; }
-                if (hour >= 8 && hour < 18) { return 'day'; }
-                if (hour >= 18 && hour < 21) { return 'dusk'; }
-                return 'night';
-            }
-            function updateCelestial(scope) {
-                if (!IG.celestial) { return; }
-                var phase = celestialPhase();
-                each((scope || document).querySelectorAll('.ig-celestial'), function (node) {
-                    node.setAttribute('data-ig-phase', phase);
-                    var label = node.querySelector('.ig-celestial__label');
-                    if (label && (!label.textContent.trim() || label.getAttribute('data-ig-auto') === '1')) {
-                        label.setAttribute('data-ig-auto', '1');
-                        label.textContent = CELESTIAL[phase];
-                    }
-                    if (!node.hasAttribute('role')) {
-                        node.setAttribute('role', 'img');
-                        node.setAttribute('aria-label', CELESTIAL[phase]);
-                    }
-                });
-            }
+		on(close, 'click', closeDialog);
+		on(cancel, 'click', closeDialog);
+		on(go, 'click', submit);
+		on(input, 'keydown', function (e) {
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				submit();
+			}
+		});
+		on(wrap, 'click', function (e) {
+			if (e.target === wrap) {
+				closeDialog();
+			}
+		});
+		on(document, 'keydown', function (e) {
+			if (e.key === 'Escape' && hasClass(wrap, 'is-open')) {
+				e.preventDefault();
+				closeDialog();
+			}
+		});
+		on(wrap, 'keydown', function (e) {
+			var focusables, first, last;
+			if (e.key === 'Tab') {
+				focusables = qsa('button:not([disabled]), input, a[href]', panel);
+				first = focusables[0];
+				last = focusables[focusables.length - 1];
+				if (e.shiftKey && document.activeElement === first) {
+					e.preventDefault();
+					last.focus();
+				} else if (!e.shiftKey && document.activeElement === last) {
+					e.preventDefault();
+					first.focus();
+				}
+			}
+		});
 
-            /* 17. Parallax: data-ig-parallax="0.15" drifts an element as you scroll. */
-            function collectParallax(scope) {
-                if (!IG.parallax) { return; }
-                each(scope.querySelectorAll('[data-ig-parallax]'), function (node) {
-                    if (node.getAttribute('data-ig-parallax-ready')) { return; }
-                    node.setAttribute('data-ig-parallax-ready', '1');
-                    var factor = parseFloat(node.getAttribute('data-ig-parallax'));
-                    if (isNaN(factor)) { return; }
-                    parallaxNodes.push({ node: node, factor: Math.max(-0.6, Math.min(0.6, factor)) });
-                });
-            }
-            function updateParallax(viewH) {
-                if (!parallaxNodes.length) { return; }
-                var allowed = motionAllowed();
-                parallaxNodes.forEach(function (item) {
-                    if (!allowed) { item.node.style.transform = ''; return; }
-                    var rect = item.node.getBoundingClientRect();
-                    if (rect.bottom < -200 || rect.top > viewH + 200) { return; }
-                    var offset = (rect.top + rect.height / 2 - viewH / 2) * item.factor;
-                    item.node.style.transform = 'translate3d(0,' + (-offset).toFixed(1) + 'px,0)';
-                });
-            }
+		return { el: wrap, input: input, close: closeDialog, setStatus: setStatus };
+	}
 
-            /* 18. The atmosphere layer. One canvas, behind the page frame.
-               Daybough: drifting green and gold leaves of Irminsul.
-               Nightbough: crimson leaves, rising Gihon motes, Selûne's fixed glow. */
-            function createAtmosphere() {
-                var canvas = element('canvas', 'ig-ambient');
-                canvas.setAttribute('aria-hidden', 'true');
-                var ctx = canvas.getContext && canvas.getContext('2d');
-                if (!ctx) { return null; }
-                var state = {
-                    canvas: canvas,
-                    ctx: ctx,
-                    leaves: [],
-                    motes: [],
-                    width: 0,
-                    height: 0,
-                    ratio: 1,
-                    running: false,
-                    frameId: 0,
-                    last: 0,
-                    time: 0,
-                    night: true
-                };
-                var DAY = ['rgba(93,140,110,', 'rgba(205,174,120,', 'rgba(128,158,96,', 'rgba(38,92,83,'];
-                var NIGHT = ['rgba(165,78,96,', 'rgba(138,58,78,', 'rgba(205,174,120,', 'rgba(183,97,115,'];
+	function openCreateDialog(returnTo) {
+		if (!mw || !mw.loader || !mw.util) {
+			window.location.href = (cfg('wgArticlePath') || '/wiki/$1').replace('$1', 'Special:CreatePage');
+			return;
+		}
+		if (!dialog) {
+			dialog = buildCreateDialog();
+		}
+		dialogReturn = returnTo || document.activeElement;
+		addClass(dialog.el, 'is-open');
+		lockScroll(true);
+		dialog.input.value = '';
+		dialog.setStatus('');
+		window.setTimeout(function () {
+			dialog.input.focus();
+		}, 30);
+	}
 
-                function rand(min, max) { return min + Math.random() * (max - min); }
+	/* =================================================================
+	   03  BACK-TO-TOP CONTROL (with progress ring)
+	   04  READING PROGRESS INDICATOR
+	   One scroll listener drives both.
+	   ================================================================= */
+	function initScrollControls() {
+		var toTop = null;
+		var bar = null;
+		var barInner = null;
+		var lastPct = -1;
 
-                function makeLeaf(anywhere) {
-                    var palette = state.night ? NIGHT : DAY;
-                    return {
-                        x: rand(-20, state.width + 20),
-                        y: anywhere ? rand(-state.height, state.height) : rand(-80, -10),
-                        size: rand(4, 9),
-                        fall: rand(0.25, 0.7),
-                        sway: rand(14, 42),
-                        phase: rand(0, Math.PI * 2),
-                        spin: rand(0.004, 0.012),
-                        angle: rand(0, Math.PI * 2),
-                        color: palette[Math.floor(Math.random() * palette.length)],
-                        alpha: rand(0.28, 0.6),
-                        baseX: 0
-                    };
-                }
-                function makeMote(anywhere) {
-                    return {
-                        x: rand(0, state.width),
-                        y: anywhere ? rand(0, state.height) : state.height + rand(5, 40),
-                        r: rand(0.8, 2.1),
-                        rise: rand(0.08, 0.3),
-                        drift: rand(-0.12, 0.12),
-                        twinkle: rand(0, Math.PI * 2),
-                        speed: rand(0.01, 0.03)
-                    };
-                }
-                function populate() {
-                    var count = Math.max(10, Math.min(22, Math.round(state.width / 90)));
-                    state.leaves = [];
-                    state.motes = [];
-                    for (var i = 0; i < count; i++) {
-                        var leaf = makeLeaf(true);
-                        leaf.baseX = leaf.x;
-                        state.leaves.push(leaf);
-                    }
-                    if (state.night) {
-                        for (var j = 0; j < count; j++) { state.motes.push(makeMote(true)); }
-                    }
-                }
-                function resize() {
-                    state.ratio = Math.min(2, window.devicePixelRatio || 1);
-                    state.width = window.innerWidth;
-                    state.height = window.innerHeight;
-                    canvas.width = Math.round(state.width * state.ratio);
-                    canvas.height = Math.round(state.height * state.ratio);
-                    ctx.setTransform(state.ratio, 0, 0, state.ratio, 0, 0);
-                }
-                function readTheme() {
-                    var light = document.body.classList.contains('theme-fandomdesktop-light') ||
-                        document.body.getAttribute('data-theme') === 'light';
-                    var night = !light;
-                    if (night !== state.night) {
-                        state.night = night;
-                        populate();
-                    }
-                }
-                function drawSky() {
-                    var g;
-                    if (state.night) {
-                        /* Selûne: fixed in the north, a cold steady halo. */
-                        var mx = state.width * 0.86;
-                        var my = state.height * 0.09;
-                        g = ctx.createRadialGradient(mx, my, 0, mx, my, state.width * 0.32);
-                        g.addColorStop(0, 'rgba(201,211,228,0.16)');
-                        g.addColorStop(0.35, 'rgba(201,211,228,0.05)');
-                        g.addColorStop(1, 'rgba(201,211,228,0)');
-                        ctx.fillStyle = g;
-                        ctx.fillRect(0, 0, state.width, state.height);
-                        ctx.beginPath();
-                        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
-                        ctx.fillStyle = 'rgba(236,240,247,0.55)';
-                        ctx.fill();
-                    } else {
-                        /* Heilon: a warm wash from the upper left. */
-                        g = ctx.createRadialGradient(state.width * 0.12, -40, 0, state.width * 0.12, -40, state.width * 0.55);
-                        g.addColorStop(0, 'rgba(226,200,148,0.16)');
-                        g.addColorStop(1, 'rgba(226,200,148,0)');
-                        ctx.fillStyle = g;
-                        ctx.fillRect(0, 0, state.width, state.height);
-                    }
-                }
-                function drawLeaf(leaf) {
-                    var flutter = Math.cos(leaf.angle * 1.7);
-                    ctx.save();
-                    ctx.translate(leaf.x, leaf.y);
-                    ctx.rotate(leaf.angle);
-                    ctx.scale(1, 0.35 + Math.abs(flutter) * 0.65);
-                    ctx.beginPath();
-                    ctx.moveTo(0, -leaf.size);
-                    ctx.quadraticCurveTo(leaf.size * 0.85, 0, 0, leaf.size);
-                    ctx.quadraticCurveTo(-leaf.size * 0.85, 0, 0, -leaf.size);
-                    ctx.fillStyle = leaf.color + leaf.alpha.toFixed(2) + ')';
-                    ctx.fill();
-                    ctx.beginPath();
-                    ctx.moveTo(0, -leaf.size * 0.85);
-                    ctx.lineTo(0, leaf.size * 0.85);
-                    ctx.strokeStyle = 'rgba(0,0,0,' + (leaf.alpha * 0.25).toFixed(2) + ')';
-                    ctx.lineWidth = 0.6;
-                    ctx.stroke();
-                    ctx.restore();
-                }
-                function step(now) {
-                    if (!state.running) { return; }
-                    state.frameId = window.requestAnimationFrame(step);
-                    if (document.hidden) { return; }
-                    if (now - state.last < 33) { return; } /* about thirty frames a second */
-                    var delta = Math.min(3, (now - state.last) / 16.7);
-                    state.last = now;
-                    state.time += delta;
-                    var wind = Math.sin(state.time * 0.004) * 0.35 + Math.sin(state.time * 0.0011) * 0.25;
-                    ctx.clearRect(0, 0, state.width, state.height);
-                    drawSky();
-                    state.leaves.forEach(function (leaf, index) {
-                        leaf.y += leaf.fall * delta;
-                        leaf.baseX += wind * delta;
-                        leaf.x = leaf.baseX + Math.sin(state.time * 0.02 + leaf.phase) * leaf.sway;
-                        leaf.angle += leaf.spin * delta;
-                        if (leaf.y > state.height + 30 || leaf.x < -60 || leaf.x > state.width + 60) {
-                            var fresh = makeLeaf(false);
-                            fresh.baseX = fresh.x;
-                            state.leaves[index] = fresh;
-                            return;
-                        }
-                        drawLeaf(leaf);
-                    });
-                    if (state.night) {
-                        state.motes.forEach(function (mote, index) {
-                            mote.y -= mote.rise * delta;
-                            mote.x += mote.drift * delta;
-                            mote.twinkle += mote.speed * delta;
-                            if (mote.y < -10) { state.motes[index] = makeMote(false); return; }
-                            var a = 0.25 + Math.sin(mote.twinkle) * 0.25 + 0.2;
-                            ctx.beginPath();
-                            ctx.arc(mote.x, mote.y, mote.r, 0, Math.PI * 2);
-                            ctx.fillStyle = 'rgba(160,235,221,' + a.toFixed(2) + ')';
-                            ctx.shadowColor = 'rgba(117,213,197,0.8)';
-                            ctx.shadowBlur = 6;
-                            ctx.fill();
-                            ctx.shadowBlur = 0;
-                        });
-                    }
-                }
-                state.start = function () {
-                    if (state.running) { return; }
-                    if (!canvas.parentNode) { document.body.insertBefore(canvas, document.body.firstChild); }
-                    resize();
-                    state.night = !(document.body.classList.contains('theme-fandomdesktop-light') ||
-                        document.body.getAttribute('data-theme') === 'light');
-                    populate();
-                    state.running = true;
-                    state.last = 0;
-                    state.frameId = window.requestAnimationFrame(step);
-                    window.setTimeout(function () { canvas.classList.add('is-awake'); }, 60);
-                };
-                state.stop = function () {
-                    state.running = false;
-                    if (state.frameId) { window.cancelAnimationFrame(state.frameId); }
-                    canvas.classList.remove('is-awake');
-                    ctx.clearRect(0, 0, state.width, state.height);
-                };
-                state.resize = function () {
-                    if (!state.running) { return; }
-                    resize();
-                    populate();
-                };
-                state.readTheme = readTheme;
-                return state;
-            }
+		if (CONFIG.features.toTop) {
+			toTop = make('button', 'ig-totop', { type: 'button', 'aria-label': 'Back to top' });
+			on(toTop, 'click', function () {
+				var smooth = motionAllowed();
+				try {
+					window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+				} catch (e) {
+					window.scrollTo(0, 0);
+				}
+				var target = qs('#firstHeading') || qs('.page-header__title');
+				if (target) {
+					target.setAttribute('tabindex', '-1');
+					window.setTimeout(function () {
+						target.focus({ preventScroll: true });
+					}, smooth ? 500 : 0);
+				}
+			});
+			body.appendChild(toTop);
+		}
 
-            function atmosphereWanted() {
-                return IG.atmosphere && motionAllowed() &&
-                    mw.config.get('wgAction') === 'view' &&
-                    window.innerWidth >= IG.atmosphereMinWidth;
-            }
-            function startAtmosphere() {
-                if (!atmosphereWanted()) { return; }
-                if (!atmosphere) { atmosphere = createAtmosphere(); }
-                if (atmosphere) { atmosphere.start(); }
-            }
-            function stopAtmosphere() {
-                if (atmosphere) { atmosphere.stop(); }
-            }
+		if (CONFIG.features.progress && cfg('wgNamespaceNumber') === 0 && !cfg('wgIsMainPage')) {
+			bar = make('div', 'ig-progress', {
+				role: 'progressbar',
+				'aria-label': 'Reading progress',
+				'aria-valuemin': '0',
+				'aria-valuemax': '100',
+				'aria-valuenow': '0'
+			});
+			barInner = make('div', 'ig-progress__bar');
+			bar.appendChild(barInner);
+			body.appendChild(bar);
+		}
 
-            function initializeContent(scope) {
-                if (!isArticleView || !scope || !scope.querySelectorAll) { return; }
-                addSectionPermalinks(scope);
-                addInteractiveSpoilers(scope);
-                addCollapsiblePanels(scope);
-                addSearchableTables(scope);
-                addCodeCopyButtons(scope);
-                addImageArrival(scope);
-                addScrollReveal(scope);
-                addSpotlightAndTilt(scope);
-                addCounters(scope);
-                addCipher(scope);
-                updateCelestial(scope);
-                collectParallax(scope);
-                scheduleFloatGuard();
-            }
+		function update() {
+			var article = content();
+			var scrollY = window.pageYOffset || root.scrollTop || 0;
+			var start = 0;
+			var range = 0;
+			var progress = 0;
+			var rect;
+			if (article) {
+				rect = article.getBoundingClientRect();
+				start = rect.top + scrollY;
+				range = rect.height - window.innerHeight;
+			} else {
+				range = root.scrollHeight - window.innerHeight;
+			}
+			if (range > 1) {
+				progress = (scrollY - start) / range;
+			} else {
+				progress = scrollY > 0 ? 1 : 0;
+			}
+			progress = Math.max(0, Math.min(1, progress));
+			body.style.setProperty('--ig-progress', progress.toFixed(4));
+			if (toTop) {
+				toggleClass(toTop, 'is-shown', scrollY > CONFIG.toTopThreshold);
+			}
+			if (bar) {
+				var pct = Math.round(progress * 100);
+				if (pct !== lastPct) {
+					bar.setAttribute('aria-valuenow', String(pct));
+					lastPct = pct;
+				}
+			}
+		}
 
-            /* Start. */
-            addEnhancementStyles();
-            addNewPageButton();
-            addBackToTop();
-            addReadingProgress();
-            addStillnessToggle();
-            initializeContent(document);
-            updateScrollUI();
-            startAtmosphere();
+		var throttled = rafThrottle(update);
+		on(window, 'scroll', throttled, { passive: true });
+		on(window, 'resize', throttled);
+		update();
+	}
 
-            window.addEventListener('scroll', onScroll, { passive: true });
-            window.addEventListener('resize', function () {
-                onScroll();
-                scheduleFloatGuard();
-                if (atmosphere) {
-                    if (atmosphereWanted()) {
-                        if (atmosphere.running) { atmosphere.resize(); } else { atmosphere.start(); }
-                    } else {
-                        atmosphere.stop();
-                    }
-                }
-            }, { passive: true });
-            window.addEventListener('load', scheduleFloatGuard);
+	/* =================================================================
+	   05  SECTION PERMALINKS
+	   ================================================================= */
+	function initPermalinks() {
+		var article = content();
+		if (!article) {
+			return;
+		}
+		qsa('h2, h3, h4', article).forEach(function (h) {
+			var headline = qs('.mw-headline[id]', h) || (h.id ? h : null);
+			var id, btn;
+			if (!headline || qs('.ig-permalink', h) || h.closest('.portable-infobox, .toc, #toc, .ig-navbox')) {
+				return;
+			}
+			id = headline.id;
+			btn = make('button', 'ig-permalink', {
+				type: 'button',
+				'aria-label': 'Copy link to the section “' + trim(headline.textContent) + '”'
+			});
+			on(btn, 'click', function (e) {
+				var url = window.location.href.split('#')[0] + '#' + encodeURIComponent(id).replace(/%20/g, '_');
+				e.preventDefault();
+				copyText(url, function (ok) {
+					if (ok) {
+						addClass(btn, 'is-copied');
+						toast('Section link copied');
+						window.setTimeout(function () {
+							removeClass(btn, 'is-copied');
+						}, 1800);
+					} else {
+						toast('Could not copy. The link is: ' + url, true);
+					}
+				});
+			});
+			var editsection = qs('.mw-editsection', h);
+			if (editsection) {
+				h.insertBefore(btn, editsection);
+			} else {
+				h.appendChild(btn);
+			}
+		});
+	}
 
-            /* Late images (including Fandom's lazy loader) re-check the float guard. */
-            if (root) {
-                root.addEventListener('load', function (event) {
-                    if (event.target && event.target.tagName === 'IMG') { scheduleFloatGuard(); }
-                }, true);
-            }
-            if (document.fonts && document.fonts.ready) {
-                document.fonts.ready.then(scheduleFloatGuard);
-            }
+	/* =================================================================
+	   06  SPOILER DISCLOSURE
+	   Only authorised public spoilers use these components. Permanent
+	   redactions (.ig-redact) contain no text and are never touched.
+	   ================================================================= */
+	function initSpoilers() {
+		var article = content();
+		if (!article) {
+			return;
+		}
+		qsa('.ig-spoiler', article).forEach(function (s) {
+			if (!s.hasAttribute('tabindex')) {
+				s.setAttribute('tabindex', '0');
+			}
+			s.setAttribute('role', 'button');
+			s.setAttribute('aria-pressed', 'false');
+			if (!s.getAttribute('aria-label')) {
+				s.setAttribute('aria-label', 'Spoiler, activate to reveal');
+			}
+			function reveal(e) {
+				if (e && e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
+					return;
+				}
+				if (e) {
+					e.preventDefault();
+				}
+				var open = !hasClass(s, 'is-revealed');
+				toggleClass(s, 'is-revealed', open);
+				s.setAttribute('aria-pressed', open ? 'true' : 'false');
+				s.setAttribute('aria-label', open ? 'Spoiler revealed, activate to hide' : 'Spoiler, activate to reveal');
+			}
+			on(s, 'click', reveal);
+			on(s, 'keydown', reveal);
+		});
 
-            /* Follow the system motion setting live. */
-            if (reducedMotionQuery) {
-                var onMotionChange = function () {
-                    if (motionAllowed()) { startAtmosphere(); } else { stopAtmosphere(); resetTilts(); }
-                };
-                if (reducedMotionQuery.addEventListener) {
-                    reducedMotionQuery.addEventListener('change', onMotionChange);
-                } else if (reducedMotionQuery.addListener) {
-                    reducedMotionQuery.addListener(onMotionChange);
-                }
-            }
+		qsa('.ig-spoiler-block', article).forEach(function (block) {
+			var label = qs('.ig-spoiler-block__label', block);
+			var panel = qs('.ig-spoiler-block__content', block);
+			if (!label || !panel) {
+				return;
+			}
+			panel.id = panel.id || 'ig-spoiler-' + Math.random().toString(36).slice(2, 9);
+			label.setAttribute('role', 'button');
+			label.setAttribute('tabindex', '0');
+			label.setAttribute('aria-expanded', 'false');
+			label.setAttribute('aria-controls', panel.id);
+			panel.setAttribute('aria-hidden', 'true');
+			function toggle(e) {
+				if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
+					return;
+				}
+				e.preventDefault();
+				var open = !hasClass(block, 'is-revealed');
+				toggleClass(block, 'is-revealed', open);
+				label.setAttribute('aria-expanded', open ? 'true' : 'false');
+				panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+			}
+			on(label, 'click', toggle);
+			on(label, 'keydown', toggle);
+		});
+	}
 
-            /* Follow a theme switch without a reload. */
-            if ('MutationObserver' in window) {
-                new window.MutationObserver(function () {
-                    if (atmosphere && atmosphere.running) { atmosphere.readTheme(); }
-                }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-            }
+	/* =================================================================
+	   07  NAVIGATION BOX ENHANCEMENT
+	   Explicit variant classes win. A navbox without one is matched by
+	   its data-ig-navbox attribute; no title guessing. Collapse itself
+	   is native (mw-collapsible); this only adds labels and state.
+	   ================================================================= */
+	var NAVBOX_VARIANTS = ['peoples', 'cosmology', 'supernatural', 'discipline', 'atlas', 'history', 'characters'];
 
-            /* Keep the celestial readout honest through a long reading session. */
-            window.setInterval(function () { updateCelestial(document); }, 600000);
+	function initNavboxes() {
+		var article = content();
+		if (!article) {
+			return;
+		}
+		qsa('.ig-navbox', article).forEach(function (nb) {
+			var key = nb.getAttribute('data-ig-navbox');
+			var title = qs('.ig-navbox__title', nb);
+			var hasVariant = NAVBOX_VARIANTS.some(function (v) {
+				return hasClass(nb, 'ig-navbox--' + v);
+			});
+			if (!hasVariant && key && NAVBOX_VARIANTS.indexOf(key) > -1) {
+				addClass(nb, 'ig-navbox--' + key);
+			}
+			if (!nb.getAttribute('role')) {
+				nb.setAttribute('role', 'navigation');
+			}
+			if (!nb.getAttribute('aria-label') && title) {
+				nb.setAttribute('aria-label', trim(title.textContent));
+			}
+		});
+	}
 
-            /* Content inserted later by MediaWiki (previews, live edits). */
-            mw.hook('wikipage.content').add(function ($content) {
-                root = getArticleRoot();
-                if ($content && $content[0]) { initializeContent($content[0]); }
-                addNewPageButton();
-                addReadingProgress();
-                onScroll();
-            });
+	/* =================================================================
+	   08  SEARCHABLE TABLES
+	   Opt in with class="ig-filterable". Header rows stay; clearing
+	   the filter restores every row.
+	   ================================================================= */
+	var filterCount = 0;
 
-            /* Retry only during the initial Fandom header hydration window. */
-            [350, 1000, 2500, 5000, 9000].forEach(function (delay) {
-                window.setTimeout(addNewPageButton, delay);
-            });
-        });
-    }, function (error) {
-        if (mw.log && mw.log.warn) { mw.log.warn('Igdrasyl Common.js: mediawiki.util unavailable', error); }
-    });
-})(window.jQuery, window.mw, window, document);
+	function initTableFilter() {
+		var article = content();
+		if (!article) {
+			return;
+		}
+		qsa('table.ig-filterable', article).forEach(function (table) {
+			var rows, wrap, input, count, empty, cols, id;
+			if (table.getAttribute('data-ig-filter-ready')) {
+				return;
+			}
+			table.setAttribute('data-ig-filter-ready', '1');
+			rows = qsa('tr', table).filter(function (tr) {
+				return qsa('td', tr).length > 0;
+			});
+			if (!rows.length) {
+				return;
+			}
+			filterCount += 1;
+			id = 'ig-filter-' + filterCount;
+			wrap = make('div', 'ig-filter');
+			input = make('input', 'ig-input', {
+				id: id,
+				type: 'search',
+				placeholder: 'Filter this table',
+				'aria-label': 'Filter the rows of this table'
+			});
+			count = make('span', 'ig-filter__count', { 'aria-live': 'polite', text: rows.length + ' rows' });
+			wrap.appendChild(input);
+			wrap.appendChild(count);
+			var anchor = table.parentNode && hasClass(table.parentNode, 'ig-table-scroll') ? table.parentNode : table;
+			anchor.parentNode.insertBefore(wrap, anchor);
+
+			cols = Math.max.apply(null, rows.map(function (r) {
+				return r.cells.length;
+			}));
+			empty = make('tr', 'ig-filter-empty');
+			var td = make('td', '', { colspan: String(cols), text: 'No rows match this filter.' });
+			empty.appendChild(td);
+			empty.style.display = 'none';
+			rows[rows.length - 1].parentNode.appendChild(empty);
+
+			var run = rafThrottle(function () {
+				var q = trim(input.value).toLowerCase();
+				var shown = 0;
+				rows.forEach(function (tr) {
+					var match = !q || tr.textContent.toLowerCase().indexOf(q) > -1;
+					toggleClass(tr, 'ig-filtered-out', !match);
+					if (match) {
+						shown += 1;
+					}
+				});
+				empty.style.display = shown === 0 ? '' : 'none';
+				count.textContent = q ? shown + ' of ' + rows.length + ' rows' : rows.length + ' rows';
+			});
+			on(input, 'input', run);
+		});
+	}
+
+	/* =================================================================
+	   09  CODE COPY
+	   Copies the code only, never the button or wrapper.
+	   ================================================================= */
+	function initCodeCopy() {
+		var article = content();
+		if (!article || cfg('wgNamespaceNumber') === 8) {
+			return;
+		}
+		qsa('pre', article).forEach(function (pre) {
+			var wrap, btn;
+			if (pre.closest('.ig-code-wrap, .ig-no-copy') || trim(pre.textContent).length < 2) {
+				return;
+			}
+			wrap = make('div', 'ig-code-wrap');
+			pre.parentNode.insertBefore(wrap, pre);
+			wrap.appendChild(pre);
+			btn = make('button', 'ig-copy-btn', { type: 'button', text: 'Copy', 'aria-label': 'Copy this code' });
+			wrap.appendChild(btn);
+			on(btn, 'click', function () {
+				copyText(pre.textContent, function (ok) {
+					removeClass(btn, 'is-done');
+					removeClass(btn, 'is-failed');
+					addClass(btn, ok ? 'is-done' : 'is-failed');
+					btn.textContent = ok ? 'Copied' : 'Copy failed';
+					window.setTimeout(function () {
+						removeClass(btn, 'is-done');
+						removeClass(btn, 'is-failed');
+						btn.textContent = 'Copy';
+					}, 1800);
+				});
+			});
+		});
+	}
+
+	/* =================================================================
+	   10  READER PREFERENCE DOCK
+	   Still: no decorative motion. Plain: decoration removed, all
+	   information kept. Dim: lower visual intensity, contrast kept.
+	   Only these three booleans are stored.
+	   ================================================================= */
+	function applyPrefs() {
+		toggleClass(body, 'ig-still', prefs.still);
+		toggleClass(body, 'ig-plain', prefs.plain);
+		toggleClass(body, 'ig-dim', prefs.dim);
+	}
+
+	function loadPrefs() {
+		var saved = storageGet();
+		if (saved) {
+			prefs.still = !!saved.still;
+			prefs.plain = !!saved.plain;
+			prefs.dim = !!saved.dim;
+		}
+		applyPrefs();
+	}
+
+	function initDock() {
+		var dock = make('div', 'ig-dock', { role: 'group', 'aria-label': 'Reading preferences' });
+		var toggle = make('button', 'ig-dock__toggle', {
+			type: 'button',
+			'aria-expanded': 'false',
+			'aria-controls': 'ig-dock-panel',
+			'aria-label': 'Reading preferences'
+		});
+		var panel = make('div', 'ig-dock__panel', { id: 'ig-dock-panel' });
+		var opts = [
+			{ key: 'still', label: 'Still', hint: 'Stop decorative motion' },
+			{ key: 'plain', label: 'Plain', hint: 'Simplify decoration' },
+			{ key: 'dim', label: 'Dim', hint: 'Lower visual intensity' }
+		];
+		panel.appendChild(make('div', 'ig-dock__title', { text: 'Reading' }));
+		opts.forEach(function (o) {
+			var b = make('button', 'ig-dock__opt', {
+				type: 'button',
+				'aria-pressed': prefs[o.key] ? 'true' : 'false',
+				'data-ig-pref': o.key,
+				title: o.hint,
+				text: o.label
+			});
+			on(b, 'click', function () {
+				prefs[o.key] = !prefs[o.key];
+				b.setAttribute('aria-pressed', prefs[o.key] ? 'true' : 'false');
+				applyPrefs();
+				if (!storageSet(prefs)) {
+					toast('Preference applied for this visit only (storage unavailable).', true);
+				}
+				refreshAmbient();
+			});
+			panel.appendChild(b);
+		});
+		if (mqReduce && mqReduce.matches) {
+			panel.appendChild(make('div', 'ig-dock__hint', { text: 'Your device asks for reduced motion; animation is already limited.' }));
+		}
+		on(toggle, 'click', function () {
+			var open = !hasClass(dock, 'is-open');
+			toggleClass(dock, 'is-open', open);
+			toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+		});
+		on(document, 'keydown', function (e) {
+			if (e.key === 'Escape' && hasClass(dock, 'is-open')) {
+				removeClass(dock, 'is-open');
+				toggle.setAttribute('aria-expanded', 'false');
+				toggle.focus();
+			}
+		});
+		on(document, 'click', function (e) {
+			if (hasClass(dock, 'is-open') && !dock.contains(e.target)) {
+				removeClass(dock, 'is-open');
+				toggle.setAttribute('aria-expanded', 'false');
+			}
+		});
+		dock.appendChild(toggle);
+		dock.appendChild(panel);
+		body.appendChild(dock);
+	}
+
+	/* =================================================================
+	   11  SCROLL-TRIGGERED REVEAL
+	   Content is hidden only after body.ig-js is set, and only when
+	   IntersectionObserver exists, so nothing can stay hidden.
+	   ================================================================= */
+	function initReveal() {
+		var article = content();
+		var targets;
+		if (!article || !hasIO) {
+			qsa('.mw-parser-output h2').forEach(function (h) {
+				addClass(h, 'is-visible');
+			});
+			return;
+		}
+		qsa('h2', article).forEach(function (h) {
+			whenVisible(h, function (el) {
+				addClass(el, 'is-visible');
+			});
+		});
+		if (!motionAllowed()) {
+			return;
+		}
+		targets = qsa(CONFIG.autoReveal.join(', '), article).filter(function (el) {
+			return !el.closest('.ig-stagger') && !hasClass(el, 'ig-reveal');
+		});
+		targets.forEach(function (el) {
+			var rect = el.getBoundingClientRect();
+			if (rect.top < window.innerHeight * 0.92) {
+				return;
+			}
+			addClass(el, 'ig-reveal');
+		});
+		qsa('.ig-reveal, .ig-stagger', article).forEach(function (el) {
+			whenVisible(el, function (node) {
+				addClass(node, 'is-visible');
+			});
+		});
+	}
+
+	/* =================================================================
+	   12  FLOAT GUARD
+	   When a floated figure or infobox would squeeze neighbouring text
+	   below a readable width, the float is released into normal flow.
+	   ================================================================= */
+	function initFloatGuard() {
+		var article = content();
+		if (!article) {
+			return;
+		}
+		var floats = '.ig-figure--left, .ig-figure--right, .ig-pullquote--left, .ig-pullquote--right, .thumb.tleft, .thumb.tright, figure.mw-halign-left, figure.mw-halign-right, .ig-marginalia';
+		function check() {
+			var width = article.clientWidth;
+			var hasInfobox = !!qs('.portable-infobox', article);
+			qsa(floats, article).forEach(function (el) {
+				var free = width - el.offsetWidth - (hasInfobox ? 320 : 0);
+				var guard = free < CONFIG.floatMinTextWidth;
+				toggleClass(el, 'ig-float-guarded', guard);
+				el.style.float = guard ? 'none' : '';
+				el.style.marginLeft = guard ? 'auto' : '';
+				el.style.marginRight = guard ? 'auto' : '';
+			});
+		}
+		check();
+		on(window, 'resize', rafThrottle(check));
+	}
+
+	/* =================================================================
+	   13  IMAGE ARRIVAL
+	   Fade-in for images that are still loading. A grace timer always
+	   removes the pending state; failures keep their box and say so.
+	   ================================================================= */
+	function initImageArrival() {
+		var article = content();
+		if (!article || !motionAllowed()) {
+			return;
+		}
+		qsa('img', article).forEach(function (img) {
+			var timer;
+			if (img.complete && img.naturalWidth > 0) {
+				return;
+			}
+			addClass(img, 'ig-img-pending');
+			function done() {
+				window.clearTimeout(timer);
+				removeClass(img, 'ig-img-pending');
+				addClass(img, 'ig-img-ready');
+			}
+			function fail() {
+				var note;
+				window.clearTimeout(timer);
+				removeClass(img, 'ig-img-pending');
+				if (img.getAttribute('data-src') && !img.getAttribute('src')) {
+					return;
+				}
+				if (!img.nextSibling || !hasClass(img.nextSibling, 'ig-img-failed')) {
+					note = make('span', 'ig-img-failed', { role: 'img', text: img.alt ? 'Image unavailable: ' + img.alt : 'Image unavailable' });
+					img.parentNode.insertBefore(note, img.nextSibling);
+					img.style.display = 'none';
+				}
+			}
+			on(img, 'load', function () {
+				if (img.naturalWidth > 1) {
+					done();
+				}
+			});
+			on(img, 'error', fail);
+			timer = window.setTimeout(done, CONFIG.imageGraceMs);
+		});
+	}
+
+	/* =================================================================
+	   14  POINTER-RESPONSIVE LIGHT AND TILT
+	   Only on fine pointers with hover, and only when motion is
+	   allowed. Never needed to read or operate anything.
+	   ================================================================= */
+	function initPointer() {
+		if (!mqHover || !mqHover.matches) {
+			return;
+		}
+		var active = null;
+
+		var move = rafThrottle(function (e) {
+			var target, rect, x, y, rx, ry;
+			if (!decorationAllowed()) {
+				return;
+			}
+			body.style.setProperty('--ig-mx', e.clientX + 'px');
+			body.style.setProperty('--ig-my', e.clientY + 'px');
+
+			target = e.target && e.target.closest ? e.target.closest(CONFIG.lightTargets + ', ' + CONFIG.tiltTargets) : null;
+			if (active && active !== target) {
+				resetEl(active);
+				active = null;
+			}
+			if (!target) {
+				return;
+			}
+			active = target;
+			rect = target.getBoundingClientRect();
+			x = (e.clientX - rect.left) / rect.width;
+			y = (e.clientY - rect.top) / rect.height;
+			target.style.setProperty('--ig-mx', (x * 100).toFixed(1) + '%');
+			target.style.setProperty('--ig-my', (y * 100).toFixed(1) + '%');
+			if (target.matches && target.matches(CONFIG.tiltTargets)) {
+				rx = ((0.5 - y) * CONFIG.tiltMaxDeg * 2).toFixed(2);
+				ry = ((x - 0.5) * CONFIG.tiltMaxDeg * 2).toFixed(2);
+				target.style.setProperty('--ig-tilt-x', rx + 'deg');
+				target.style.setProperty('--ig-tilt-y', ry + 'deg');
+			}
+		});
+
+		function resetEl(el) {
+			el.style.removeProperty('--ig-tilt-x');
+			el.style.removeProperty('--ig-tilt-y');
+		}
+
+		on(document, 'pointermove', move, { passive: true });
+		on(document, 'pointerleave', function () {
+			if (active) {
+				resetEl(active);
+				active = null;
+			}
+		});
+	}
+
+	/* =================================================================
+	   15  ANIMATED COUNTERS
+	   Counts up to the real value already in the page. The final text
+	   is always restored exactly as written (separators included).
+	   ================================================================= */
+	function initCounters() {
+		var nodes = qsa('.ig-stat__value, .ig-mstat__value, [data-ig-count]');
+		nodes.forEach(function (el) {
+			var original = trim(el.textContent);
+			var target = parseInt(original.replace(/[^0-9]/g, ''), 10);
+			if (!original || isNaN(target) || /[^0-9,.\s]/.test(original)) {
+				return;
+			}
+			if (!motionAllowed() || target === 0) {
+				return;
+			}
+			el.setAttribute('aria-label', original);
+			whenVisible(el, function () {
+				var startTime = null;
+				var raf = window.requestAnimationFrame;
+				if (!raf) {
+					return;
+				}
+				function frame(ts) {
+					if (startTime === null) {
+						startTime = ts;
+					}
+					var t = Math.min(1, (ts - startTime) / CONFIG.counterDurationMs);
+					var eased = 1 - Math.pow(1 - t, 3);
+					if (t < 1) {
+						el.textContent = Math.round(target * eased).toLocaleString();
+						raf(frame);
+					} else {
+						el.textContent = original;
+					}
+				}
+				raf(frame);
+			});
+		});
+	}
+
+	/* =================================================================
+	   16  AMBIENT LAYER
+	   Drifting embers and turning compass rings. Decorative only;
+	   removed whenever motion or decoration is unwanted, on narrow
+	   screens, and with the data-saver preference.
+	   ================================================================= */
+	var ambientEls = [];
+
+	function clearAmbient() {
+		ambientEls.forEach(function (el) {
+			if (el.parentNode) {
+				el.parentNode.removeChild(el);
+			}
+		});
+		ambientEls = [];
+	}
+
+	function buildAmbient() {
+		var layer, rings, i, ember, kinds;
+		var saveData = window.navigator && window.navigator.connection && window.navigator.connection.saveData;
+		if (!decorationAllowed() || saveData || window.innerWidth < CONFIG.ambientMinWidth || ambientEls.length) {
+			return;
+		}
+		rings = make('div', 'ig-ambient-rings', { 'aria-hidden': 'true' });
+		layer = make('div', 'ig-ambient', { 'aria-hidden': 'true' });
+		kinds = ['', '', '', 'ig-ember--gihon', 'ig-ember--crimson'];
+		for (i = 0; i < CONFIG.emberCount; i++) {
+			ember = make('span', 'ig-ember ' + kinds[i % kinds.length]);
+			ember.style.setProperty('--ig-x', (4 + Math.random() * 92).toFixed(1) + '%');
+			ember.style.setProperty('--ig-size', (2 + Math.random() * 3).toFixed(1) + 'px');
+			ember.style.setProperty('--ig-life', (11 + Math.random() * 12).toFixed(1) + 's');
+			ember.style.setProperty('--ig-delay', (-Math.random() * 20).toFixed(1) + 's');
+			layer.appendChild(ember);
+		}
+		body.insertBefore(rings, body.firstChild);
+		body.insertBefore(layer, body.firstChild);
+		ambientEls.push(rings, layer);
+	}
+
+	function refreshAmbient() {
+		if (!CONFIG.features.ambient) {
+			return;
+		}
+		if (decorationAllowed()) {
+			buildAmbient();
+		} else {
+			clearAmbient();
+		}
+	}
+
+	/* =================================================================
+	   17  PAGE CLASSIFICATION AND BOUGH ACCENT
+	   Precedence: explicit marker in the page (data-ig-bough on an
+	   element with class ig-bough-marker), then the first infobox type,
+	   then the page's categories. No match leaves the neutral accent.
+	   Classification only changes presentation, never article data.
+	   ================================================================= */
+	var currentBough = null;
+
+	function resolveBough() {
+		var marker = qs('.mw-parser-output .ig-bough-marker[data-ig-bough]');
+		var key, infobox, type, cats, i, j, b;
+		if (marker) {
+			key = marker.getAttribute('data-ig-bough');
+			if (CONFIG.boughs[key]) {
+				return key;
+			}
+		}
+		infobox = qs('.mw-parser-output .portable-infobox');
+		if (infobox) {
+			type = (infobox.className.match(/\btype-([a-z0-9_-]+)/) || [])[1];
+			if (type) {
+				for (key in CONFIG.boughs) {
+					if (Object.prototype.hasOwnProperty.call(CONFIG.boughs, key) && CONFIG.boughs[key].infoboxTypes.indexOf(type) > -1) {
+						return key;
+					}
+				}
+			}
+		}
+		cats = (cfg('wgCategories') || []).map(function (c) {
+			return String(c).toLowerCase();
+		});
+		for (key in CONFIG.boughs) {
+			if (Object.prototype.hasOwnProperty.call(CONFIG.boughs, key)) {
+				b = CONFIG.boughs[key];
+				for (i = 0; i < b.categories.length; i++) {
+					for (j = 0; j < cats.length; j++) {
+						if (cats[j] === b.categories[i].toLowerCase()) {
+							return key;
+						}
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	function labelTabs() {
+		var labels = {};
+		var key;
+		for (key in CONFIG.boughs) {
+			if (Object.prototype.hasOwnProperty.call(CONFIG.boughs, key)) {
+				labels[CONFIG.boughs[key].label.toLowerCase()] = key;
+			}
+		}
+		qsa('.fandom-community-header__local-navigation .wds-tabs__tab, .fandom-sticky-header .wds-tabs__tab').forEach(function (tab) {
+			var label = qs('.wds-tabs__tab-label', tab);
+			var text = label ? trim(label.textContent).toLowerCase() : '';
+			var k = labels[text];
+			if (k) {
+				tab.setAttribute('data-ig-bough', k);
+				toggleClass(tab, 'ig-active', k === currentBough);
+			}
+		});
+	}
+
+	function initBough() {
+		labelTabs();
+		if (cfg('wgNamespaceNumber') !== 0 || cfg('wgIsMainPage')) {
+			return;
+		}
+		currentBough = resolveBough();
+		if (!currentBough) {
+			return;
+		}
+		addClass(body, 'ig-bough-' + currentBough);
+		labelTabs();
+		var header = qs('.page-header');
+		if (header && !header.getAttribute('data-ig-eyebrow')) {
+			header.setAttribute('data-ig-eyebrow', CONFIG.boughs[currentBough].label);
+		}
+	}
+
+	/* =================================================================
+	   18  HEADER SUBTITLE
+	   Shows creator-approved text for the current Bough, if any.
+	   ================================================================= */
+	function initSubtitle() {
+		var text = currentBough ? CONFIG.subtitles[currentBough] : '';
+		var name = qs('.fandom-community-header__community-name-wrapper') || qs('.fandom-community-header__community-name');
+		if (!text || !name || qs('.ig-header-subtitle')) {
+			return;
+		}
+		name.appendChild(make('span', 'ig-header-subtitle', { text: text }));
+	}
+
+	/* =================================================================
+	   19  ARTICLE CLOSING LINE
+	   Fills the {{End}} hook once with approved text; never duplicates.
+	   ================================================================= */
+	function initClosingLine() {
+		var hook = qs('.mw-parser-output .ig-end__line[data-ig-closing]');
+		var text;
+		if (!hook || trim(hook.textContent)) {
+			return;
+		}
+		text = (currentBough && CONFIG.closingLines[currentBough]) || CONFIG.closingLines.fallback;
+		if (text) {
+			hook.textContent = text;
+		}
+	}
+
+	/* =================================================================
+	   20  THEME TRANSITION VEIL
+	   Plays once when FandomDesktop switches light/dark in place.
+	   ================================================================= */
+	function initThemeVeil() {
+		if (!hasMO) {
+			return;
+		}
+		var veil = make('div', 'ig-theme-veil', { 'aria-hidden': 'true' });
+		var lastDark = hasClass(body, 'theme-fandomdesktop-dark');
+		body.appendChild(veil);
+		new window.MutationObserver(function () {
+			var dark = hasClass(body, 'theme-fandomdesktop-dark');
+			if (dark === lastDark) {
+				return;
+			}
+			lastDark = dark;
+			if (!decorationAllowed()) {
+				return;
+			}
+			removeClass(veil, 'is-playing');
+			void veil.offsetWidth;
+			addClass(veil, 'is-playing');
+			window.setTimeout(function () {
+				removeClass(veil, 'is-playing');
+			}, 1300);
+		}).observe(body, { attributes: true, attributeFilter: ['class'] });
+	}
+
+	/* =================================================================
+	   21  ASSET FALLBACK DETECTION
+	   If a site image is missing or fails, the CSS switches to its
+	   typographic or painted fallback.
+	   ================================================================= */
+	function initAssets() {
+		var base = (cfg('wgArticlePath') || '/wiki/$1').replace('$1', 'Special:FilePath/');
+		var cls;
+		for (cls in CONFIG.assets) {
+			if (Object.prototype.hasOwnProperty.call(CONFIG.assets, cls)) {
+				(function (className, file) {
+					var probe = new window.Image();
+					probe.onerror = function () {
+						addClass(body, className);
+					};
+					probe.src = base + encodeURIComponent(file.replace(/ /g, '_'));
+				}(cls, CONFIG.assets[cls]));
+			}
+		}
+	}
+
+	/* =================================================================
+	   22  IDLE DIMMING AND HIDDEN-TAB PAUSE
+	   ================================================================= */
+	function initIdle() {
+		var timer = null;
+		function wake() {
+			removeClass(body, 'ig-idle');
+			window.clearTimeout(timer);
+			timer = window.setTimeout(function () {
+				addClass(body, 'ig-idle');
+			}, CONFIG.idleAfterMs);
+		}
+		var throttledWake = rafThrottle(wake);
+		['pointermove', 'keydown', 'scroll', 'touchstart', 'wheel'].forEach(function (t) {
+			on(window, t, throttledWake, { passive: true });
+		});
+		wake();
+	}
+
+	function initHiddenPause() {
+		on(document, 'visibilitychange', function () {
+			toggleClass(body, 'ig-hidden', document.hidden);
+		});
+	}
+
+	/* =================================================================
+	   23  CONTENTS TRACKING
+	   Highlights the table-of-contents entry for the section in view.
+	   ================================================================= */
+	function initTocTrack() {
+		var toc = qs('.mw-parser-output .toc, .mw-parser-output #toc');
+		var map = {};
+		var headings;
+		if (!toc || !hasIO) {
+			return;
+		}
+		qsa('a[href^="#"]', toc).forEach(function (a) {
+			map[decodeURIComponent(a.getAttribute('href').slice(1))] = a;
+		});
+		headings = qsa('.mw-parser-output .mw-headline[id]').filter(function (h) {
+			return map[h.id];
+		});
+		if (!headings.length) {
+			return;
+		}
+		var current = null;
+		var io = new window.IntersectionObserver(function (entries) {
+			entries.forEach(function (entry) {
+				if (entry.isIntersecting) {
+					if (current) {
+						removeClass(current, 'ig-toc-current');
+					}
+					current = map[entry.target.id];
+					addClass(current, 'ig-toc-current');
+				}
+			});
+		}, { rootMargin: '-10% 0px -75% 0px' });
+		headings.forEach(function (h) {
+			io.observe(h);
+		});
+	}
+
+	/* =================================================================
+	   99  START
+	   Each feature runs in its own try block so one failure cannot stop
+	   the others.
+	   ================================================================= */
+	function run(name, fn) {
+		if (CONFIG.features[name] === false) {
+			return;
+		}
+		try {
+			fn();
+		} catch (e) {
+			if (window.console && window.console.warn) {
+				window.console.warn('[Igdrasyl] ' + name + ' could not start:', e);
+			}
+		}
+	}
+
+	function start() {
+		addClass(body, 'ig-js');
+		run('dock', loadPrefs);
+		run('bough', initBough);
+		run('subtitle', initSubtitle);
+		run('closingLine', initClosingLine);
+		run('toolbar', initToolbar);
+		run('toTop', initScrollControls);
+		run('permalinks', initPermalinks);
+		run('spoilers', initSpoilers);
+		run('navboxes', initNavboxes);
+		run('tableFilter', initTableFilter);
+		run('codeCopy', initCodeCopy);
+		run('dock', initDock);
+		run('floatGuard', initFloatGuard);
+		run('imageArrival', initImageArrival);
+		run('reveal', initReveal);
+		run('pointer', initPointer);
+		run('counters', initCounters);
+		run('ambient', refreshAmbient);
+		run('themeVeil', initThemeVeil);
+		run('assets', initAssets);
+		run('idle', initIdle);
+		run('idle', initHiddenPause);
+		run('tocTrack', initTocTrack);
+		if (mqReduce && mqReduce.addEventListener) {
+			mqReduce.addEventListener('change', refreshAmbient);
+		}
+	}
+
+	if (!document.body.classList || !Array.prototype.forEach || !Element.prototype.closest) {
+		return;
+	}
+
+	$(start);
+}(window, document, window.jQuery, window.mw));

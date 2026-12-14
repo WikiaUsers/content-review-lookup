@@ -126,7 +126,7 @@ var MutationsGallery = (function() {
 	// Module configuration
 	var config = {
 		workerPath: '/load.php?modules=mediawiki.template.mustache&only=scripts&raw=1&hash=sha1-worker.js',
-		allowedExtensions: ['png', 'gif', 'jpg', 'jpeg'],
+		allowedExtensions: ['png', 'gif', 'jpg', 'jpeg', 'webp'],
 		maxMutationLength: 150,
 		uploadDelay: 1000,
 		maxImageSize: 5 * 1024 * 1024, // 5MB max file size
@@ -1821,6 +1821,8 @@ var MutationsGallery = (function() {
 					formData.append('filetype', 'image/png');
 				} else if (fileExtension === 'gif') {
 					formData.append('filetype', 'image/gif');
+				} else if (fileExtension === 'webp') {
+					formData.append('filetype', 'image/webp');
 				}
 				
 				// Setup progress tracking
@@ -2436,8 +2438,8 @@ var MutationsGallery = (function() {
 					try {
 						self.canvas.toBlob(function(blob) {
 							if (blob) {
-								// Create new File object
-								var compressedFile = new File([blob], imageFile.name, {
+								// Create new File object - compression always outputs JPEG
+								var compressedFile = new File([blob], imageFile.name.replace(/\.[^/.]+$/, '') + '.jpg', {
 									type: 'image/jpeg',
 									lastModified: new Date().getTime()
 								});

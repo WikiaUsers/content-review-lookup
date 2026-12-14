@@ -413,8 +413,49 @@
   //code used for Loot_Statistics
   lootparser_use_version,
   lootparser_use_loot2,
-  ajax_load_bar = new Image(),
-  uploading_all = 0, uploading_all_result = [], $uploading_all_to_do, uploading_all_blink = 0, uploading_all_blinks = true,
+
+  //shown on the page, so it is easy to see which version of this script the browser is running
+  lootparser_script_version = '2026-12-11',
+
+  //Upload pacing and retry settings (all times are in milliseconds). Change these to tune the uploader.
+  lootparser_upload_settings = {
+    //"Upload All": pause after each statistics entry before the next one starts.
+    //It is raised automatically when the account's edit rate limit (read from the wiki) needs a longer pause.
+    batch_delay: 3000,
+    //how many hits one edit counts against the wiki's edit rate limit. MediaWiki 1.43 counts an API edit twice
+    //(permission check + save), so an account limited to 40 edits per minute can really save 20 per minute.
+    rate_limit_hits_per_edit: 2,
+    //safety margin added to the edit rate limit reported by the wiki (0.25 = pause 25% longer than the limit needs)
+    rate_limit_margin: 0.25,
+    //"Upload All": when the wiki reports throttling, the pause is doubled, up to this value
+    batch_delay_max: 30000,
+    //automatic retries per statistics entry for temporary problems (throttling, server busy, network errors)
+    retry_max: 4,
+    //wait before the first retry, doubled for every further retry (exponential backoff: 5, 10, 20, 40 seconds)
+    retry_delay: 5000,
+    //longest wait between two retries
+    retry_delay_max: 60000,
+    //longest "Retry-After" wait requested by the server that is honored automatically (longer: the entry fails)
+    retry_after_max: 120000,
+    //a request without an answer after this long is treated as failed
+    request_timeout: 60000
+  },
+
+  uploading_all = 0, uploading_all_result = [], $uploading_all_to_do,
+  uploading_all_current = '', //block id of the entry "Upload All" is waiting for ('' = none)
+  uploading_all_timer = null, //pending pause between two entries of "Upload All"
+  uploading_all_delay = 0, //pause between entries used by the running "Upload All"
+  uploading_all_delay_base = 0, //normal pause of the running "Upload All" (batch_delay, or longer for the rate limit)
+  uploading_all_delay_note = '', //why the pause is longer than batch_delay
+  uploading_all_delay_base_note = '',
+  uploading_all_slowed = false, //the current entry already made the pause longer
+  uploading_all_run = 0, //number of the current "Upload All" run, callbacks of an aborted run are ignored
+  uploading_all_started = 0, //time the running "Upload All" started
+  lootparser_last_response = 0, //time the last answer from the wiki API arrived
+  //end of a failure message when the edit may have been saved: such entries are not selected again automatically
+  lootparser_unsure_text = 'Check the page history before uploading these statistics again, so they are not added twice.',
+  //order of the creature entries: 'name' (as the parser lists them), 'kills_desc' or 'kills_asc'
+  lootparser_sort_mode = 'name',
   ucwords = function (str) {
     /*jslint regexp: true */
     str = String(str).replace(/\((.)/g, function ($1) { return $1.toUpperCase(); }).replace(/^(.)|\s(.)|-(.)/g, function ($1) { return $1.toUpperCase(); });
@@ -809,77 +850,558 @@
     $('input[id^="lootparser_loot_combined_b"], input[id^="lootparser_loot_combined_c"]')
     .add('#lootparser_stats_b, #lootparser_stats_c')
     .add('#lootparser_stats_rc_b, #lootparser_stats_rc_c')
-    .add('#lootparser_upload_all')
+    .add('#lootparser_upload_all, #lootparser_select_all, #lootparser_select_none')
     .prop({disabled: false});
+    lootparser_selection_changed();
   },
   lootparser_btns_cbs_disable = function () {
     $('input[id^="lootparser_loot_combined_b"], input[id^="lootparser_loot_combined_c"]')
     .add('#lootparser_stats_b, #lootparser_stats_c')
     .add('#lootparser_stats_rc_b, #lootparser_stats_rc_c')
-    .add('#lootparser_upload_all')
+    .add('#lootparser_upload_all, #lootparser_select_all, #lootparser_select_none')
     .prop({disabled: true});
   },
-  multi_upload_click = function () {
-    $uploading_all_to_do.eq(0).click();
-    $uploading_all_to_do = $uploading_all_to_do.slice(1);
-    $('#lootparser_upload_all_t').text(
-      'Uploading ' + (uploading_all_result.length + 1) + ' / ' + uploading_all
+
+  //---- upload helpers: requests, retries, pacing and progress messages ----
+  lootparser_now = function () { return new Date().getTime(); },
+  //"x seconds" text for the waits shown to the user
+  lootparser_secs = function (ms) {
+    var s = Math.max(1, Math.ceil(ms / 1000));
+    return s + (s === 1 ? ' second' : ' seconds');
+  },
+  //calls done() after ms milliseconds and tick(ms_left) about once per second until then;
+  //done() always runs asynchronously, the returned object can cancel the wait
+  lootparser_wait = function (ms, tick, done) {
+    var end = lootparser_now() + Math.max(0, ms), h = {t: null, i: null};
+    h.cancel = function () { clearTimeout(h.t); clearInterval(h.i); h.t = null; h.i = null; };
+    if (tick) {
+      tick(Math.max(0, ms));
+      h.i = setInterval(function () { tick(Math.max(0, end - lootparser_now())); }, 1000);
+    }
+    //a single timer (not a chain of timers) so background tabs do not stretch the wait much
+    h.t = setTimeout(function () { clearInterval(h.i); h.t = null; h.i = null; done(); }, Math.max(0, ms));
+    return h;
+  },
+  //Retry-After response header (seconds or HTTP date) in milliseconds, 0 when there is none
+  lootparser_retry_after = function (xhr) {
+    var h = null, d;
+    try { h = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('Retry-After') : null; } catch (ignore) { h = null; }
+    h = String(h || '').trim();
+    if (/^\d+$/.test(h)) { return parseInt(h, 10) * 1000; }
+    d = h ? Date.parse(h) : NaN;
+    return isNaN(d) ? 0 : Math.max(0, d - lootparser_now());
+  },
+  //describes a failed API request, returns null when obj is a usable API answer
+  //  sure: the wiki answered and rejected the request (false: it may or may not have been carried out)
+  //  transient: trying again later can work, throttled: the wiki asks to slow down, wait: Retry-After (ms)
+  lootparser_api_problem = function (xhr, text_status, obj) {
+    var st = (xhr && xhr.status) || 0, p, code;
+    if (obj && typeof obj === 'object') {
+      if (!obj.error) { return null; }
+      code = String(obj.error.code || 'unknown');
+      p = {code: code, info: String(obj.error.info || code), sure: true, transient: false, throttled: false, wait: lootparser_retry_after(xhr)};
+      if (code === 'ratelimited' || code === 'maxlag') { p.transient = true; p.throttled = true; }
+      else if (code === 'readonly') { p.transient = true; }
+      else if (code.indexOf('internal_api_error_') === 0) { p.transient = true; p.sure = false; }
+      return p;
+    }
+    //no usable answer (HTTP error, timeout, network error, HTML page instead of JSON)
+    p = {code: 'http' + st, info: 'HTTP ' + st, sure: false, transient: true, throttled: false, wait: lootparser_retry_after(xhr)};
+    if (text_status === 'timeout' || st === 408) { p.code = 'timeout'; p.info = 'no answer from the server in time'; }
+    else if (st === 0) { p.code = 'network'; p.info = 'network error, no answer from the server'; }
+    else if (st === 429) { p.info = 'HTTP 429 Too Many Requests'; p.throttled = true; }
+    else if (st === 503) { p.info = 'HTTP 503 Service Unavailable'; p.throttled = true; }
+    else if (st >= 500) { p.info = 'HTTP ' + st + ' server error'; }
+    else if (st >= 200 && st < 300) { p.code = 'badresponse'; p.info = 'unexpected answer from the server'; }
+    else { p.transient = false; }
+    return p;
+  },
+  //short explanation of a problem, used in the progress and error messages
+  lootparser_problem_text = function (p) {
+    if (typeof p === 'string') { return p; }
+    if (p.code === 'ratelimited') { return 'The wiki limits how many edits can be saved per minute, and that limit was reached.'; }
+    if (p.code === 'maxlag') { return 'The wiki database is overloaded (' + p.info + ').'; }
+    if (p.code === 'readonly') { return 'The wiki is temporarily read-only (' + p.info + ').'; }
+    if (p.code === 'badtoken') { return 'The edit token is no longer valid.'; }
+    if (p.code === 'editconflict') { return 'The page was changed at the same time (edit conflict).'; }
+    if (p.code === 'articleexists') { return 'The page was created by someone else at the same time.'; }
+    if (p.code === 'assertuserfailed' || p.code === 'assertnameduserfailed') { return 'You are no longer logged in. Log in again and reload this page.'; }
+    if (p.code.indexOf('internal_api_error_') === 0) { return 'The wiki had an internal error (' + p.info + ').'; }
+    if (p.sure) { return 'The wiki refused the request: ' + p.info + ' (' + p.code + ').'; }
+    if (p.throttled) { return 'The wiki server is busy (' + p.info + ').'; }
+    return 'Connection problem (' + p.info + ').';
+  },
+  //text appended to an error message
+  lootparser_problem_reason = function (p) {
+    p = p ? lootparser_problem_text(p) : '';
+    return p ? '\n\nReason: ' + p : '';
+  },
+  //one request to the wiki API, callback(problem, obj) with problem === null on success
+  lootparser_api_call = function (job, type, data, callback) {
+    var finish = function (p, obj) {
+      lootparser_last_response = lootparser_now();
+      try { callback(p, obj); }
+      catch (ex) {
+        //never leave an entry (and "Upload All") stuck because of an unexpected error
+        if (window.console && window.console.error) { window.console.error('LootStatistics upload:', ex); }
+        if (job && job.crash) { job.crash('Unexpected error in the uploader (' + (ex && ex.message ? ex.message : ex) + ').'); }
+      }
+    };
+    $.ajax({
+      url: '/api.php', type: type, dataType: 'json', data: data,
+      timeout: lootparser_upload_settings.request_timeout,
+      error: function (xhr, text_status) { finish(lootparser_api_problem(xhr, text_status, null), null); },
+      success: function (obj, text_status, xhr) {
+        var p = lootparser_api_problem(xhr, text_status, obj);
+        finish(p, p ? null : obj);
+      }
+    });
+  },
+  //waits (showing a countdown) and then calls retry(), if another attempt is allowed; returns false otherwise
+  lootparser_job_backoff = function (job, p, retry) {
+    var s = lootparser_upload_settings, wait, n;
+    if (job.retries >= s.retry_max || p.wait > s.retry_after_max) { return false; }
+    wait = Math.min(s.retry_delay_max, s.retry_delay * Math.pow(2, job.retries));
+    if (p.wait > wait) { wait = p.wait; }
+    job.retries++;
+    n = job.retries;
+    if (p.throttled) { lootparser_batch_slowdown(); }
+    job.wait = lootparser_wait(wait, function (left) {
+      job.status(lootparser_problem_text(p) + ' Trying again in ' + lootparser_secs(left) + ' (retry ' + n + ' of ' + s.retry_max + ')...', true);
+    }, function () { job.wait = null; retry(); });
+    return true;
+  },
+  //read request (safe to repeat): temporary problems are retried with increasing waits
+  lootparser_api_get = function (job, data, ok, fail) {
+    var go = function () {
+      lootparser_api_call(job, 'GET', data, function (p, obj) {
+        if (!p) { ok(obj); }
+        else if (!(p.transient && lootparser_job_backoff(job, p, go))) { fail(p); }
+      });
+    };
+    go();
+  },
+  //first page of a query answer, null when there is none
+  lootparser_first_page = function (obj) {
+    var x;
+    if (obj && obj.query && obj.query.pages) {
+      for (x in obj.query.pages) { if (obj.query.pages.hasOwnProperty(x)) { return obj.query.pages[x]; } }
+    }
+    return null;
+  },
+  //gets a new CSRF token after a "badtoken" answer
+  lootparser_api_token = function (job, ok, fail) {
+    job.status('The edit token is no longer valid, getting a new one...', true);
+    lootparser_api_get(job, {action: 'query', meta: 'tokens', type: 'csrf', format: 'json'}, function (obj) {
+      var t = obj && obj.query && obj.query.tokens ? obj.query.tokens.csrftoken : '';
+      //"+\" is the token of logged out users: never save the statistics as an anonymous edit
+      if (!t || t === '+\\') { fail('You are no longer logged in. Log in again and reload this page.'); return; }
+      try { mw.user.tokens.set('csrfToken', t); } catch (ignore) {}
+      ok(t);
+    }, fail);
+  },
+  //shows the CAPTCHA next to the entry and asks for the answer: done(answer, or null when cancelled).
+  //"Upload All" cannot move on meanwhile, it only starts the next entry after this one has finished.
+  lootparser_captcha = function (job, $place, captcha, done) {
+    var asked = false, last_scrolltop,
+    question = captcha.question ? String(captcha.question).replace(/<[^>]*>/g, '') : '',
+    ask = function () {
+      var answer;
+      if (asked) { return; }
+      asked = true;
+      answer = prompt('Solve the captcha shown in the page' + (question ? '\n\n' + question : ''));
+      $('#lootparser_captcha_img').remove();
+      if (uploading_all === 0) { $('html, body').scrollTop(last_scrolltop); }
+      else { $('.lootparser_loot_up').first().click(); }
+      done(answer !== null && answer !== '' ? answer : null);
+    };
+    job.status('Waiting for you to solve the CAPTCHA...', true);
+    if (captcha.url) {
+      //ask once the image is visible (the prompt blocks the page)
+      $place.append(
+        $('<img />', {alt: 'captcha', id: 'lootparser_captcha_img'}).css({border: '2px ridge black'})
+        .on('load error', function () { setTimeout(ask, 100); })
+        .attr('src', captcha.url)
+      );
+    }
+    last_scrolltop = $('html, body').scrollTop();
+    if ($place.length) { $('html, body').scrollTop(($place.offset().top + $place.outerHeight()) - 80); }
+    setTimeout(ask, captcha.url ? 5000 : 100);
+  },
+  //Saves an edit. An edit is only sent again when the wiki clearly rejected the previous attempt, or when the
+  //page history shows the previous attempt was not saved. It is then sent unchanged (same text and same base
+  //revision), so even a late duplicate is a "no change" edit (or an edit conflict) and never adds the
+  //statistics twice. After an unclear failure (timeout, network or server error) the page history is checked
+  //before anything else is done.
+  //e: {title, data: edit parameters, base: {exists, revid} of the page the text was based on,
+  //    summary: edit summary that identifies the edit (null: any edit by the user counts),
+  //    $captcha: where to show a CAPTCHA, restart: function reading the page again (null: none),
+  //    ok(), fail(problem or message)}
+  lootparser_api_edit = function (job, e) {
+    var maybe_saved = false, me = mw.config.get('wgUserName'), send, check;
+    send = function () {
+      job.status(job.retries > 0 ? 'Saving the edit (retry ' + job.retries + ')...' : 'Saving the edit...');
+      lootparser_api_call(job, 'POST', e.data, function (p, obj) {
+        var res = !p && obj.edit ? obj.edit : null;
+        if (res && res.result === 'Success') { e.ok(); return; }
+        if (res && res.result === 'Failure' && res.captcha) {
+          lootparser_captcha(job, e.$captcha, res.captcha, function (answer) {
+            if (answer === null) { e.fail(''); return; }
+            e.data.captchaword = answer;
+            e.data.captchaid = res.captcha.id;
+            send();
+          });
+          return;
+        }
+        if (!p) { e.fail('The wiki did not save the edit' + (res && (res.info || res.code) ? ': ' + (res.info || res.code) : '.')); return; }
+        if (p.code === 'badtoken' && job.retries < lootparser_upload_settings.retry_max) {
+          //rejected before saving: safe to send again with a new token
+          job.retries++;
+          lootparser_api_token(job, function (t) { e.data.token = t; send(); }, e.fail);
+          return;
+        }
+        if (!p.sure) { maybe_saved = true; }
+        if (!maybe_saved && e.restart && (p.code === 'editconflict' || p.code === 'articleexists')) {
+          //nothing of ours was saved: read the page again and add the statistics to its new contents
+          if (!lootparser_job_backoff(job, p, e.restart)) { e.fail(p); }
+          return;
+        }
+        if (maybe_saved || p.code === 'editconflict' || p.code === 'articleexists') {
+          //unknown whether an attempt was saved: wait, then check the page history before doing anything else
+          if (!lootparser_job_backoff(job, p, function () { check(p, false); })) { check(p, true); }
+          return;
+        }
+        //rejected before saving (throttling, read-only...): safe to send the same edit again later
+        if (!(p.transient && lootparser_job_backoff(job, p, send))) { e.fail(p); }
+      });
+    };
+    check = function (p, last) {
+      job.status('Checking the page history to see whether the edit was saved...', true);
+      lootparser_api_get(job, {action: 'query', prop: 'revisions', titles: e.title, rvprop: 'ids|user|comment', rvlimit: 10, format: 'json'}, function (obj) {
+        var page = lootparser_first_page(obj), revs = (page && page.revisions) || [], i, mine = false, others = false;
+        //newest first, stop at the revision the edit was based on
+        for (i = 0; i < revs.length; i++) {
+          if (e.base.exists && revs[i].revid <= e.base.revid) { break; }
+          if (revs[i].user === me && (e.summary === null || String(revs[i].comment || '').trim() === String(e.summary).trim())) { mine = true; break; }
+          others = true;
+        }
+        if (mine) { e.ok(); } //an earlier attempt was saved: do not send it again
+        else if (page && !others && (e.base.exists ? (revs.length > 0 && revs[0].revid === e.base.revid) : page.missing !== undefined)) {
+          //not saved and the page is unchanged: sending the same edit again is safe
+          if (last) { e.fail(lootparser_problem_text(p) + ' The page history shows the edit was not saved, so it is safe to upload it again.'); }
+          else { send(); }
+        }
+        else {
+          e.fail('The upload could not be confirmed because the page was changed in the meantime. ' +
+            lootparser_unsure_text);
+        }
+      }, function (p2) {
+        e.fail('It could not be confirmed whether the edit was saved (' + lootparser_problem_text(p2) + '). ' +
+          lootparser_unsure_text);
+      });
+    };
+    send();
+  },
+  //state of one statistics entry upload: retries used, pending wait and progress messages
+  lootparser_upload_job = function (block_id) {
+    var job = {id: block_id, retries: 0, wait: null, crash: null};
+    job.status = function (text, is_problem) {
+      $('#' + block_id).find('.lootparser_upload_s').css('color', is_problem ? '#FFE38A' : 'white').text(text || '');
+      if (uploading_all > 0 && uploading_all_current === block_id) { lootparser_batch_show(text, is_problem); }
+    };
+    return job;
+  },
+  //anchor name of a statistics block (used by the Contents links)
+  lootparser_block_anchor = function (block_id) {
+    var n = String(block_id).split('block'); //lootparser_stats_block/lootparser_loot_block1
+    n = parseInt(n[n.length - 1], 10) || 0;
+    if (n !== 0) { return 'lootparser_creature_' + n; }
+    return block_id === 'lootparser_stats_rc_block' ? 'Reward_Container_Statistics' : 'Creature_Statistics';
+  },
+  //name of a statistics entry as shown in the Contents list
+  lootparser_block_name = function (block_id) {
+    return block_id ? $.trim($('#lootparser_loot_results0 a[href="#' + lootparser_block_anchor(block_id) + '"]').first().text()) : '';
+  },
+  //"Include in Upload All" checkbox of a statistics block
+  lootparser_block_checkbox = function (block_id) {
+    var n = String(block_id).match(/^lootparser_loot_block(\d+)$/);
+    return $(n ? '#lootparser_loot_combined_c' + n[1] : '#' + String(block_id).replace(/_block$/, '_c'));
+  },
+  //upload state of an entry, shown by the colour of the entry and of its Contents line: '', 'busy', 'done' or 'failed'
+  lootparser_mark = function (block_id, state) {
+    var labels = {busy: 'Uploading...', done: 'Uploaded', failed: 'Not uploaded'},
+    $entry = $('#' + String(block_id).replace(/_block$/, '_results').replace(/_block(\d+)$/, '_results$1')),
+    $line = $('#lootparser_loot_results0 a[href="#' + lootparser_block_anchor(block_id) + '"]').closest('li');
+    $entry.add($line).removeClass('lp-busy lp-done lp-failed');
+    if (state) { $entry.add($line).addClass('lp-' + state); }
+    $entry.find('.lp-state').first().text(labels[state] || '');
+  },
+  //the "Uploading" cover over the wiki markup of an entry (created the first time it is needed)
+  lootparser_overlay = function (block_id) {
+    var $o = $('#' + block_id);
+    if ($o.length === 0) {
+      $o = $('<div></div>', {id: block_id, 'class': 'lp-overlay'}).css({display: 'none', opacity: 0}).html(
+        '<p>Uploading...</p><div class="lp-spinner"></div><div class="lootparser_upload_s"></div>'
+      );
+      $('#' + block_id.replace(/_block$/, '_results').replace(/_block(\d+)$/, '_results$1')).find('.lp-markup').first().append($o);
+    }
+    else { $o.removeClass('lp-ok').off('click').find('p').text('Uploading...'); }
+    return $o;
+  },
+  //entries "Upload All" can upload, in page order, and the ones selected for it
+  lootparser_selectable = function () {
+    return $('#lootparser_stats_b:enabled, #lootparser_stats_rc_b:enabled, input[id^="lootparser_loot_combined_b"]:enabled');
+  },
+  lootparser_selected = function () {
+    return lootparser_selectable().filter(function () { return $(this).parent().find('input:checkbox').is(':checked'); });
+  },
+  //checkboxes of the entries that are not uploaded yet
+  lootparser_open_checkboxes = function () {
+    return $('input[id^="lootparser_loot_combined_c"], #lootparser_stats_c, #lootparser_stats_rc_c').filter(function () {
+      var c = $(this).closest('.lp-controls')[0];
+      return !c || c.style.display !== 'none';
+    });
+  },
+  lootparser_selection_changed = function () {
+    var total = lootparser_open_checkboxes().length, n = total ? lootparser_selected().length : 0;
+    if (uploading_all > 0) { return; }
+    $('#lootparser_selected_n').text(total ? n + ' of ' + total + ' selected' : 'Nothing left to upload');
+  },
+  //select or unselect the entries currently shown (the creature filter hides the others)
+  lootparser_select_shown = function (on) {
+    lootparser_open_checkboxes().filter(function () { return $(this).closest('.lp-hidden').length === 0; }).prop({checked: !!on});
+    lootparser_selection_changed();
+  },
+  //remembered choices (sort order), kept in the browser
+  lootparser_pref = function (key, value) {
+    try {
+      if (value === undefined) { return window.localStorage.getItem('lootparser_' + key); }
+      window.localStorage.setItem('lootparser_' + key, value);
+    }
+    catch (ignore) { }
+    return null;
+  },
+  //order of the creature entries and of their Contents lines
+  lootparser_sort_entries = function (mode) {
+    var $box = $('#lootparser_loot_results'), $list = $('#lootparser_index_creatures'), list = [];
+    lootparser_sort_mode = mode;
+    $box.children('.lp-creature').each(function () { list.push(this); });
+    list.sort(function (a, b) {
+      var ka = parseInt(a.getAttribute('data-kills'), 10), kb = parseInt(b.getAttribute('data-kills'), 10),
+      oa = parseInt(a.getAttribute('data-order'), 10), ob = parseInt(b.getAttribute('data-order'), 10);
+      if (mode === 'kills_desc' && ka !== kb) { return kb - ka; }
+      if (mode === 'kills_asc' && ka !== kb) { return ka - kb; }
+      return oa - ob;
+    });
+    $.each(list, function (i, el) {
+      $box.append(el);
+      $list.append($('#lootparser_index_' + el.getAttribute('data-n')));
+    });
+  },
+  //shows only the creatures whose name contains the text
+  lootparser_filter_entries = function (text) {
+    var t = $.trim(String(text || '')).toLowerCase(), shown = 0, total = 0;
+    $('#lootparser_loot_results').children('.lp-creature').each(function () {
+      var hit = t === '' || String(this.getAttribute('data-name')).toLowerCase().indexOf(t) !== -1;
+      total++;
+      if (hit) { shown++; }
+      $(this).add('#lootparser_index_' + this.getAttribute('data-n')).toggleClass('lp-hidden', !hit);
+    });
+    //while searching, only matching creatures are shown (not the heal/damage and reward container statistics)
+    $('#lootparser_loot_results').children('.lp-stats').add('#lootparser_loot_results0 .lp-index-fixed').toggleClass('lp-hidden', t !== '');
+    $('#lootparser_shown_n').text(t === '' ? '' : (shown === 0 ? 'No creature matches "' + $.trim(text) + '"' : shown + ' of ' + total + ' creatures shown'));
+    $('#lootparser_select_all').val(t === '' ? 'Select all' : 'Select shown');
+    $('#lootparser_select_none').val(t === '' ? 'Select none' : 'Unselect shown');
+  },
+  lootparser_batch_ok = function () {
+    var x, ok = 0;
+    for (x = 0; x < uploading_all_result.length; x++) { if (uploading_all_result[x][0] === '') { ok++; } }
+    return ok;
+  },
+  lootparser_batch_bar = function (done) {
+    var pct = uploading_all > 0 ? Math.round(100 * done / uploading_all) : 100;
+    $('#lootparser_upload_all_bar').show().children().first().css('width', pct + '%');
+  },
+  //estimated time "Upload All" still needs, from the average time per entry so far
+  lootparser_batch_left = function () {
+    var done = uploading_all_result.length, ms;
+    if (done < 2 || uploading_all <= done) { return ''; }
+    ms = (lootparser_now() - uploading_all_started) / done * (uploading_all - done);
+    if (ms < 60000) { return ' Less than a minute left.'; }
+    ms = Math.round(ms / 60000);
+    return ' About ' + ms + ' minute' + (ms === 1 ? '' : 's') + ' left.';
+  },
+  //"Upload All" progress while an entry is being uploaded
+  lootparser_batch_show = function (detail, is_problem) {
+    var done = uploading_all_result.length, ok = lootparser_batch_ok(), name = lootparser_block_name(uploading_all_current);
+    lootparser_batch_bar(done);
+    $('#lootparser_upload_all_t').html(
+      '<div class="lp-status-main">Uploading ' + Math.min(done + 1, uploading_all) + ' / ' + uploading_all + (name ? ': ' + html_e(name) : '') + '...</div>' +
+      '<div class="lp-status-sub">' + ok + ' successful, ' + (done - ok) + ' failed so far.' + lootparser_batch_left() + '</div>' +
+      (detail ? '<div class="lp-status-detail' + (is_problem ? ' lp-problem' : '') + '">' + html_e(detail) + '</div>' : '')
     );
+  },
+  //"Upload All" progress during the pause between two entries
+  lootparser_batch_show_wait = function (left) {
+    var done = uploading_all_result.length, ok = lootparser_batch_ok();
+    lootparser_batch_bar(done);
+    $('#lootparser_upload_all_t').html(
+      '<div class="lp-status-main">' + done + ' / ' + uploading_all + ' done (' + ok + ' successful, ' + (done - ok) + ' failed). ' +
+      'Waiting ' + lootparser_secs(left) + ' before the next upload...</div>' +
+      '<div class="lp-status-sub">This pause is intentional: the wiki rejects edits that come too fast.' +
+      (uploading_all_delay_note ? ' ' + html_e(uploading_all_delay_note) : '') + lootparser_batch_left() + '</div>'
+    );
+  },
+  //shortest time between two edits allowed by the edit rate limits of the account (as MediaWiki applies them:
+  //the most permissive of the user/group limits, or the "newbie" limit, plus the "ip" and "subnet" limits).
+  //Each edit counts rate_limit_hits_per_edit hits.
+  lootparser_rate_spacing = function (lim) {
+    var cat, l, ms, user = -1, other = 0, per = Math.max(1, lootparser_upload_settings.rate_limit_hits_per_edit || 1);
+    if (!lim || typeof lim !== 'object') { return 0; }
+    for (cat in lim) { if (lim.hasOwnProperty(cat)) {
+      l = lim[cat];
+      if (l && l.hits > 0 && l.seconds > 0) {
+        ms = l.seconds * 1000 * per / l.hits;
+        if (cat === 'ip' || cat === 'subnet' || cat === 'anon') { other = Math.max(other, ms); }
+        else if (cat !== 'newbie' && (user < 0 || ms < user)) { user = ms; }
+      }
+    } }
+    if (lim.newbie && lim.newbie.hits > 0 && lim.newbie.seconds > 0) { user = lim.newbie.seconds * 1000 * per / lim.newbie.hits; }
+    return Math.max(user, other, 0);
+  },
+  //before "Upload All" starts: reads the account's edit rate limit, so the pause between entries respects it
+  lootparser_batch_prepare = function (then) {
+    var s = lootparser_upload_settings;
+    uploading_all_delay_base = s.batch_delay;
+    uploading_all_delay_base_note = '';
+    lootparser_api_call(null, 'GET', {action: 'query', meta: 'userinfo', uiprop: 'ratelimits', format: 'json'}, function (p, obj) {
+      var lim = !p && obj.query && obj.query.userinfo && obj.query.userinfo.ratelimits ? obj.query.userinfo.ratelimits.edit : null,
+      need = Math.ceil(lootparser_rate_spacing(lim) * (1 + s.rate_limit_margin));
+      if (need > uploading_all_delay_base) {
+        uploading_all_delay_base = need;
+        uploading_all_delay_base_note = 'The pause is ' + lootparser_secs(need) + ' because of the edit rate limit of your account on this wiki.';
+      }
+      uploading_all_delay = uploading_all_delay_base;
+      uploading_all_delay_note = uploading_all_delay_base_note;
+      then();
+    });
+  },
+  //throttling reported during "Upload All": make the pause between entries longer (doubled, once per entry)
+  lootparser_batch_slowdown = function () {
+    var cap, d;
+    if (uploading_all > 0 && !uploading_all_slowed) {
+      uploading_all_slowed = true;
+      cap = Math.max(lootparser_upload_settings.batch_delay_max, uploading_all_delay_base);
+      d = Math.min(cap, Math.max(1000, uploading_all_delay * 2));
+      if (d > uploading_all_delay) {
+        uploading_all_delay = d;
+        uploading_all_delay_note = 'The wiki asked to slow down, so the pause was made longer.';
+      }
+    }
+  },
+  //after an entry has finished: pause, then start the next one. The pause is counted from the last answer of
+  //the wiki, so an entry that failed without contacting the wiki does not add a second pause.
+  lootparser_batch_pause = function () {
+    var run = uploading_all_run, wait = uploading_all_delay - (lootparser_now() - lootparser_last_response),
+    start = function () {
+      uploading_all_timer = null;
+      if (run === uploading_all_run && uploading_all > 0 && uploading_all_current === '') { multi_upload_click(); }
+    };
+    //an entry without throttling brings a longer pause gradually back to the normal one
+    if (!uploading_all_slowed && uploading_all_delay > uploading_all_delay_base) {
+      uploading_all_delay = Math.max(uploading_all_delay_base, Math.round(uploading_all_delay * 0.75));
+      if (uploading_all_delay === uploading_all_delay_base) { uploading_all_delay_note = uploading_all_delay_base_note; }
+      wait = uploading_all_delay - (lootparser_now() - lootparser_last_response);
+    }
+    if (uploading_all_timer) { uploading_all_timer.cancel(); }
+    uploading_all_timer = wait <= 0 ? lootparser_wait(0, null, start) : lootparser_wait(wait, lootparser_batch_show_wait, start);
+  },
+  //all entries of "Upload All" have finished: summary, failed entries, controls back.
+  //Failed entries stay selected, so "Upload All" can try them again; entries that may have been saved are not.
+  lootparser_batch_finish = function () {
+    var x, r, ok = 0, total = uploading_all_result.length, failed = '', again = 0, unsure = 0, msg, aname, is_unsure, sub;
+    uploading_all = 0;
+    uploading_all_current = '';
+    if (uploading_all_timer) { uploading_all_timer.cancel(); uploading_all_timer = null; }
+    for (x = 0; x < total; x++) {
+      r = uploading_all_result[x];
+      if (r[0] === '') { ok++; }
+      else {
+        aname = lootparser_block_anchor(r[2]);
+        is_unsure = String(r[0]).indexOf(lootparser_unsure_text) !== -1;
+        msg = String(r[0]).replace(/\s+/g, ' ');
+        if (msg.length > 250) { msg = msg.substr(0, 247) + '...'; }
+        failed += '<li' + (is_unsure ? ' class="lp-unsure"' : '') + '><a href="#' + aname + '">' + html_e(lootparser_block_name(r[2]) || r[2]) + '</a>: ' + html_e(msg) + '</li>';
+        if (is_unsure) { unsure++; }
+        else { again++; lootparser_block_checkbox(r[2]).prop({checked: true}); }
+      }
+    }
+    $('.lootparser_loot_up').first().click();
+    lootparser_batch_bar(total);
+    sub = ok === total ? 'Everything was uploaded correctly.' :
+      (ok === 0 ? 'Nothing was uploaded because of errors. ' : '') +
+      (again ? (again === 1 ? 'The entry that failed is' : 'The ' + again + ' entries that failed are') + ' still selected: press "Upload All" to try again.' : '') +
+      (unsure ? (again ? ' ' : '') + (unsure === 1 ? '1 entry' : unsure + ' entries') + ' may have been saved anyway: check the page history before uploading ' + (unsure === 1 ? 'it' : 'them') + ' again.' : '');
+    $('#lootparser_upload_all_td').removeClass('lp-running').addClass(ok === total ? 'lp-all-ok' : 'lp-some-failed');
+    $('#lootparser_upload_all_t').html(
+      '<div class="lp-status-main">"Upload All" finished. ' + ok + ' successful, ' + (total - ok) + ' failed.</div>' +
+      '<div class="lp-status-sub">' + html_e(sub) + '</div>' +
+      (failed ? '<div class="lp-failed-list"><div class="lp-status-main">Not uploaded:</div><ul>' + failed + '</ul></div>' : '')
+    );
+    lootparser_btns_cbs_enable();
+    $('#lootparser_upload_all').show();
+  },
+  //stops a running "Upload All" from starting more entries (the results were processed again)
+  lootparser_batch_abort = function () {
+    if (uploading_all_timer) { uploading_all_timer.cancel(); uploading_all_timer = null; }
+    uploading_all = 0;
+    uploading_all_current = '';
+    uploading_all_run++;
+    $uploading_all_to_do = $([]);
+  },
+  //starts the next selected entry of "Upload All"
+  multi_upload_click = function () {
+    var bid = $uploading_all_to_do.eq(0).attr('id') || '', n;
+    $uploading_all_to_do = $uploading_all_to_do.slice(1);
+    uploading_all_slowed = false;
+    if (bid === 'lootparser_stats_b' || bid === 'lootparser_stats_rc_b') {
+      uploading_all_current = bid.replace(/_b$/, '_block');
+      lootparser_batch_show('');
+      lootparser_stats_click(bid === 'lootparser_stats_rc_b');
+    }
+    else if (bid !== '') {
+      n = parseInt(bid.replace(/lootparser_loot_combined_b/, ''), 10);
+      uploading_all_current = 'lootparser_loot_block' + n;
+      lootparser_batch_show('');
+      upload_to_wikia(n);
+    }
+    else { lootparser_batch_finish(); } //nothing left (should not happen)
   },
   upload_to_wikia_end = function (id, msg, is_error) {
     if (is_error === undefined) { is_error = false; }
     if (msg === undefined) { msg = ''; }
     var check_uploading_all = function () {
-      var x, allerrors = true, error_count = 0, idna, anamea;
-      if (uploading_all > 0) {
+      var idna;
+      //only the entry "Upload All" is waiting for is counted, and only once
+      if (uploading_all > 0 && id === uploading_all_current) {
+        uploading_all_current = '';
         idna = id.split('block'); //lootparser_stats_block/lootparser_loot_block1
         idna = parseInt(idna[idna.length - 1], 10) || 0;
-        uploading_all_result.push(is_error ? [msg, idna, id] : ['', '']);
-        if (uploading_all_result.length === uploading_all) {
-          uploading_all = 0;
-          for (x = 0; x < uploading_all_result.length; x++) {
-            if (uploading_all_result[x][0] === '') { allerrors = false; }
-            else { error_count++; }
-          }
-          $('.lootparser_loot_up').first().click();
-          if (allerrors) {
-            $('#lootparser_upload_all_t').html('"Upload All" finished, nothing was uploaded <br />because of errors, try to reload the page.');
-          }
-          else {
-            if (error_count > 0) { for (x = 0; x < uploading_all_result.length; x++) {
-              anamea = uploading_all_result[x];
-              anamea = anamea[1] === 0 ?
-              (anamea[2] === 'lootparser_stats_rc_block' ? 'Reward_Container_Statistics' : 'Creature_Statistics') :
-              'lootparser_creature_' + anamea[1];
-              $('#lootparser_loot_results0 a[href="#' + anamea + '"]')
-              .css('background-color', '#F0D2D2');
-            } }
-            $('#lootparser_upload_all_t').html(
-              '"Upload All" finished, ' +
-              (error_count === 0 ?
-                '<br />everything was uploaded correctly.' :
-                (error_count === 1 ? 'there was 1 errror' : 'there were ' + error_count + ' errors') +
-                '. <br />Scroll down to upload the missing statistics.'
-              )
-            );
-          }
-          $('input[id^="lootparser_loot_combined_c"], #lootparser_stats_c, #lootparser_stats_rc_c').parent().hide();
-          uploading_all_blink = 15;
-          lootparser_btns_cbs_enable();
-        }
-        else { multi_upload_click(); }
+        uploading_all_result.push(is_error ? [msg, idna, id] : ['', idna, id]);
+        if (uploading_all_result.length >= uploading_all) { lootparser_batch_finish(); }
+        else { lootparser_batch_pause(); }
       }
     },
     enable_controls = function () {
       if (uploading_all === 0) {
+        //a failed entry is selected again, unless it may have been saved
+        if (is_error && String(msg).indexOf(lootparser_unsure_text) === -1) { lootparser_block_checkbox(id).prop({checked: true}); }
         lootparser_btns_cbs_enable();
-        if (is_error) {
-          $('#' + id).closest('td').next().find(':checkbox').prop({checked: true});
-        }
       }
       else { check_uploading_all(); }
-    },
-    idn, aname;
+    };
+    $('#' + id).find('.lootparser_upload_s').text('');
+    lootparser_mark(id, is_error ? 'failed' : 'done');
     if (is_error) {
       if (uploading_all === 0) { $('#' + id).fadeOut(400, function () {
         if (msg !== '') { alert(msg); }
@@ -890,22 +1412,19 @@
     else {
       if (uploading_all === 0) { $('#' + id).fadeTo(400, 0.95, enable_controls); }
       else { $('#' + id).fadeTo(0, 0.95); enable_controls(); }
-      $('#' + id).click(function () { $(this).fadeOut(600); }).find('p').html(
-        '<br />Upload OK<br /><br /><div style="font-size: small;">Click here to see the text</div>'
+      $('#' + id).addClass('lp-ok').off('click').click(function () { $(this).fadeOut(600); }).find('p').html(
+        'Uploaded<span class="lp-hint">Click here to see the text</span>'
       );
-      idn = id.split('block'); //lootparser_stats_block/lootparser_loot_block1
-      idn = parseInt(idn[idn.length - 1], 10) || 0;
-      aname = idn === 0 ?
-      (id === 'lootparser_stats_rc_block' ? 'Reward_Container_Statistics' : 'Creature_Statistics') :
-      'lootparser_creature_' + idn;
-      $('#lootparser_loot_results0 a[href="#' + aname + '"]')
-      .css('background-color', '');
     }
   },
   upload_to_wikia = function (div_id) {
-    var $tmp, tmp, off_cont, off_tmp, parser_text, user_modified = false, creature, token = mw.user.tokens.get('csrfToken'), basetimestamp, page_text, new_page_text, summary,
+    var tmp, parser_text, user_modified = false, creature, basetimestamp, base, page_text, new_page_text, summary,
     ta_multi_version_no_ok_wrong = 0, ta_version_ok = false, cvtext, vdata,
-    request_st, request_end = function (msg, is_error) {
+    job = lootparser_upload_job('lootparser_loot_block' + div_id), ended = false,
+    request_st = $.now(), request_end = function (msg, is_error) {
+      if (ended) { return; } //each upload ends exactly once
+      ended = true;
+      if (job.wait) { job.wait.cancel(); job.wait = null; }
       if (is_error === undefined) { is_error = true; }
       setTimeout(function () {
         if (is_error) { $('#lootparser_loot_combined_b' + div_id).parent().show(); }
@@ -914,7 +1433,7 @@
     },
     lootparser_ajax_check_upload = function () {
       var errort = 'There was a problem uploading statistics for ' + creature.replace(/_/g, ' ') + ', try again.',
-      captcha = '';
+      data;
       page_text = $.trim(page_text);
       parser_text = (parser_text.match(/\{\{[\s\S]*?\}\}/g) || []).join('\n'); //take only the Template(s) part
       new_page_text = lootparser_add(page_text, parser_text);
@@ -923,141 +1442,69 @@
         summary = new_page_text[1] + ' kills added with TibiaWiki loot parser' + (user_modified ? '.' : '') + ' (' + new_page_text[2] + ')';
         new_page_text = new_page_text[0];
         request_st = $.now();
-        $.ajax({
-          url: '/api.php',
-          type: 'POST',
-          dataType: 'json',
-          data : {
-            action: 'edit',
-            title: 'Loot_Statistics:' + lootparser_pagename(creature, true, false),
-            format: 'json',
-            summary: summary,
-            text: new_page_text,
-            token: token,
-            basetimestamp: basetimestamp,
-            minor: 'minor'
-          },
-          error: function () { request_end(errort); },
-          success: function (obj) {
-            var $parent_td, last_scrolltop;
-            if (obj && obj.hasOwnProperty('edit') && obj.edit.hasOwnProperty('result')) {
-              if (obj.edit.result === 'Success') {
-                request_end('You added current loot view to the statistics page for:\n' + creature.replace(/_/g, ' '), false);
-              }
-              else if (obj.edit.result === 'Failure' && obj.edit.hasOwnProperty('captcha')) {
-                $parent_td = $('#lootparser_loot_combined_b' + div_id).parent().parent();
-                $parent_td.append(
-                  $('<img />', {alt: 'captcha', id: 'lootparser_captcha_img', src: obj.edit.captcha.url}).css({border: '2px ridge black'})
-                );
-                last_scrolltop = $('html, body').scrollTop();
-                $('html, body').scrollTop(($parent_td.offset().top + $parent_td.outerHeight()) - 80);
-                captcha = prompt('Solve the captcha shown in the page');
-                $('#lootparser_captcha_img').remove();
-                if (uploading_all === 0) { $('html, body').scrollTop(last_scrolltop); }
-                else { $('.lootparser_loot_up').first().click(); }
-
-                if (captcha !== null && captcha !== '') {
-                  if (typeof this.data === 'string') {
-                    this.data += '&captchaword=' + encodeURIComponent(captcha) + '&captchaid=' + obj.edit.captcha.id;
-                  }
-                  else { this.data.captchaword = captcha; this.data.captchaid = obj.edit.captcha.id; }
-                  $.ajax(this);
-                  return;
-                }
-                request_end(errort);
-              }
-              else { request_end(errort); }
-            }
-            else { request_end(errort); }
-          }
+        data = {
+          action: 'edit',
+          title: 'Loot_Statistics:' + lootparser_pagename(creature, true, false),
+          format: 'json',
+          summary: summary,
+          text: new_page_text,
+          token: mw.user.tokens.get('csrfToken'),
+          basetimestamp: basetimestamp,
+          minor: 'minor',
+          assert: 'user' //never save as an anonymous edit if the session ended
+        };
+        //new page: fail instead of overwriting a page somebody else created meanwhile
+        if (!base.exists) { data.createonly = 1; }
+        lootparser_api_edit(job, {
+          title: data.title, data: data, base: base, summary: summary,
+          $captcha: $('#lootparser_loot_results' + div_id),
+          restart: lootparser_ajax_start,
+          ok: function () { request_end('You added current loot view to the statistics page for:\n' + creature.replace(/_/g, ' '), false); },
+          fail: function (p) { request_end(errort + lootparser_problem_reason(p)); }
         });
       }
     },
-    lootparser_ajax_get_current = function () {
-      var errort = 'There was a problem getting current statistics for ' + creature.replace(/_/g, ' ') + ', try again.';
-      request_st = $.now();
-      $.ajax({
-        url: '/api.php', type: 'GET', dataType: 'json',
-        data : {
-          action: 'query',
-          titles: 'Loot_Statistics:' + lootparser_pagename(creature, true, false),
-          format: 'json',
-          rvprop: 'content',
-          prop: 'info|revisions'
-        },
-        error: function () { request_end(errort); },
-        success: function (obj) {
-          var x;
-          if (obj) {
-            for (x in obj.query.pages) { if (obj.query.pages.hasOwnProperty(x)) {
-              if (obj.query.pages[x].missing !== undefined) {
-                request_end(errort);
-              }
-              else {
-                page_text = obj.query.pages[x].revisions[0]['*'];
-                lootparser_ajax_check_upload();
-              }
-              break;
-            } }
-          }
-          else { request_end(errort); }
-        }
-      });
-    },
+    //reads the current statistics page: its text and the revision the edit is based on, in one request
     lootparser_ajax_start = function () {
       var errort = 'There was a problem getting current statistics for ' + creature.replace(/_/g, ' ') + ', try again.';
       request_st = $.now();
-      $.ajax({
-        url: '/api.php',
-        type: 'GET',
-        dataType: 'json',
-        data : {
-          action: 'query',
-          titles: 'Loot_Statistics:' + lootparser_pagename(creature, true, false),
-          format: 'json',
-          prop: 'info|revisions'
-        },
-        error: function () { request_end(errort); },
-        success: function (obj) {
-          var x;
-          if (obj) {
-            for (x in obj.query.pages) { if (obj.query.pages.hasOwnProperty(x)) {
-              if (obj.query.pages[x].missing !== undefined) {
-                basetimestamp = '';
-                page_text = '';
-                lootparser_ajax_check_upload();
-              }
-              else {
-                basetimestamp = obj.query.pages[x].revisions[0].timestamp;
-                page_text = obj.query.pages;
-                lootparser_ajax_get_current();
-              }
-              break;
-            } }
-          }
+      job.status('Reading the current statistics page...');
+      lootparser_api_get(job, {
+        action: 'query',
+        titles: 'Loot_Statistics:' + lootparser_pagename(creature, true, false),
+        format: 'json',
+        prop: 'info|revisions',
+        rvprop: 'content|timestamp|ids',
+        rvslots: 'main'
+      }, function (obj) {
+        var page = lootparser_first_page(obj), rev = page && page.revisions ? page.revisions[0] : null;
+        if (page && page.missing !== undefined) {
+          base = {exists: false, revid: 0};
+          basetimestamp = '';
+          page_text = '';
+          lootparser_ajax_check_upload();
+        }
+        else if (rev) {
+          base = {exists: true, revid: rev.revid};
+          basetimestamp = rev.timestamp;
+          page_text = rev.slots && rev.slots.main ? rev.slots.main['*'] : rev['*'];
+          if (typeof page_text === 'string') { lootparser_ajax_check_upload(); }
           else { request_end(errort); }
         }
-      });
+        else { request_end(errort); }
+      }, function (p) { request_end(errort + lootparser_problem_reason(p)); });
+    };
+    job.crash = function (msg) {
+      request_end('There was a problem uploading statistics for ' + String(creature || '').replace(/_/g, ' ') + ', try again.' + lootparser_problem_reason(msg));
     };
     //disabling buttons, overlay div
     $('#lootparser_loot_combined_c' + div_id).prop({checked: false});
     $('#lootparser_loot_combined_b' + div_id + ', #lootparser_loot_combined_c' + div_id).prop({disabled: true});
     lootparser_btns_cbs_disable();
     $('#lootparser_loot_combined_b' + div_id).parent().hide();
-    if ($('#lootparser_loot_block' + div_id).length === 0) {
-      $tmp = $('#lootparser_loot_results' + div_id).find('textarea:first');
-      off_cont = $('#lootparser_loot_results' + div_id).offset();
-      off_tmp = $tmp.offset();
-      $tmp.after(
-        $('<div></div>', {id: 'lootparser_loot_block' + div_id}).css({
-          display: 'none', opacity: 0, position: 'absolute',
-          top: (off_tmp.top - off_cont.top) + 'px', left: (off_tmp.left - off_cont.left) + 'px',
-          width: $tmp.outerWidth() + 'px', height: $tmp.outerHeight() + 'px', backgroundColor: '#666666', textAlign: 'center'
-        })
-        .html('<p style="font-size:xx-large;font-weight:bolder;font-family:Arial;color:white"><br />Uploading<br /><br /><img src="http://images3.wikia.nocookie.net/tibia/en/images/d/de/Ajax_Load_Bar.gif" alt="Uploading" /></p><br />')
-      );
-    }
-    $('#lootparser_loot_block' + div_id).fadeTo(400, 0.8);
+    lootparser_overlay('lootparser_loot_block' + div_id).fadeTo(400, 0.94);
+    lootparser_mark('lootparser_loot_block' + div_id, 'busy');
+    job.status('');
 
     parser_text = $('#lootparser_loot_combined' + div_id).val();
     if ($('#lootparser_loot_combined' + div_id).data('crc32') !== crc32(parser_text)) { user_modified = true; }
@@ -1258,212 +1705,213 @@
 
   lootparser_stats_click = function (rc) {
     var
-    $tmp, off_cont, off_tmp,
     id_prefix = 'lootparser_stats' + (rc ? '_rc' : ''),
     stats_name = rc ? 'Reward Container Statistics' : 'Creature Statistics',
     page_name = 'TibiaWiki:' + (rc ? 'Reward_Container_Statistics' : 'Creature_Statistics') + '/Statistics',
-    request_error = function () {
+    job = lootparser_upload_job(id_prefix + '_block'), ended = false,
+    request_error = function (p) {
+      if (ended) { return; } //each upload ends exactly once
+      ended = true;
+      if (job.wait) { job.wait.cancel(); job.wait = null; }
       $('#' + id_prefix + '_b').parent().show();
-      upload_to_wikia_end(id_prefix + '_block', 'There was an error uploading the ' + stats_name + ', try again.', true);
+      upload_to_wikia_end(id_prefix + '_block', 'There was an error uploading the ' + stats_name + ', try again.' + lootparser_problem_reason(p), true);
     };
+    job.crash = request_error;
 
     $('#' + id_prefix + '_c').prop({checked: false});
     lootparser_btns_cbs_disable();
     $('#' + id_prefix + '_b').parent().hide();
-    if ($('#' + id_prefix + '_block').length === 0) {
-      $tmp = $('#' + id_prefix + '_results').find('textarea:first');
-      off_cont = $('#' + id_prefix + '_results').offset();
-      off_tmp = $tmp.offset();
-      $tmp.after(
-        $('<div></div>', {id: id_prefix + '_block'})
-        .css({
-          display: 'none', opacity: 0, position: 'absolute',
-          top: (off_tmp.top - off_cont.top) + 'px', left: (off_tmp.left - off_cont.left) + 'px',
-          width: $tmp.outerWidth() + 'px', height: $tmp.outerHeight() + 'px', backgroundColor: '#666666', textAlign: 'center'
-        })
-        .html('<p style="font-size:xx-large;font-weight:bolder;font-family:Arial;color:white"><br />Uploading<br /><br /><img src="http://images3.wikia.nocookie.net/tibia/en/images/d/de/Ajax_Load_Bar.gif" alt="Uploading" /></p><br />')
-      );
-    }
-    $('#' + id_prefix + '_block').fadeTo(400, 0.8);
-    $.ajax({
-      url: '/api.php', type: 'GET', dataType: 'json',
-      data : {
-        action: 'query',
-        titles: page_name,
+    lootparser_overlay(id_prefix + '_block').fadeTo(400, 0.94);
+    lootparser_mark(id_prefix + '_block', 'busy');
+    job.status('Reading the current statistics page...');
+    //the current revision is the base of the edit: with it, the wiki refuses a duplicate of this new section
+    lootparser_api_get(job, {
+      action: 'query',
+      titles: page_name,
+      format: 'json',
+      prop: 'info|revisions',
+      rvprop: 'ids|timestamp'
+    }, function (obj) {
+      var page = lootparser_first_page(obj), rev = page && page.revisions ? page.revisions[0] : null, base, data;
+      if (!page) { request_error(); return; }
+      base = rev ? {exists: true, revid: rev.revid} : {exists: false, revid: 0};
+      data = {
+        action: 'edit',
+        title: page_name,
         format: 'json',
-        prop: 'info'
-      },
-      error: request_error, success: function (obj) {
-        var xe, token = mw.user.tokens.get('csrfToken');
-        if (obj) {
-          for (xe in obj.query.pages) { if (obj.query.pages.hasOwnProperty(xe)) {
-            break;
-          } }
-          $.ajax({
-            url: '/api.php',
-            type: 'POST',
-            dataType: 'json',
-            data : {
-              action: 'edit',
-              title: page_name,
-              format: 'json',
-              section: 'new',
-              text: $('#' + id_prefix + '_t').val(),
-              token: token,
-              minor: 'minor'
-            },
-            error: request_error, success: function (obj) {
-              if (
-                obj.edit !== undefined && obj.edit.result !== undefined &&
-                obj.edit.result === 'Success'
-              ) {
-                upload_to_wikia_end(id_prefix + '_block', 'You uploaded the ' + stats_name + '.');
-              }
-              else { request_error(); }
-            }
-          });
-        }
-        else { request_error(); }
-      }
-    });
+        section: 'new',
+        text: $('#' + id_prefix + '_t').val(),
+        token: mw.user.tokens.get('csrfToken'),
+        minor: 'minor',
+        assert: 'user' //never save as an anonymous edit if the session ended
+      };
+      if (rev) { data.basetimestamp = rev.timestamp; }
+      lootparser_api_edit(job, {
+        title: page_name, data: data, base: base, summary: null,
+        $captcha: $('#' + id_prefix + '_results'),
+        restart: null,
+        ok: function () {
+          if (ended) { return; }
+          ended = true;
+          upload_to_wikia_end(id_prefix + '_block', 'You uploaded the ' + stats_name + '.');
+        },
+        fail: request_error
+      });
+    }, request_error);
   },
-  lootparser_loot_process_contents_html = function (got_stats, got_stats_rc, monsters_list) {
-    var
-    in_tmp = '', x, i = 0, i_creat = 1, listi;
-    if (got_stats) {
-      in_tmp += i === 0 ? '<td style="vertical-align:top;padding: 0px 2px 2px 2px;"><table>' : '';
-      in_tmp += '<tr><td><a href="#Creature_Statistics">Creature Statistics</a></td></tr>' + "\r\n";
-      i++;
-    }
-    if (got_stats_rc) {
-      in_tmp += i === 0 ? '<td style="vertical-align:top;padding: 0px 2px 2px 2px;"><table>' : '';
-      in_tmp += '<tr><td><a href="#Reward_Container_Statistics">Reward Container Statistics</a></td></tr>' + "\r\n";
-      i++;
-    }
+  //creature name as shown on the page: without "a"/"an", capitalized (as used for the statistics page)
+  lootparser_display_name = function (k1) {
+    return ucwords(/^a[n]? /.test(k1) ? k1.substr(k1.indexOf(' ') + 1) : k1);
+  },
+  //height of a wiki markup box: its number of lines, between 6 and 16
+  lootparser_fit_rows = function ($ta) {
+    $ta.attr('rows', Math.min(16, Math.max(6, String($ta.val()).split('\n').length + 1)));
+  },
+  //"Include in Upload All" checkbox and "Upload Now" button of an entry (only for logged-in users)
+  lootparser_controls_html = function (cb_id, b_id) {
+    if (mw.config.get('wgUserName') === null || mw.config.get('wgUserName') === '') { return ''; }
+    return '<div class="lp-controls">' +
+      (($.inArray('autoconfirmed', mw.config.get('wgUserGroups')) !== -1) ?
+        '<label class="lp-include"><input type="checkbox" value="1" checked="checked" id="' + cb_id + '" /> Include in "Upload All"</label>' : '') +
+      '<input type="button" value="Upload Now" id="' + b_id + '" class="lp-btn" /></div>';
+  },
+  //sort/find bar and the Contents list (kill count and a bar for each creature)
+  lootparser_loot_process_contents_html = function (got_stats, got_stats_rc, monsters_list, monsters) {
+    var x, listi, n, kills, max = 1, fixed = '', rows = '', field;
     for (listi = 0; listi < monsters_list.killed.length; listi++) {
       x = monsters_list.killed[listi];
-      if (i % loot_contents_rows === 0) {
-        if (i !== 0) { in_tmp += '</table></td>'; }
-        in_tmp += '<td style="vertical-align:top;padding: 0px 2px 2px 2px;' + (i !== 0 ? 'border-left:1px solid #AAA;' : '') + '"><table>';
-      }
-      in_tmp += '<tr><td><a href="#lootparser_creature_' + i_creat + '">' + html_e(x) + '</a></td></tr>' + "\r\n";
-      i++; i_creat++;
+      max = Math.max(max, (monsters.killed[x] || 0) + (monsters.reward_chest[x] || 0));
     }
-    in_tmp += "</table></td></tr></table>";
-    in_tmp = '<br /><table style="background-color:#F9F9F9;border:1px solid #AAA;font-size:95%;"><tr><th colspan="' + (Math.floor(i / loot_contents_rows) + 1) + '" style="text-align: left;">Contents</th></tr><tr>' + "\r\n" + in_tmp;
+    if (got_stats) { fixed += '<li><a href="#Creature_Statistics">Creature Statistics</a></li>'; }
+    if (got_stats_rc) { fixed += '<li><a href="#Reward_Container_Statistics">Reward Container Statistics</a></li>'; }
+    for (listi = 0; listi < monsters_list.killed.length; listi++) {
+      x = monsters_list.killed[listi];
+      n = listi + 1;
+      kills = (monsters.killed[x] || 0) + (monsters.reward_chest[x] || 0);
+      rows += '<li id="lootparser_index_' + n + '"><a href="#lootparser_creature_' + n + '">' + html_e(lootparser_display_name(x)) + '</a>' +
+        '<span class="lp-index-n">' + lootparser_numcs(kills) + '</span>' +
+        '<span class="lp-index-bar" style="width: ' + Math.max(2, Math.round(100 * kills / max)) + '%;"></span></li>';
+    }
+    field = function (v, t) { return '<option value="' + v + '"' + (lootparser_sort_mode === v ? ' selected="selected"' : '') + '>' + t + '</option>'; };
     $('#lootparser_loot_results').append(
-      '<div id="lootparser_loot_results0" style="overflow: auto;position: relative;white-space: nowrap;">' + in_tmp + '</div>'
+      (rows ?
+        '<div class="lp-toolbar">' +
+        '<span class="lp-field"><label for="lootparser_sort">Sort by</label><select id="lootparser_sort">' +
+        field('name', 'Name') + field('kills_desc', 'Most kills') + field('kills_asc', 'Fewest kills') + '</select></span>' +
+        '<span class="lp-field"><label for="lootparser_filter">Find</label><input type="search" id="lootparser_filter" placeholder="Creature name" autocomplete="off" /></span>' +
+        '<span id="lootparser_shown_n" class="lp-muted"></span>' +
+        '</div>' : '') +
+      '<div id="lootparser_loot_results0" class="lp-index">' +
+      '<div class="lp-index-head">Contents</div>' +
+      (fixed ? '<ul class="lp-index-fixed">' + fixed + '</ul>' : '') +
+      (rows ? '<ul class="lp-index-list" id="lootparser_index_creatures">' + rows + '</ul>' : '') +
+      '</div>'
     );
   },
   lootparser_loot_process_uploadall_html = function () {
     $('#lootparser_upload_all_td').append(
-      $('<input />', {type: 'button', value: 'Upload All', id: 'lootparser_upload_all'})
-      .css({marginRight: '10px'}),
-      $('<span />', {id: 'lootparser_upload_all_t'})
+      $('<div />', {'class': 'lp-row'}).append(
+        $('<input />', {type: 'button', value: 'Upload All', id: 'lootparser_upload_all', 'class': 'lp-btn lp-btn-primary'}),
+        $('<span />', {id: 'lootparser_selected_n', 'class': 'lp-muted'}),
+        $('<input />', {type: 'button', value: 'Select all', id: 'lootparser_select_all', 'class': 'lp-btn lp-btn-quiet'}),
+        $('<input />', {type: 'button', value: 'Select none', id: 'lootparser_select_none', 'class': 'lp-btn lp-btn-quiet'})
+      ),
+      //progress bar of "Upload All"
+      $('<div />', {id: 'lootparser_upload_all_bar', 'class': 'lp-bar'}).css({display: 'none'}).append($('<div />')),
+      $('<div />', {id: 'lootparser_upload_all_t', 'class': 'lp-status'})
     );
     //click
     $('#lootparser_upload_all').click(function () {
-      $(this).prop({disabled: true}).hide();
-      $uploading_all_to_do = $('#lootparser_stats_b:enabled, #lootparser_stats_rc_b:enabled, input[id^="lootparser_loot_combined_b"]:enabled').filter(function () {
-        return $(this).parent().find('input:checkbox').is(':checked');
-      });
+      var run;
+      if (uploading_all > 0) { return; } //already running
+      $uploading_all_to_do = lootparser_selected();
       if ($uploading_all_to_do.length === 0) {
-        $('#lootparser_upload_all_t').text('No stats selected to be included.');
-        $(this).prop({disabled: false}).show();
+        $('#lootparser_upload_all_t').html(
+          '<div class="lp-status-main">No statistics are selected.</div>' +
+          '<div class="lp-status-sub">Tick "Include in Upload All" on the entries to upload, or use "Select all".</div>'
+        );
+        return;
       }
-      else {
-        uploading_all_result = [];
-        uploading_all_blink = 0;
-        var anikeep = function () {
-          if (uploading_all_blink > 0) { uploading_all_blink -= 2; }
-          uploading_all_blinks = !uploading_all_blinks;
-          $('#lootparser_upload_all_td').css({border: '2px solid #' + (uploading_all_blinks ? '006CB0' : '00C9FF')});
-          if (uploading_all_blink < 0) {
-            uploading_all_blink = 0;
-            $('#lootparser_upload_all_td').css({border: '2px solid #006CB0'});
-          }
-          else if ($('#lootparser_upload_all').length) { setTimeout(anikeep, 400); }
-        };
-        anikeep();
-        uploading_all = $uploading_all_to_do.length;
-        multi_upload_click();
-      }
+      uploading_all_result = [];
+      uploading_all = $uploading_all_to_do.length;
+      uploading_all_current = '';
+      uploading_all_run++;
+      uploading_all_started = lootparser_now();
+      run = uploading_all_run;
+      lootparser_btns_cbs_disable(); //nothing else can be started while "Upload All" runs
+      $('#lootparser_selected_n').text('');
+      $('#lootparser_upload_all_td').removeClass('lp-all-ok lp-some-failed').addClass('lp-running');
+      $('#lootparser_upload_all_t').html(
+        '<div class="lp-status-main">Preparing to upload ' + uploading_all + ' statistics entr' + (uploading_all === 1 ? 'y' : 'ies') + '...</div>'
+      );
+      lootparser_batch_bar(0);
+      lootparser_batch_prepare(function () {
+        if (run === uploading_all_run && uploading_all > 0) { multi_upload_click(); }
+      });
     });
   },
-  lootparser_loot_process_stats_html = function (ins_tmp, rc, got_stats) {
+  lootparser_loot_process_stats_html = function (ins_tmp, rc) {
     var
     id_prefix = 'lootparser_stats' + (rc ? '_rc' : ''),
     stats_name = rc ? 'Reward container statistics' : 'Creature heal and damage statistics',
-    stats_url = rc ? 'Reward_Container_Statistics' : 'Creature_Statistics',
-    in_tmp;
-    in_tmp = (!rc || !got_stats ? '<br />' : '') + '<a href="#Parser" class="lootparser_loot_up" style="float: right;">top</a><a name="' + stats_url + '"></a><b>' + stats_name + ':</b>';
-    in_tmp += '<br /><table style="width: 100%;">' + '<tr><td>' +
-    '<a href="/wiki/TibiaWiki:' + stats_url + '" target="_blank">TibiaWiki:' + stats_url + '</a>' +
-    '<i style="margin-left: 150px;">Code:</i>' +
-    '</td>' + '<td>&nbsp;' + '</td>' + '</tr>' +
-    '<tr><td>' +
-    '<textarea rows="12" cols="50" id="' + id_prefix + '_t" readonly="readonly" >' +
-    ins_tmp +
-    '</textarea></td>' +
-    '<td style="vertical-align: bottom; text-align: center;">' +
-    (
-      (mw.config.get('wgUserName') !== null && mw.config.get('wgUserName') !== '') ?
-      '<div>' +
-      '<span>' +
-      (
-        ($.inArray('autoconfirmed', mw.config.get('wgUserGroups')) !== -1) ?
-        '<input type="checkbox" value="1" checked="checked" id="' + id_prefix + '_c" /><span> Include in "Upload All"</span>' +
-        '<br />or<br />' :
-        ''
-      ) +
-      '</span>' +
-      '<input type="button" value="Upload Now" id="' + id_prefix + '_b" /></div>' :
-      '&nbsp;'
-    ) +
-    '</td>' +
-    '</tr></table><hr />';
+    stats_url = rc ? 'Reward_Container_Statistics' : 'Creature_Statistics';
     $('#lootparser_loot_results').append(
-      '<div id="' + id_prefix + '_results" style="position: relative;">' + in_tmp + '</div>'
+      '<div id="' + id_prefix + '_results" class="lp-entry lp-stats">' +
+      '<a name="' + stats_url + '" class="lp-anchor"></a>' +
+      '<div class="lp-entry-head"><div class="lp-entry-title"><span class="lp-entry-name">' + stats_name + '</span><span class="lp-state"></span></div>' +
+      lootparser_controls_html(id_prefix + '_c', id_prefix + '_b') + '</div>' +
+      '<div class="lp-entry-tools"><a href="/wiki/TibiaWiki:' + stats_url + '" target="_blank">TibiaWiki:' + stats_url + '</a>' +
+      '<a href="#Parser" class="lootparser_loot_up lp-top">Top</a></div>' +
+      '<div class="lp-markup"><textarea rows="12" cols="50" id="' + id_prefix + '_t" readonly="readonly" >' +
+      ins_tmp +
+      '</textarea></div></div>'
     );
+    lootparser_fit_rows($('#' + id_prefix + '_t'));
     //click
     $('#' + id_prefix + '_b').click(function () {
       lootparser_stats_click(rc);
     });
   },
-  lootparser_loot_process_kills_html = function (got_stats, got_stats_rc, monsters, monsters_list, loot_tem, loot_tem_rc, loot_exp, loot_exp_list, loot_exp_rc, loot_exp_rc_list) {
+  lootparser_loot_process_kills_html = function (monsters, monsters_list, loot_tem, loot_tem_rc, loot_exp, loot_exp_list, loot_exp_rc, loot_exp_rc_list) {
     var
     in_tmp, out_tmp = '', $tmp,
     k1, k2, monstername, id_inc = 1, id_t,
     listi, listj,
-    tmp_version;
+    tmp_version, killed, rc, kills_text;
     //lists and markup
     for (listi = 0; listi < monsters_list.killed.length; listi++) {
       k1 = monsters_list.killed[listi];
-      in_tmp = '<a href="#Parser" class="lootparser_loot_up" style="float: right;">top</a><a name="lootparser_creature_' + id_inc + '" style="position: absolute; top: -70px;"></a>' +
-      '<b>Killed ' + monsters.killed[k1] + 'x ' + html_e(k1) + ', which dropped:</b>' +
-      ' <input id="lootparser_loot_showhide' + id_inc + '" type="button" value="Show" />' +
-      '<br /><div style="display: none;" id="lootparser_loot_results_list' + id_inc + '">';
+      monstername = lootparser_display_name(k1);
+      killed = monsters.killed[k1] || 0;
+      rc = monsters.reward_chest[k1] || 0;
+      kills_text = (killed || !rc ? '<b>' + lootparser_numcs(killed) + '</b> kill' + (killed === 1 ? '' : 's') : '') +
+        (rc ? (killed ? ', ' : '') + '<b>' + lootparser_numcs(rc) + '</b> reward chest' + (rc === 1 ? '' : 's') : '');
+      in_tmp = '<a name="lootparser_creature_' + id_inc + '" class="lp-anchor"></a>' +
+      '<div class="lp-entry-head"><div class="lp-entry-title">' +
+      '<span class="lp-entry-name">' + html_e(monstername) + '</span>' +
+      '<span class="lp-kills">' + kills_text + '</span><span class="lp-state"></span></div>' +
+      lootparser_controls_html('lootparser_loot_combined_c' + id_inc, 'lootparser_loot_combined_b' + id_inc) +
+      '</div>' +
+      '<div class="lp-entry-tools">' +
+      '<input id="lootparser_loot_showhide' + id_inc + '" type="button" value="Show drops" class="lp-btn lp-btn-quiet" />' +
+      '<a href="/wiki/Loot_Statistics:' + lootparser_pagename(monstername, true) + '" target="_blank">Loot_Statistics:' + lootparser_pagename(monstername, false) + '</a>' +
+      '<a href="#Parser" class="lootparser_loot_up lp-top">Top</a></div>' +
+      '<div class="lp-drops" style="display: none;" id="lootparser_loot_results_list' + id_inc + '">';
       if (loot_exp_list[k1]) {
         for (listj = 0; listj < loot_exp_list[k1].length; listj++) {
           k2 = loot_exp_list[k1][listj];
-          in_tmp += loot_exp[k1][k2] + 'x ' + html_e(stripslashes(k2.toLowerCase())) + '<br />\r\n';
+          in_tmp += '<div>' + loot_exp[k1][k2] + 'x ' + html_e(stripslashes(k2.toLowerCase())) + '</div>\r\n';
         }
       }
       if (loot_exp_rc_list[k1]) {
-        in_tmp += '&bull; From reward chest: <br />\r\n';
+        in_tmp += '<div class="lp-drops-head">From the reward chest:</div>\r\n';
         for (listj = 0; listj < loot_exp_rc_list[k1].length; listj++) {
           k2 = loot_exp_rc_list[k1][listj];
-          in_tmp += loot_exp_rc[k1][k2] + 'x ' + html_e(stripslashes(k2.toLowerCase())) + '<br />\r\n';
+          in_tmp += '<div>' + loot_exp_rc[k1][k2] + 'x ' + html_e(stripslashes(k2.toLowerCase())) + '</div>\r\n';
         }
       }
-      in_tmp += '</div>';
-      monstername = ucwords(/^a[n]? /.test(k1) ? k1.substr(k1.indexOf(' ') + 1) : k1);
-      in_tmp += '<table style="width: 100%;">' + '<tr>' + '<td>' +
-      '<a href="/wiki/Loot_Statistics:' + lootparser_pagename(monstername, true) + '" target="_blank">Loot_Statistics:' + lootparser_pagename(monstername, false) + '</a>' +
-      '<i style="margin-left: 150px;">Wiki markup:</i>' +
-      '</td>' + '<td>&nbsp;' + '</td>' + '</tr>' +
-      '<tr><td>' +
-      '<textarea rows="12" cols="55" id="lootparser_loot_combined' + id_inc + '" readonly="readonly">';
+      in_tmp += '</div>' +
+      '<div class="lp-markup"><textarea rows="12" cols="55" id="lootparser_loot_combined' + id_inc + '" readonly="readonly">';
       tmp_version = lootparser_use_version; //for multi version exception list
       if (lootparser_versions_ex.hasOwnProperty(tmp_version) && lootparser_versions_ex[tmp_version].combined.hasOwnProperty(monstername)) {
         tmp_version = lootparser_versions_ex[tmp_version].combined[monstername];
@@ -1478,25 +1926,9 @@
         loot_tem_rc[k1].suffix = '2_RC';
         in_tmp += (lootparser_use_loot2 ? lootparser_array_to_wiki2(loot_tem_rc[k1]) : lootparser_array_to_wiki1(loot_tem_rc[k1]));
       }
-      in_tmp += '</textarea></td>' +
-      '<td style="vertical-align: bottom; text-align: center;">' +
-      (
-        (mw.config.get('wgUserName') !== null && mw.config.get('wgUserName') !== '') ?
-        '<div>' +
-        '<span>' +
-        (
-          ($.inArray('autoconfirmed', mw.config.get('wgUserGroups')) !== -1) ?
-          '<input type="checkbox" value="1" checked="checked" id="lootparser_loot_combined_c' + id_inc + '" /><span> Include in "Upload All"</span>' +
-          '<br />or<br />' :
-          ''
-        ) +
-        '</span>' +
-        '<input type="button" value="Upload Now" id="lootparser_loot_combined_b' + id_inc + '" /></div>' :
-        '&nbsp;'
-      ) +
-      '</td>' +
-      '</tr></table><hr />';
-      out_tmp += '<div id="lootparser_loot_results' + id_inc + '" style="position: relative;">' + ((id_inc === 1 && !got_stats && !got_stats_rc) ? '<br />' : '') + in_tmp + '</div>';
+      in_tmp += '</textarea></div>';
+      out_tmp += '<div id="lootparser_loot_results' + id_inc + '" class="lp-entry lp-creature" data-n="' + id_inc + '" data-order="' + id_inc + '"' +
+        ' data-kills="' + (killed + rc) + '" data-name="' + html_e(monstername) + '">' + in_tmp + '</div>';
       id_inc++;
     }
     $('#lootparser_loot_results').append(out_tmp);
@@ -1504,6 +1936,7 @@
     for (id_inc = 1; id_inc < id_t; id_inc++) {
       $tmp = $('#lootparser_loot_combined' + id_inc);
       $tmp.data('crc32', crc32($tmp.val()));
+      lootparser_fit_rows($tmp);
     }
     //clicks
     $('input[id^="lootparser_loot_combined_b"]').click(function () {
@@ -1511,26 +1944,17 @@
     });
     $('input[id^="lootparser_loot_showhide"]').click(function () {
       var
-      show = $(this).val() === 'Show',
-      it = $(this).val(show ? 'Hide' : 'Show').attr('id').replace(/lootparser_loot_showhide/, ''),
-      $results = $('#lootparser_loot_results' + it),
-      $ta = $results.find('textarea:first'),
-      off_cont, off_tmp;
+      show = $(this).val() === 'Show drops',
+      it = $(this).val(show ? 'Hide drops' : 'Show drops').attr('id').replace(/lootparser_loot_showhide/, '');
       $('#lootparser_loot_results_list' + it)[show ? 'show' : 'hide']();
-      off_cont = $results.offset();
-      off_tmp = $ta.offset();
-      $('#lootparser_loot_block' + it).css({top: (off_tmp.top - off_cont.top) + 'px'});
-    });
-    $('a.lootparser_loot_up').click(function () {
-      $('html, body').scrollTop($("#lootparser_loot_main2").offset().top - 10);
-      return false;
     });
   },
   lootparser_loot_process = function () {
     //clean
+    lootparser_batch_abort(); //a running "Upload All" must not continue with the old results
     $('#lootparser_loot_results, #lootparser_loot_totallines').empty();
     $('#lootparser_loot_totalexp').remove();
-    $('#lootparser_upload_all_td').empty().css('border', 'none');
+    $('#lootparser_upload_all_td').empty().attr('class', 'lp-upload');
     //display
     $('#lootparser_loot_main1').hide(); $('#lootparser_loot_main2').show();
     //scroll
@@ -1562,7 +1986,8 @@
     listi, listj, listk,
     exp_got = {val: 0},
 
-    got_stats = false, got_stats_rc = false, got_kills = false, got_kills_rc = false;
+    got_stats = false, got_stats_rc = false, got_kills = false, got_kills_rc = false,
+    kills_n = 0, kills_total = 0, rc_total = 0;
 
     /*jslint regexp: true */
     not_player_names_regexp_remove = /\((.+)\)/g;
@@ -1578,7 +2003,7 @@
       lootmatch = theline.match(loot_regexps[0]);
       //regular loot
       if (lootmatch) {
-        lootignore = theline.match(/\b(?:active prey bonus|boss bonus|gut charm|bounty talisman|increased loot|boosted loot|active wealth duplex|due to low stamina|goshnar's tribute|hazard|bakragore's tribute|soul core|echo warden kill)\b/i);
+        lootignore = theline.match(/\b(?:active prey bonus|boss bonus|gut charm|anniversary calendar bonus|bounty talisman|increased loot|boosted loot|active wealth duplex|due to low stamina|goshnar's tribute|hazard|bakragore's tribute|soul core|echo warden kill)\b/i);
         if (!lootignore) {
           lootparser_loot_process_loot(lootmatch[1], lootmatch[2], monsters, loot_exp, loot_tem);
         }
@@ -1687,14 +2112,12 @@
     else {
       //experience points
       if (exp_got.val !== 0) {
-        $('#lootparser_loot_totallines').closest('tr').after(
-          $('<tr />', {id: 'lootparser_loot_totalexp'}).append(
-            $('<td />', {colspan: '2'}).text('Experience points received on this log: ' + lootparser_numcs(exp_got.val))
-          )
+        $('#lootparser_loot_totallines').after(
+          $('<div />', {id: 'lootparser_loot_totalexp'}).text('Experience points received on this log: ' + lootparser_numcs(exp_got.val))
         );
       }
       //contents table
-      lootparser_loot_process_contents_html(got_stats, got_stats_rc, monsters_list);
+      lootparser_loot_process_contents_html(got_stats, got_stats_rc, monsters_list, monsters);
       //upload all
       if (got_stats || got_stats_rc || got_kills || got_kills_rc) {
         if (mw.config.get('wgUserName') !== null && mw.config.get('wgUserName') !== '' && $.inArray('autoconfirmed', mw.config.get('wgUserGroups')) !== -1) {
@@ -1703,23 +2126,121 @@
       }
       //stats
       if (got_stats) {
-        lootparser_loot_process_stats_html(ins_tmp, false, got_stats);
+        lootparser_loot_process_stats_html(ins_tmp, false);
       }
       //stats reward chest
       if (got_stats_rc) {
-        lootparser_loot_process_stats_html(ins_rc_tmp, true, got_stats);
+        lootparser_loot_process_stats_html(ins_rc_tmp, true);
       }
       //kills
       if (got_kills || got_kills_rc) {
-        lootparser_loot_process_kills_html(got_stats, got_stats_rc, monsters, monsters_list, loot_tem, loot_tem_rc, loot_exp, loot_exp_list, loot_exp_rc, loot_exp_rc_list);
+        lootparser_loot_process_kills_html(monsters, monsters_list, loot_tem, loot_tem_rc, loot_exp, loot_exp_list, loot_exp_rc, loot_exp_rc_list);
+        if (lootparser_sort_mode !== 'name') { lootparser_sort_entries(lootparser_sort_mode); }
       }
+      $('a.lootparser_loot_up').click(function () {
+        $('html, body').scrollTop($('#lootparser_loot_main2').offset().top - 10);
+        return false;
+      });
+      lootparser_selection_changed();
+      //totals of the log
+      for (x in monsters.killed) { if (monsters.killed.hasOwnProperty(x)) { kills_n++; kills_total += monsters.killed[x]; rc_total += monsters.reward_chest[x] || 0; } }
     }
     //execution time counter
     enddate = new Date(); endtime = enddate.getTime();
     totaltime = Math.round((endtime - starttime) * 1000);
-    $('#lootparser_loot_totallines').append('<br />Calculation made in ' + (totaltime / 1000000) + ' seconds');
+    $('#lootparser_loot_totallines').html(
+      'Analysed <b>' + lootparser_numcs(totallines) + '</b> line' + (totallines === 1 ? '' : 's') + ' in ' + (totaltime / 1000000) + ' seconds' +
+      (kills_n ? ': <b>' + lootparser_numcs(kills_n) + '</b> creature' + (kills_n === 1 ? '' : 's') + ', <b>' + lootparser_numcs(kills_total) + '</b> kill' + (kills_total === 1 ? '' : 's') +
+        (rc_total ? ', <b>' + lootparser_numcs(rc_total) + '</b> reward chest' + (rc_total === 1 ? '' : 's') : '') : '') + '.'
+    );
   },
 
+  //styles of the parser, added to the page once. Colours follow the wiki theme (light or dark) when it defines them.
+  lootparser_add_css = function () {
+    if (document.getElementById('lootparser_css')) { return; }
+    var css = [
+      '.lp-panel{--lp-bg:var(--theme-page-background-color,#fff);--lp-bg2:var(--theme-page-background-color--secondary,#f2f4f6);',
+      '--lp-ink:var(--theme-page-text-color,#1f2a33);--lp-muted:var(--theme-page-text-mix-color,#5d6873);--lp-line:var(--theme-border-color,#cbd3da);',
+      '--lp-accent:var(--theme-link-color,#2a64a0);--lp-on-accent:var(--theme-link-label-color,#fff);--lp-ok:var(--theme-success-color,#2e7d32);',
+      '--lp-bad:var(--theme-alert-color,#c0392b);--lp-warn:var(--theme-warning-color,#b26a00);--lp-gold:#c8962a;',
+      'color:var(--lp-ink);background:var(--lp-bg);border:1px solid var(--lp-line);border-radius:4px;padding:12px 16px;margin:0 0 12px;line-height:1.45}',
+      '.lp-panel *,.lp-panel *::before,.lp-panel *::after{box-sizing:border-box}',
+      '.lp-panel a{color:var(--lp-accent)}',
+      '.lp-title{font-size:1.2em;font-weight:700;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--lp-line)}',
+      '.lp-intro{margin:0 0 10px;max-width:78ch}',
+      '.lp-panel textarea{display:block;width:100%;font-family:Consolas,"Liberation Mono",Menlo,monospace;font-size:12.5px;line-height:1.4;',
+      'color:var(--lp-ink);background:var(--lp-bg2);border:1px solid var(--lp-line);border-radius:3px;padding:6px 8px;resize:vertical}',
+      '.lp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0}',
+      '.lp-btn{font:inherit;font-size:13px;font-weight:600;line-height:1.2;padding:6px 12px;border-radius:3px;border:1px solid var(--lp-accent);',
+      'background:var(--lp-bg);color:var(--lp-accent);cursor:pointer}',
+      '.lp-btn:hover{background:var(--lp-bg2)}',
+      '.lp-btn-primary,.lp-btn-primary:hover{background:var(--lp-accent);color:var(--lp-on-accent)}',
+      '.lp-btn-primary:hover{filter:brightness(1.12)}',
+      '.lp-btn-quiet{border-color:var(--lp-line);color:var(--lp-ink);font-weight:500;padding:4px 10px}',
+      '.lp-btn:disabled{opacity:.45;cursor:default;filter:none}',
+      '.lp-panel .lp-btn:focus-visible,.lp-panel select:focus-visible,.lp-panel input:focus-visible,.lp-panel textarea:focus-visible,.lp-panel a:focus-visible{outline:2px solid var(--lp-accent);outline-offset:2px}',
+      '.lp-muted{color:var(--lp-muted);font-size:.9em}',
+      '.lp-version{color:var(--lp-muted);font-size:.8em;margin-left:auto}',
+      '.lp-panel select,.lp-panel input[type=search]{font:inherit;padding:4px 8px;border:1px solid var(--lp-line);border-radius:3px;background:var(--lp-bg);color:var(--lp-ink)}',
+      '.lp-summary{margin:12px 0 0}',
+      '.lp-upload{border:1px solid var(--lp-line);border-left:4px solid var(--lp-accent);border-radius:3px;background:var(--lp-bg2);padding:4px 12px 10px;margin:12px 0}',
+      '.lp-upload:empty{display:none}',
+      '.lp-upload.lp-running{border-left-color:var(--lp-gold)}.lp-upload.lp-all-ok{border-left-color:var(--lp-ok)}.lp-upload.lp-some-failed{border-left-color:var(--lp-bad)}',
+      '.lp-bar{height:6px;background:var(--lp-line);border-radius:3px;overflow:hidden;margin:10px 0 6px}',
+      '.lp-bar>div{height:100%;width:0;background:var(--lp-gold);transition:width .4s ease}',
+      '.lp-all-ok .lp-bar>div{background:var(--lp-ok)}',
+      '.lp-status{margin-top:6px}.lp-status:empty{display:none}',
+      '.lp-status-main{font-weight:700}',
+      '.lp-status-sub{color:var(--lp-muted);font-size:.9em;margin-top:2px;max-width:78ch}',
+      '.lp-status-detail{margin-top:4px}.lp-status-detail.lp-problem{color:var(--lp-warn);font-weight:600}',
+      '.lp-failed-list{margin-top:8px;max-height:13em;overflow:auto;font-size:.9em}',
+      '.lp-failed-list ul{margin:2px 0 0 1.3em;padding:0}.lp-failed-list li{margin:2px 0}.lp-failed-list li.lp-unsure{color:var(--lp-warn)}',
+      '.lp-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:16px 0 8px}',
+      '.lp-field{display:inline-flex;align-items:center;gap:6px}.lp-field label{font-weight:600}',
+      '.lp-index{border:1px solid var(--lp-line);border-radius:3px;padding:8px 12px 10px;margin:0 0 16px}',
+      '.lp-index-head{font-weight:700;margin-bottom:6px}',
+      '.lp-index ul{list-style:none;margin:0;padding:0}',
+      '.lp-index ul.lp-index-fixed{margin-bottom:6px}',
+      '.lp-index-list{column-width:15em;column-gap:24px;max-height:26em;overflow:auto}',
+      '.lp-index li{position:relative;display:flex;align-items:baseline;gap:8px;margin:0;padding:2px 0 5px 14px;break-inside:avoid;-webkit-column-break-inside:avoid}',
+      '.lp-index li::before{content:"";position:absolute;left:0;top:.6em;width:7px;height:7px;border-radius:50%;background:var(--lp-line)}',
+      '.lp-index li a{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.lp-index-n{font-variant-numeric:tabular-nums;color:var(--lp-muted);font-size:.9em}',
+      '.lp-index-bar{position:absolute;left:14px;bottom:1px;height:3px;border-radius:2px;background:var(--lp-gold);max-width:calc(100% - 14px)}',
+      '.lp-index li.lp-busy::before{background:var(--lp-gold)}.lp-index li.lp-done::before{background:var(--lp-ok)}',
+      '.lp-index li.lp-failed::before{background:var(--lp-bad)}.lp-index li.lp-failed a{color:var(--lp-bad)}',
+      '.lp-hidden{display:none!important}',
+      '.lp-entry{position:relative;border-top:1px solid var(--lp-line);border-left:4px solid transparent;padding:12px 0 14px 12px}',
+      '.lp-entry.lp-busy{border-left-color:var(--lp-gold)}.lp-entry.lp-done{border-left-color:var(--lp-ok)}.lp-entry.lp-failed{border-left-color:var(--lp-bad)}',
+      '.lp-anchor{position:absolute;top:-70px}',
+      '.lp-entry-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}',
+      '.lp-entry-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}',
+      '.lp-entry-name{font-size:1.12em;font-weight:700}',
+      '.lp-kills{color:var(--lp-muted);font-variant-numeric:tabular-nums}.lp-kills b{color:var(--lp-ink)}',
+      '.lp-state{font-size:.85em;font-weight:700}',
+      '.lp-busy .lp-state{color:var(--lp-gold)}.lp-done .lp-state{color:var(--lp-ok)}.lp-failed .lp-state{color:var(--lp-bad)}',
+      '.lp-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}',
+      '.lp-include{display:inline-flex;align-items:center;gap:6px;font-size:.92em;cursor:pointer}',
+      '.lp-entry-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:6px 0 8px;font-size:.92em}',
+      '.lp-top{margin-left:auto}',
+      '.lp-drops{column-width:14em;column-gap:24px;font-size:.9em;margin:0 0 8px;padding:6px 10px;background:var(--lp-bg2);border-radius:3px}',
+      '.lp-drops div{break-inside:avoid}.lp-drops .lp-drops-head{font-weight:700;margin-top:4px}',
+      '.lp-markup{position:relative}',
+      '.lp-overlay{position:absolute;top:0;right:0;bottom:0;left:0;z-index:1;border-radius:3px;background:#18222c;color:#fff;text-align:center;padding:1.6em 12px 10px;overflow:hidden}',
+      '.lp-overlay p{margin:0;font-size:1.35em;font-weight:700}',
+      '.lp-overlay .lp-hint{display:block;font-size:.62em;font-weight:400;margin-top:8px;opacity:.85}',
+      '.lp-overlay.lp-ok{cursor:pointer;background:var(--lp-bg2);color:var(--lp-ok);border:1px solid var(--lp-line)}.lp-overlay.lp-ok .lp-spinner{display:none}',
+      '.lp-overlay.lp-ok .lp-hint{color:var(--lp-muted);opacity:1}',
+      '.lp-spinner{position:relative;width:140px;height:4px;margin:16px auto 0;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}',
+      '.lp-spinner::after{content:"";position:absolute;top:0;left:-40%;width:40%;height:100%;background:var(--lp-gold);animation:lp-slide 1.2s ease-in-out infinite}',
+      '@keyframes lp-slide{to{left:100%}}',
+      '.lootparser_upload_s{margin:12px auto 0;max-width:60ch;font-size:12px;font-weight:600;line-height:1.3}',
+      '.lp-merge{display:grid;grid-template-columns:1fr 1fr;gap:12px}.lp-merge label{display:block;font-weight:700;margin-bottom:4px}',
+      '@media (max-width:640px){.lp-merge{grid-template-columns:1fr}.lp-panel{padding:10px}.lp-top{margin-left:0}}',
+      '@media (prefers-reduced-motion:reduce){.lp-spinner::after{animation:none;left:30%}.lp-bar>div{transition:none}}'
+    ].join('\n');
+    $('<style />', {id: 'lootparser_css', type: 'text/css'}).text(css).appendTo('head');
+  },
   lootparser_add_process = function () {
     //start execution time counter
     var starttime = $.now(), endtime,
@@ -1732,35 +2253,26 @@
     //end execution time counter
   },
   lootparser_add_init = function () {
-    ajax_load_bar.src = "http://images3.wikia.nocookie.net/tibia/en/images/d/de/Ajax_Load_Bar.gif";
-    $('#lootparser_add').append(
+    $('#lootparser_add').addClass('lp-panel').append(
       $('<div></div>', {id: 'lootparser_add_main1'}).css('display', 'none').html(
-        '<div style="border-bottom-color:#aaaaaa;border-bottom-style:solid;border-bottom-width:1px;"><font size="+1">Loot Merger</font></div>' +
-        'This one is provided in case you need to merge/sort some statistics.<br />' +
-        'To merge statistics, copy the "old" statistics in the left box, then copy the ones that need to be added to it into the right one.<br />' +
-        'To sort statistics, just left "old" statistics blank and paste the statistics to sort on the right.<br />' +
-        'Note that only 1 statistics table will be processed on "New statistics" field.<br />' +
-        '<table border="0">' +
-        '<tr><td align="center" style="width:50%"><b>Old statistics</b></td><td>&nbsp;</td><td align="center" style="width:50%"><b>New statistics</b></td></tr>' +
-        '<tr><td><textarea id="lootparser_add_log1" rows="12" cols="50" style="width:98%">' +
-        '</textarea></td><td>&nbsp;</td><td>' +
-        '<textarea id="lootparser_add_log2" rows="12" cols="50" style="width:98%">' +
-        '</textarea></td><td>&nbsp;</td></tr></table>' +
-        '<br />' +
-        '<input id="lootparser_add_bp" type="button" value="Process" />' +
-        '&nbsp;' +
-        '<input id="lootparser_add_bc" type="button" value="Clear" />'
+        '<div class="lp-title">Loot Merger</div>' +
+        '<p class="lp-intro">Use this to merge or sort statistics. To merge, paste the old statistics on the left and the ones to add on the right. ' +
+        'To sort, leave the left box empty and paste the statistics on the right. Only one statistics table is read from "New statistics".</p>' +
+        '<div class="lp-merge">' +
+        '<div><label for="lootparser_add_log1">Old statistics</label><textarea id="lootparser_add_log1" rows="12" cols="50"></textarea></div>' +
+        '<div><label for="lootparser_add_log2">New statistics</label><textarea id="lootparser_add_log2" rows="12" cols="50"></textarea></div>' +
+        '</div>' +
+        '<div class="lp-row">' +
+        '<input id="lootparser_add_bp" type="button" value="Process" class="lp-btn lp-btn-primary" />' +
+        '<input id="lootparser_add_bc" type="button" value="Clear" class="lp-btn lp-btn-quiet" />' +
+        '</div>'
       ),
       $('<div></div>', {id: 'lootparser_add_main2'}).css('display', 'none').html(
-        '<input id="lootparser_add_bb" type="button" value="Go back to the form" />' +
-        '<br /><br />' +
-        '<table><tr><td><textarea id="lootparser_add_results" rows="12" cols="60"></textarea></td></tr></table>' +
-        '<br /><br />' +
-        '<div id="lootparser_add_totaltime"></div>'
+        '<div class="lp-row" style="margin-top: 0;"><input id="lootparser_add_bb" type="button" value="Go back to the form" class="lp-btn lp-btn-quiet" /></div>' +
+        '<div class="lp-row"><textarea id="lootparser_add_results" rows="12" cols="60"></textarea></div>' +
+        '<div id="lootparser_add_totaltime" class="lp-muted lp-row"></div>'
       )
-    )
-    .css({fontSize: '100%', border: '1px solid #bfcfcf', color: '#000000',
-    backgroundColor: '#f9fcff', padding: '5px 10px 5px 10px', margin: '0px 0px 10px 0px'});
+    );
     $('#lootparser_add_bb').click(function () { $('#lootparser_add_main2').hide(); $('#lootparser_add_main1').show(); });
     $('#lootparser_add_bc').click(function () { $('#lootparser_add_log1, #lootparser_add_log2, #lootparser_add_results').val(''); });
     $('#lootparser_add_bp').click(function () { $('#lootparser_add_main1').hide(); $('#lootparser_add_main2').show(); lootparser_add_process(); });
@@ -1773,49 +2285,57 @@
     $('#lootparser_use_version').val(current_tibia_version);
   },
   lootparser_loot_init = function () {
-    var tmp = '', x;
+    var tmp = '', x, version_text = 'Script version ' + lootparser_script_version;
     for (x in lootparser_tibia_versions) { if (lootparser_tibia_versions.hasOwnProperty(x)) {
       tmp += '<option value="' + x + '"' +
       (current_tibia_version === x ? ' selected="selected"' : '') +
       '>' + lootparser_tibia_versions[x] + '</option>';
     } }
-    $('#lootparser_loot').append(
+    if (lootparser_pref('sort') === 'kills_desc' || lootparser_pref('sort') === 'kills_asc') { lootparser_sort_mode = lootparser_pref('sort'); }
+    $('#lootparser_loot').addClass('lp-panel').append(
       $('<div></div>', {id: 'lootparser_loot_main1'}).css('display', 'none').html(
-        '<div style="border-bottom-color:#aaaaaa;border-bottom-style:solid;border-bottom-width:1px;"><font size="+1">Log Analyzer/Uploader</font></div>' +
-        'This page will analyse your Server Log or Loot Channel file and will then give you an overview of the creatures killed, and their loot. ' +
-        'If you are logged in to wikia it will give you the option to upload statistics.<br />' +
-        'All this is to make your life easier, you do not have to manually count or edit anything.<br />' +
-        '<b>Copy the Server Log or Loot Channel in this box:</b><br />' +
-        '<div style="text-align:center;"><textarea id="lootparser_loot_log" rows="12" cols="60" style="width:98%;"></textarea></div>' +
-        '<br />' +
-        '<table><tr><td>' +
-        '<input id="lootparser_loot_bp" type="button" value="Process" />' +
-        '&nbsp;' +
-        '<input id="lootparser_loot_bc" type="button" value="Clear" />' +
-        '</td><td width="10%">&nbsp;</td>' +
-        '<td>Version: <select id="lootparser_use_version" size="1">' +
+        '<div class="lp-title">Log Analyzer/Uploader</div>' +
+        '<p class="lp-intro">This page analyses your Server Log or Loot Channel and shows the creatures you killed and their loot. ' +
+        'If you are logged in, it can also upload the statistics for you: there is nothing to count or edit by hand.</p>' +
+        '<label for="lootparser_loot_log" class="lp-status-main">Paste the Server Log or Loot Channel here:</label>' +
+        '<textarea id="lootparser_loot_log" rows="12" cols="60"></textarea>' +
+        '<div class="lp-row">' +
+        '<input id="lootparser_loot_bp" type="button" value="Process" class="lp-btn lp-btn-primary" />' +
+        '<input id="lootparser_loot_bc" type="button" value="Clear" class="lp-btn lp-btn-quiet" />' +
+        '<span class="lp-field"><label for="lootparser_use_version">Version</label><select id="lootparser_use_version" size="1">' +
         tmp +
-        '</select> Don\'t change this unless you are absolutely sure.</td></tr></table>'
+        '</select></span><span class="lp-muted">Don\'t change this unless you are absolutely sure.</span>' +
+        '<span class="lp-version">' + version_text + '</span>' +
+        '</div>'
       ),
       $('<div></div>', {id: 'lootparser_loot_main2'}).css('display', 'none').html(
-        '<input id="lootparser_loot_bb" type="button" value="Go back to the form" />' + '<br /><br />' +
-        '<table><tr><td id="lootparser_loot_totallines" style="width: 230px; vertical-align: top;">' +
-        '</td><td>' +
-        '<div id="lootparser_upload_all_td" style="display: block; width: 390px; text-align: center; padding:0px 4px; border: 2px solid #bfcfcf;"></div>' +
-        '</td></table>' +
+        '<div class="lp-row" style="margin-top: 0;">' +
+        '<input id="lootparser_loot_bb" type="button" value="Go back to the form" class="lp-btn lp-btn-quiet" />' +
+        '<span class="lp-version">' + version_text + '</span></div>' +
+        '<div class="lp-summary"><div id="lootparser_loot_totallines"></div></div>' +
+        '<div id="lootparser_upload_all_td" class="lp-upload"></div>' +
         '<div id="lootparser_loot_results"></div>'
       )
-    )
-    .css({fontSize: '100%', border: '1px solid #bfcfcf', color: '#000000',
-    backgroundColor: '#f9fcff', padding: '5px 10px 5px 10px', margin: '0px 0px 10px 0px'});
+    );
     $('#lootparser_loot_bb').click(function () { lootparser_go_back_to_form(); });
     $('#lootparser_loot_bc').click(function () { $('#lootparser_loot_log').val(''); });
     $('#lootparser_loot_bp').click(function () { lootparser_loot_process(); });
+    //results page controls (they are created again for every log, so the events are handled here)
+    $('#lootparser_loot')
+    .on('change', '#lootparser_sort', function () {
+      lootparser_pref('sort', $(this).val());
+      lootparser_sort_entries($(this).val());
+    })
+    .on('input', '#lootparser_filter', function () { lootparser_filter_entries($(this).val()); })
+    .on('change', 'input:checkbox', lootparser_selection_changed)
+    .on('click', '#lootparser_select_all', function () { lootparser_select_shown(true); })
+    .on('click', '#lootparser_select_none', function () { lootparser_select_shown(false); });
     $('#lootparser_loot_main1').show();
   };
   //end of Code used for Loot_Statistics
 
   //hide bar and show loot parser
+  lootparser_add_css();
   lootparser_add_init();
   $('#lootparser_add_img').hide();
   $('#lootparser_add').show();

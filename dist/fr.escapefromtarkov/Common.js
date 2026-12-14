@@ -1,12 +1,13 @@
 /* Any JavaScript here will be loaded for all users on every page load. */
 /* Quest toggle; author: RheingoldRiver */
-$.when( mw.loader.using( 'mediawiki.util' ), $.ready ).then( function () { 
+$.when( mw.loader.using( 'mediawiki.util' ), $.ready ).then( function () {
+
 	$dealerList = $('.dealer-toggle');
-	
+
 	if (! $dealerList.length) {
 		return;
 	}
-	
+
 	function togglecontent(dealer, display) {
 		$('.' + dealer + '-content').each(function() {
 			$(this).css('display',display);
@@ -22,7 +23,7 @@ $.when( mw.loader.using( 'mediawiki.util' ), $.ready ).then( function () {
 		togglecontent($(element).attr('data-dealer'),'');
 		$.cookie("lastDealer", index, { expires: 3, path: window.location.pathname });
 	}
-	
+
 	$dealerList.each(function(index) {
 		$(this).click(function() {
 			setDealer(index, this);
@@ -131,3 +132,123 @@ window.mapsExtendedConfig = {
         }
     ]
 };
+
+
+/* TTH API integration - endpoint unique de recherche globale */
+(function () {
+  "use strict";
+
+  var apiBase = "https://tth.nivmizz7.dev/api/v1";
+  var batchSize = 100;
+
+  function chunks(values, size) {
+    var result = [];
+    for (var i = 0; i < values.length; i += size) {
+      result.push(values.slice(i, i + size));
+    }
+    return result;
+  }
+
+  function log(msg) {
+    try { console.log("[TTH] " + msg); } catch (e) {}
+  }
+
+  function buildNodeKey(node) {
+    return {
+      id: (node.getAttribute("data-tth-id") || "").trim(),
+      field: (node.getAttribute("data-tth-field") || "name").trim(),
+      language: (node.getAttribute("data-tth-language") || "fr").trim(),
+      isLink: node.classList.contains("tth-api-link")
+    };
+  }
+
+  function isValidNode(node) {
+    var b = buildNodeKey(node);
+    return /^[A-Za-z0-9_-]{1,100}$/.test(b.id);
+  }
+
+  function renderNode(node, entry) {
+    if (!entry) return;
+    var b = buildNodeKey(node);
+    var text = "";
+
+    if (b.field === "objectives") {
+      var lines = entry.objectives && entry.objectives[b.language === "fr" ? "fr" : "en"] || [];
+      // Ajout automatique des * devant chaque objectif (mise en forme wiki)
+      text = lines.map(function (line) { return "* " + line; }).join("\n");
+    } else {
+      var values = entry[b.field];
+      if (values) {
+        text = values[b.language] || (b.language === "fr" ? values.en : "") || "";
+      }
+    }
+
+    text = text || b.id;
+
+    if (b.isLink) {
+      if (node.parentNode) {
+        var link = document.createElement("a");
+        link.href = text ? mw.util.getUrl(text) : "#";
+        link.textContent = text;
+        node.parentNode.replaceChild(link, node);
+      }
+    } else {
+      node.textContent = text;
+    }
+  }
+
+  function loadTthValues($content) {
+    var nodes = $content.find(".tth-api-value, .tth-api-link")
+      .addBack(".tth-api-value, .tth-api-link")
+      .toArray();
+
+    if (!nodes.length) return;
+
+    var seen = {};
+    var idList = [];
+    nodes.forEach(function (node) {
+      if (!isValidNode(node)) return;
+      var id = buildNodeKey(node).id;
+      if (!seen[id]) {
+        seen[id] = true;
+        idList.push(id);
+      }
+    });
+
+    if (!idList.length) return;
+
+    chunks(idList, batchSize).forEach(function (batch) {
+      var url = apiBase + "/search?ids=" + encodeURIComponent(batch.join(","));
+      log("Recherche TTH : " + url);
+
+      fetch(url, { credentials: "omit", mode: "cors" })
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.json();
+        })
+        .then(function (result) {
+          var byId = {};
+          (result.data || []).forEach(function (entry) { byId[entry.id] = entry; });
+
+          nodes.forEach(function (node) {
+            if (!isValidNode(node)) return;
+            var b = buildNodeKey(node);
+            if (batch.indexOf(b.id) === -1) return;
+            var entry = byId[b.id];
+            renderNode(node, entry);
+          });
+        })
+        .catch(function (error) {
+          log("Erreur TTH : " + (error && error.message ? error.message : error));
+        });
+    });
+  }
+
+  if (window.mw && mw.hook) {
+    mw.hook("wikipage.content").add(loadTthValues);
+  }
+
+  if (window.jQuery) {
+    $(function () { loadTthValues($(document.body)); });
+  }
+})();

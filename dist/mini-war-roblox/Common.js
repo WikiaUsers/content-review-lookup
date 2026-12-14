@@ -1,7 +1,7 @@
 /* =====================================================================
    MINI WAR WIKI: MediaWiki:Common.js  (paste this whole file, replacing the old one)
    ORDER OF THE PARTS
-    1. Release gate .............. hides the Christmas Hunt + Golden theme until Sat Dec 12 2026, 2:00 PM EST
+    1. Release gate .............. hides the Christmas Hunt + Golden theme until Sun Dec 13 2026, 5:00 PM EST
     2. Theme picker .............. themes, Achievements tab, Golden unlock
     3. Wiki data feed, Lua buildings, tool data
     4. Event countdown (.mw-countdown)
@@ -12,11 +12,11 @@
     9. Admin panel (owner only, last)
    ===================================================================== */
 
-/* ===== Release gate: the Christmas Scavenger Hunt and the Golden theme stay hidden until Saturday, December 12, 2026 at 2:00 PM EST (19:00 UTC).
+/* ===== Release gate: the Christmas Scavenger Hunt and the Golden theme stay hidden until Sunday, December 13, 2026 at 5:00 PM EST (22:00 UTC).
    Admin debug mode bypasses it. Everyone else sees nothing new until that moment. Other scripts read window.mwRelease. ===== */
 (function () {
   try {
-    var UNLOCK = Date.UTC(2026, 11, 12, 19, 0, 0); // month 11 = December. To change the time, edit this line only.
+    var UNLOCK = Date.UTC(2026, 11, 13, 22, 0, 0); // month 11 = December. To change the time, edit this line only.
     var root = document.documentElement;
     var off = 0;
     try {
@@ -113,10 +113,23 @@
 /* ===== Theme picker (kept at the very top so it runs first) ===== */
 (function () {
   try {
-    // New key on purpose: everyone starts on the default (Cold War) once, then their own pick is remembered.
-    // Autumn is locked, so anyone who had Autumn saved falls back to Cold War.
-    var KEY = 'mwTheme3';
-    var DEFAULT_THEME = 'coldwar';
+    // New key on purpose: everyone starts on the default (Christmas) once, then their own pick is remembered.
+    // The default theme is pure CSS: while nothing is picked, this script does not touch any theme classes.
+    var KEY = 'mwTheme4';
+    var STYLE_KEY = 'mwStyle1';
+    var DEFAULT_THEME = 'christmas';
+    // Styles are a second step after picking a theme. Only themes listed here show the Styles prompt.
+    var STYLES = {
+      christmas: [
+        { id: 'default', name: 'Default', desc: 'Red, green and gold' },
+        {
+          id: 'golden',
+          name: 'Golden',
+          desc: 'Black and gold. You earned it.',
+          lockedDesc: 'Locked: find all 12 presents in the Christmas Scavenger Hunt'
+        }
+      ]
+    };
     var root = document.documentElement;
 
     // 'autumn' is the default look. 'classic' and 'autumn' both use the mw-classic base; autumn then recolors it.
@@ -127,19 +140,13 @@
         id: 'christmas',
         group: 'Seasonal',
         name: 'Christmas',
-        desc: 'Red, green and gold with snow and a lit tree'
-      },
-      {
-        id: 'golden',
-        group: 'Secret',
-        name: 'Golden',
-        desc: 'Find every present in the Christmas Scavenger Hunt to unlock'
+        desc: 'Default. Red, green and gold with snow and a lit tree'
       },
       {
         id: 'coldwar',
         group: 'Seasonal',
         name: 'Cold War',
-        desc: 'Freezing ice, snow and a frozen town'
+        desc: 'Optional. Freezing ice, snow and a frozen town'
       },
       {
         id: 'autumn',
@@ -178,7 +185,6 @@
       autumn: true,
       coldwar: true,
       christmas: true,
-      golden: true,
       frosted: true,
       radioactive: true
     };
@@ -263,10 +269,10 @@
       } catch (e) {}
       return !!huntState().done;
     }
+    function styleLocked(theme, style) {
+      return theme === 'christmas' && style === 'golden' && (!released() || !goldenOpen());
+    }
     function isLocked(id) {
-      if (id === 'golden') {
-        return !released() || !goldenOpen();
-      }
       if (id === 'autumn') {
         return true; // locked
       }
@@ -298,10 +304,45 @@
       } catch (e) {}
       return DEFAULT_THEME;
     }
+    // true only when the visitor picked something other than the default
+    function hasPick() {
+      try {
+        var v = localStorage.getItem(KEY);
+        return isValid(v) && v !== DEFAULT_THEME && !isLocked(v);
+      } catch (e) {}
+      return false;
+    }
+    function readStyle(theme) {
+      try {
+        var o = JSON.parse(localStorage.getItem(STYLE_KEY)) || {};
+        var v = o[theme];
+        if (v && v !== 'default' && !styleLocked(theme, v)) {
+          return v;
+        }
+      } catch (e) {}
+      return 'default';
+    }
+    function saveStyle(theme, style) {
+      try {
+        var o = JSON.parse(localStorage.getItem(STYLE_KEY)) || {};
+        o[theme] = style;
+        localStorage.setItem(STYLE_KEY, JSON.stringify(o));
+      } catch (e) {}
+    }
     function save(id) {
       try {
-        localStorage.setItem(KEY, id);
+        if (id === DEFAULT_THEME) {
+          localStorage.removeItem(KEY);
+        } else {
+          localStorage.setItem(KEY, id);
+        }
       } catch (e) {}
+    }
+    // only run apply() on page load when there is something to apply
+    function applySaved() {
+      if (hasPick() || readStyle(DEFAULT_THEME) !== 'default') {
+        apply(read());
+      }
     }
     // ---- Reduce animations (works on every theme) ----
     var ANIM_KEY = 'mwNoAnim';
@@ -370,6 +411,10 @@
       if (btn) {
         btn.title = 'Theme: ' + nameOf(id) + ' (click to change)';
       }
+      if (statusEl) {
+        var stl = STYLES[id] && readStyle(id) !== 'default' ? ' \u00b7 ' + readStyle(id) + ' style' : '';
+        statusEl.textContent = 'Now using: ' + nameOf(id) + stl + (id === DEFAULT_THEME ? ' (default)' : '');
+      }
       Object.keys(optionEls).forEach(function (k) {
         var on = k === id;
         optionEls[k].classList.toggle('is-active', on);
@@ -377,6 +422,7 @@
       });
     }
 
+    var ALL_CLASSES = ['mw-classic', 'mw-theme-autumn', 'mw-theme-golden', 'mw-has-cw'];
     function apply(id) {
       if (isLocked(id)) {
         id = DEFAULT_THEME;
@@ -385,18 +431,33 @@
       if (document.body) {
         targets.push(document.body);
       }
+      if (id === DEFAULT_THEME) {
+        // back to the pure CSS default: remove everything this script ever added
+        targets.forEach(function (el) {
+          THEMES.forEach(function (t) {
+            el.classList.remove('mw-theme-' + t.id);
+          });
+          ALL_CLASSES.forEach(function (c) {
+            el.classList.remove(c);
+          });
+          // Styles for the default theme (Golden)
+          if (readStyle(DEFAULT_THEME) === 'golden') {
+            el.classList.add('mw-theme-golden');
+          }
+        });
+        root.removeAttribute('data-mw-theme');
+        updateUI(id);
+        return;
+      }
       targets.forEach(function (el) {
+        el.classList.remove('mw-theme-golden');
         THEMES.forEach(function (t) {
           el.classList.toggle('mw-theme-' + t.id, t.id === id);
         });
         el.classList.toggle('mw-classic', !!USES_CLASSIC_BASE[id]);
-        // Golden is the Christmas theme recolored, so it keeps the Christmas class underneath
-        if (id === 'golden') {
-          el.classList.add('mw-theme-christmas');
-        }
       });
       // Cold War is built on the Autumn layout, so it also carries the autumn class. Real Autumn never gets the coldwar class.
-      if (id === 'coldwar' || id === 'christmas' || id === 'golden') {
+      if (id === 'coldwar') {
         targets.forEach(function (el) {
           el.classList.add('mw-theme-autumn');
         });
@@ -417,17 +478,15 @@
       })
     };
 
-    // Apply right now, as soon as this file runs
-    apply(read());
+    // Apply right now, as soon as this file runs, but only if the visitor picked something
+    applySaved();
     applyNoAnim(readNoAnim());
     applyHC(readHC());
     root.classList.add('mw-ready');
 
     // Apply again once <body> exists
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', function () {
-        apply(read());
-      });
+      document.addEventListener('DOMContentLoaded', applySaved);
     }
 
     /* Styles for the button and the box (every declaration gets !important so site CSS can't override) */
@@ -534,6 +593,16 @@
         '.mw-theme-tab.is-on{background:var(--mw-accent,#ff9a3c);border-color:var(--mw-accent,#ff9a3c);' +
         'color:#111;}' +
         '.mw-theme-pane[hidden]{display:none;}' +
+        '.mw-theme-status{margin:8px 0 4px;padding:8px 12px;border-radius:12px;font-size:13px;font-weight:700;' +
+        'color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);}' +
+        '.mw-theme-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-style:normal;' +
+        'font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#1a1006;' +
+        'background:var(--mw-accent,#ff9a3c);vertical-align:middle;}' +
+        '.mw-theme-style-head{font-size:13px;margin:10px 0 8px;}' +
+        '.mw-theme-back{margin-top:14px;padding:9px 18px;border-radius:99px;cursor:pointer;font-size:13px;' +
+        'font-weight:800;color:#fff;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.25);}' +
+        '.mw-theme-back:hover{background:rgba(255,255,255,.2);}' +
+        '.mw-theme-opt:focus-visible{outline:3px solid var(--mw-accent,#ff9a3c);outline-offset:2px;}' +
         '.mw-ach-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 12px;}' +
         '.mw-ach-box{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.07);' +
         'text-align:center;}' +
@@ -554,6 +623,54 @@
         '.mw-ach-gold{margin-top:12px;padding:10px 12px;border-radius:12px;font-size:12px;' +
         'border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);}' +
         '.mw-ach-gold a{color:#ffd36b;font-weight:700;}' +
+        '.mw-theme-box{width:min(94vw,860px);padding:0 22px 22px;background:linear-gradient(180deg,#1a2038,#0f1220);' +
+        'border:1px solid rgba(255,255,255,.14);border-radius:22px;box-shadow:0 24px 70px rgba(0,0,0,.65);}' +
+        '.mw-theme-modal{background:rgba(6,8,16,.8);}' +
+        '.mw-theme-title{margin:0 -22px 6px;padding:0 64px 0 22px;min-height:56px;font-size:19px;font-weight:800;' +
+        'background:#1a2038;border-bottom:1px solid rgba(255,255,255,.1);z-index:5;border-radius:22px 22px 0 0;}' +
+        '.mw-theme-box{animation:none;box-shadow:0 12px 36px rgba(0,0,0,.6);overscroll-behavior:contain;}' +
+        '.mw-theme-opt{contain:layout paint;transition:border-color .12s,background .12s,transform .12s;}' +
+        '.mw-theme-opt:not(.is-locked):hover{box-shadow:none;}' +
+        '.mw-theme-opt.is-active{animation:none;}' +
+        '.mw-theme-tabs{display:inline-flex;gap:0;margin:12px 0 4px;padding:3px;border-radius:99px;' +
+        'background:rgba(255,255,255,.08);}' +
+        '.mw-theme-tab{border:0;border-radius:99px;padding:7px 18px;font-size:13px;font-weight:800;color:rgba(255,255,255,.75);background:transparent;cursor:pointer;}' +
+        '.mw-theme-tab.is-on{color:#1a1006;background:var(--mw-accent,#ffb347);}' +
+        '.mw-theme-status{display:inline-block;margin:10px 0 2px;padding:6px 14px;border-radius:99px;font-size:12.5px;font-weight:700;' +
+        'color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);}' +
+        '.mw-theme-cat{margin:18px 2px 8px;font-size:11px;letter-spacing:.14em;color:rgba(255,255,255,.55);}' +
+        '.mw-theme-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}' +
+        '.mw-theme-opt{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:10px 10px 12px;' +
+        'border-radius:16px;border:2px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);box-shadow:none;transform:none;}' +
+        '.mw-theme-opt:not(.is-locked):hover{transform:translateY(-4px);border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.09);box-shadow:0 12px 26px rgba(0,0,0,.4);}' +
+        '.mw-theme-opt.is-active{border-color:var(--mw-accent,#ffb347);background:rgba(255,255,255,.08);box-shadow:0 0 0 3px rgba(255,179,71,.2);}' +
+        '.mw-theme-text{padding:0 4px;}' +
+        '.mw-theme-text b{font-size:15px;}' +
+        '.mw-theme-text span{font-size:12px;line-height:1.35;}' +
+        '.mw-theme-check{position:absolute;top:16px;right:16px;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;' +
+        'font-size:14px;font-weight:900;color:#1a1006;background:var(--mw-accent,#ffb347);box-shadow:0 2px 8px rgba(0,0,0,.5);}' +
+        '.mw-theme-opt.is-locked{opacity:.55;filter:grayscale(.7);}' +
+        '.mw-tp{--p-bg:#101826;--p-bar:#ff7a18;--p-acc:#ffb347;--p-c:#1a2336;position:relative;display:block;height:92px;border-radius:11px;overflow:hidden;' +
+        'background:var(--p-bg);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transform:none;}' +
+        '.mw-tp-bar{position:absolute;left:0;right:0;top:0;height:13px;background:var(--p-bar);}' +
+        '.mw-tp-bar::after{content:"";position:absolute;left:8px;top:5px;width:34px;height:3px;border-radius:2px;background:var(--p-acc);}' +
+        '.mw-tp-hero{position:absolute;left:8px;right:8px;top:21px;height:30px;border-radius:7px;background:linear-gradient(135deg,var(--p-c),var(--p-bar));' +
+        'box-shadow:inset 0 0 0 1px var(--p-acc);}' +
+        '.mw-tp-c1,.mw-tp-c2{position:absolute;bottom:8px;height:26px;width:calc(50% - 12px);border-radius:6px;background:var(--p-c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);}' +
+        '.mw-tp-c1{left:8px;}.mw-tp-c2{right:8px;}' +
+        '.mw-theme-opt[data-t="christmas"] .mw-tp{--p-bg:#0d2a1a;--p-bar:#c0262d;--p-acc:#ffd479;--p-c:#1a5c2e;}' +
+        '.mw-theme-opt[data-t="coldwar"] .mw-tp{--p-bg:#050d18;--p-bar:#1f6fb2;--p-acc:#7fd4ff;--p-c:#0e2a44;}' +
+        '.mw-theme-opt[data-t="classic"] .mw-tp{--p-bg:#070b11;--p-bar:#ff7a18;--p-acc:#ffb347;--p-c:#101826;}' +
+        '.mw-theme-opt[data-t="frosted"] .mw-tp{--p-bg:#0e2742;--p-bar:#3d73a8;--p-acc:#cfe9ff;--p-c:#1b4a75;}' +
+        '.mw-theme-opt[data-t="radioactive"] .mw-tp{--p-bg:#07120a;--p-bar:#14331b;--p-acc:#8dff2e;--p-c:#0f2a15;}' +
+        '.mw-theme-opt[data-t="autumn"] .mw-tp{--p-bg:#1c0a05;--p-bar:#ff8a1f;--p-acc:#ffc15a;--p-c:#2e1409;}' +
+        '.mw-theme-opt[data-t="halloween"] .mw-tp{--p-bg:#100b19;--p-bar:#ff8a24;--p-acc:#b36bff;--p-c:#3a1a52;}' +
+        '.mw-theme-opt[data-t="golden"] .mw-tp{--p-bg:#1c1710;--p-bar:#e5bb48;--p-acc:#ffe180;--p-c:#3e3525;}' +
+        '.mw-theme-switches{margin-top:22px;}' +
+        '.mw-theme-switch{border-radius:14px;padding:12px 14px;border:2px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);box-shadow:none;}' +
+        '.mw-theme-back{display:inline-block;margin:14px 0 2px;}' +
+        '@media (max-width:640px){.mw-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}' +
+        '@media (max-width:420px){.mw-theme-grid{grid-template-columns:1fr;}}' +
         '@media (max-width:520px){.mw-ach-list{grid-template-columns:1fr;}' +
         '.mw-ach-sum{grid-template-columns:repeat(2,minmax(0,1fr));}}';
       var s = document.createElement('style');
@@ -574,19 +691,6 @@
           ad.textContent = 'Locked';
         }
       }
-      var go = optionEls.golden;
-      if (go) {
-        var gl = isLocked('golden');
-        go.classList.toggle('is-locked', gl);
-        go.disabled = gl;
-        go.setAttribute('aria-disabled', gl ? 'true' : 'false');
-        var gd = go.querySelector('.mw-theme-desc');
-        if (gd) {
-          gd.textContent = gl
-            ? 'Locked: find all 12 presents in the Christmas Scavenger Hunt'
-            : 'Black and gold. You earned it.';
-        }
-      }
       var el = optionEls.halloween;
       if (!el) {
         return;
@@ -602,6 +706,7 @@
     }
     function openBox() {
       if (modal) {
+        root.classList.add('mw-theme-open'); // CSS pauses the page animations while the box is open
         modal.classList.add('is-open');
         refreshLock();
         renderAch();
@@ -610,8 +715,15 @@
       }
     }
     function closeBox() {
+      root.classList.remove('mw-theme-open');
       if (modal) {
         modal.classList.remove('is-open');
+      }
+      if (stylePane && !stylePane.hidden) {
+        stylePane.hidden = true;
+        if (themePane) {
+          themePane.hidden = false;
+        }
       }
       if (lockTimer) {
         clearInterval(lockTimer);
@@ -619,7 +731,7 @@
       }
     }
 
-    var achPane, themePane, tabThemes, tabAch;
+    var achPane, themePane, stylePane, statusEl, tabThemes, tabAch;
     function esc(t) {
       return String(t).replace(/[<>&"]/g, '');
     }
@@ -695,7 +807,7 @@
       h +=
         '</div><div class="mw-ach-gold">' +
         (goldenOpen()
-          ? '<b>Golden theme unlocked.</b> Pick it under the Themes tab.'
+          ? '<b>Golden theme unlocked.</b> Pick it as a Christmas style under the Themes tab.'
           : '<b>Golden theme is locked.</b> ' +
             onCount +
             ' of ' +
@@ -716,6 +828,9 @@
       }
       themePane.hidden = which !== 'themes';
       achPane.hidden = which !== 'ach';
+      if (stylePane) {
+        stylePane.hidden = true;
+      }
       tabThemes.classList.toggle('is-on', which === 'themes');
       tabAch.classList.toggle('is-on', which === 'ach');
       if (which === 'ach') {
@@ -723,17 +838,35 @@
       }
     }
 
+    // Little mock of the site in the theme's colors, used on every theme / style card
+    function makePreview() {
+      var pv = document.createElement('span');
+      pv.className = 'mw-tp';
+      ['bar', 'hero', 'c1', 'c2'].forEach(function (n) {
+        var e = document.createElement('span');
+        e.className = 'mw-tp-' + n;
+        pv.appendChild(e);
+      });
+      return pv;
+    }
+
     function makeOption(t) {
       var o = document.createElement('button');
       o.type = 'button';
       o.className = 'mw-theme-opt';
       o.setAttribute('role', 'radio');
-      var sw = document.createElement('span');
-      sw.className = 'mw-theme-swatch mw-theme-swatch-' + t.id;
+      o.setAttribute('data-t', t.id);
+      var sw = makePreview();
       var tx = document.createElement('span');
       tx.className = 'mw-theme-text';
       var b = document.createElement('b');
       b.textContent = t.name;
+      if (t.id === DEFAULT_THEME) {
+        var tag = document.createElement('i');
+        tag.className = 'mw-theme-tag';
+        tag.textContent = 'Default';
+        b.appendChild(tag);
+      }
       var d = document.createElement('span');
       d.className = 'mw-theme-desc';
       d.textContent = t.desc;
@@ -751,7 +884,11 @@
         }
         save(t.id);
         apply(t.id);
-        closeBox();
+        if (STYLES[t.id]) {
+          showStyles(t.id);
+        } else {
+          closeBox();
+        }
       });
       if (t.soon) {
         o.className += ' is-locked';
@@ -760,6 +897,69 @@
       }
       optionEls[t.id] = o;
       return o;
+    }
+
+    // Second step: ask which style the picked theme should use
+    function showStyles(themeId) {
+      if (!stylePane) {
+        return;
+      }
+      stylePane.innerHTML = '';
+      var head = document.createElement('div');
+      head.className = 'mw-theme-cat mw-theme-style-head';
+      head.textContent = 'Pick a style for ' + nameOf(themeId);
+      stylePane.appendChild(head);
+      var grid = document.createElement('div');
+      grid.className = 'mw-theme-grid';
+      var cur = readStyle(themeId);
+      STYLES[themeId].forEach(function (st) {
+        var locked = styleLocked(themeId, st.id);
+        var o = document.createElement('button');
+        o.type = 'button';
+        o.className = 'mw-theme-opt' + (locked ? ' is-locked' : '') + (st.id === cur ? ' is-active' : '');
+        o.setAttribute('data-t', st.id === 'default' ? themeId : st.id);
+        var sw = makePreview();
+        var tx = document.createElement('span');
+        tx.className = 'mw-theme-text';
+        var b = document.createElement('b');
+        b.textContent = st.name;
+        var d = document.createElement('span');
+        d.className = 'mw-theme-desc';
+        d.textContent = locked && st.lockedDesc ? st.lockedDesc : st.desc;
+        tx.appendChild(b);
+        tx.appendChild(d);
+        var ck = document.createElement('span');
+        ck.className = 'mw-theme-check';
+        ck.textContent = '\u2713';
+        o.appendChild(sw);
+        o.appendChild(tx);
+        o.appendChild(ck);
+        if (locked) {
+          o.disabled = true;
+          o.setAttribute('aria-disabled', 'true');
+        }
+        o.addEventListener('click', function () {
+          if (locked) {
+            return;
+          }
+          saveStyle(themeId, st.id);
+          apply(read());
+          closeBox();
+        });
+        grid.appendChild(o);
+      });
+      stylePane.appendChild(grid);
+      var back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'mw-theme-back';
+      back.textContent = '\u2190 Back to themes';
+      back.addEventListener('click', function () {
+        showTab('themes');
+      });
+      stylePane.insertBefore(back, stylePane.firstChild);
+      themePane.hidden = true;
+      achPane.hidden = true;
+      stylePane.hidden = false;
     }
 
     // Builds one on/off switch. rootClass is the class put on <html>, store is the localStorage key.
@@ -832,7 +1032,7 @@
 
       var title = document.createElement('div');
       title.className = 'mw-theme-title';
-      title.textContent = 'Pick your theme';
+      title.textContent = 'Choose your look';
       box.appendChild(title);
 
       // two tabs: Themes and Hunt achievements
@@ -862,13 +1062,22 @@
       achPane = document.createElement('div');
       achPane.className = 'mw-theme-pane';
       achPane.hidden = true;
+      stylePane = document.createElement('div');
+      stylePane.className = 'mw-theme-pane';
+      stylePane.hidden = true;
       box.appendChild(themePane);
+      box.appendChild(stylePane);
       box.appendChild(achPane);
+
+      // what is on right now
+      statusEl = document.createElement('div');
+      statusEl.className = 'mw-theme-status';
+      themePane.appendChild(statusEl);
 
       // one heading per group, then that group's themes
       GROUPS.forEach(function (g) {
         var inGroup = THEMES.filter(function (t) {
-          return t.group === g && (t.id !== 'golden' || released());
+          return t.group === g;
         });
         if (!inGroup.length) {
           return;
@@ -1270,6 +1479,153 @@ window.mwToolPick = {
   }
 };
 
+/* ===== Compare (Module:Compare) =====
+   window.mwCompareRender(a, b) asks Module:Compare for the comparison and returns its HTML.
+   The Compare page (#mw-cmp-page) uses it too, with two pickers and ?a=...&b=... in the address. */
+(function () {
+  function parseWikitext(text) {
+    return $.ajax({
+      url: mw.util.wikiScript('api'),
+      type: 'POST',
+      data: {
+        action: 'parse',
+        text: text,
+        contentmodel: 'wikitext',
+        prop: 'text',
+        disablelimitreport: 1,
+        format: 'json',
+        formatversion: 2
+      },
+      dataType: 'json',
+      timeout: 10000
+    }).then(function (r) {
+      var html = r && r.parse && r.parse.text;
+      if (!html || html.indexOf('mw-cmp') === -1 || html.indexOf('Script error') !== -1) {
+        return $.Deferred().reject().promise();
+      }
+      return html;
+    });
+  }
+
+  window.mwCompareRender = function (a, b) {
+    return parseWikitext('{{#invoke:Compare|render|1=' + a + '|2=' + b + '}}').then(function (html) {
+      /* Fandom lazy-loads images: put the real address in src so pictures show in the popup */
+      var box = document.createElement('div');
+      box.innerHTML = html;
+      Array.prototype.forEach.call(box.querySelectorAll('img'), function (im) {
+        var src = im.getAttribute('src') || '';
+        var real = im.getAttribute('data-src');
+        if (!real && im.getAttribute('data-image-name'))
+          real = mw.util.getUrl('Special:FilePath/' + im.getAttribute('data-image-name'));
+        if (real && (!src || src.indexOf('data:') === 0)) im.setAttribute('src', real);
+        if (im.getAttribute('data-srcset')) im.setAttribute('srcset', im.getAttribute('data-srcset'));
+        im.classList.remove('lazyload');
+      });
+      return box.innerHTML;
+    });
+  };
+
+  function names() {
+    return $.ajax({
+      url: mw.util.wikiScript('api'),
+      data: {
+        action: 'expandtemplates',
+        text: '{{#invoke:Compare|names}}',
+        prop: 'wikitext',
+        format: 'json',
+        formatversion: 2
+      },
+      dataType: 'json',
+      timeout: 8000
+    }).then(function (r) {
+      return JSON.parse(r.expandtemplates.wikitext);
+    });
+  }
+
+  function query(key) {
+    var m = location.search.match(new RegExp('[?&]' + key + '=([^&]*)'));
+    return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+  }
+
+  function initPage() {
+    var $pick = $('#mw-cmp-pick');
+    if (!$pick.length || $pick.data('ready')) {
+      return;
+    }
+    $pick.data('ready', true);
+    var $result = $('#mw-cmp-result');
+    names().then(
+      function (list) {
+        var $a = $('<select class="mw-cmp-sel">');
+        var $b = $('<select class="mw-cmp-sel">');
+        var groups = {};
+        list.forEach(function (x) {
+          var g = x.group || 'Other';
+          groups[g] = groups[g] || [];
+          groups[g].push(x);
+        });
+        function fill($s, current) {
+          $s.append($('<option value="">Choose a building...</option>'));
+          Object.keys(groups).forEach(function (g) {
+            var $g = $('<optgroup>').attr('label', g);
+            groups[g].forEach(function (x) {
+              $g.append(
+                $('<option>')
+                  .val(x.name)
+                  .text(x.name + (x.rarity ? ' (' + x.rarity + ')' : ''))
+              );
+            });
+            $s.append($g);
+          });
+          $s.val(current);
+        }
+        fill($a, query('a'));
+        fill($b, query('b'));
+        var $swap = $('<button type="button" class="mw-cmp-swap" title="Swap">⇄</button>');
+        $pick.empty().append($a, $swap, $b);
+
+        function run() {
+          var a = $a.val();
+          var b = $b.val();
+          try {
+            history.replaceState(null, '', mw.util.getUrl('Compare', { a: a, b: b }));
+          } catch (e) {}
+          if (!a || !b) {
+            $result.empty();
+            return;
+          }
+          $result.html('<div class="mw-cmp mw-cmp-msg">Comparing...</div>');
+          window.mwCompareRender(a, b).then(
+            function (html) {
+              $result.html(html);
+            },
+            function () {
+              $result.html('<div class="mw-cmp mw-cmp-msg">Could not load the comparison.</div>');
+            }
+          );
+        }
+        $a.on('change', run);
+        $b.on('change', run);
+        $swap.on('click', function () {
+          var t = $a.val();
+          $a.val($b.val());
+          $b.val(t);
+          run();
+        });
+        if ($a.val() && $b.val()) {
+          run();
+        }
+      },
+      function () {
+        $pick.text('The building list could not be loaded.');
+      }
+    );
+  }
+
+  mw.hook('wikipage.content').add(initPage);
+  $(initPage);
+})();
+
 mw.hook('wikipage.content').add(function ($content) {
   if ($('#mw-compare-bar').length) return;
   if ($content.find('.mw-detail-hero').length) return; // skip building pages
@@ -1456,7 +1812,31 @@ mw.hook('wikipage.content').add(function ($content) {
     return $s;
   }
 
+  // New: the detailed comparison is built by Module:Compare. If that fails, the older popup below is used.
   function showCompare() {
+    $modal.empty().append(cmpSkeleton()).show();
+    window.mwCompareRender(picked[0], picked[1]).then(
+      function (html) {
+        var $wrap = $('<div class="mw-compare-lua">');
+        $wrap.append(
+          $('<button class="mw-compare-close">✕</button>').on('click', function () {
+            $modal.hide();
+          })
+        );
+        $wrap.append(
+          $('<a class="mw-compare-full">Open full page ↗</a>').attr(
+            'href',
+            mw.util.getUrl('Compare', { a: picked[0], b: picked[1] })
+          )
+        );
+        $wrap.append($('<div class="mw-compare-luabody">').html(html));
+        $modal.empty().append($wrap);
+      },
+      showCompareOld
+    );
+  }
+
+  function showCompareOld() {
     $modal.empty().append(cmpSkeleton()).show();
     $.when(getData(picked[0]), getData(picked[1])).then(
       function (A, B) {
@@ -3161,7 +3541,11 @@ function mwPlannerMount($root) {
     'Drone Research Station': { r: 25, kind: 'lab' },
     'Anomaly Laboratory': { r: 25, kind: 'lab' },
     'Anomaly Research Center': { r: 36, kind: 'lab', fast: true, better: 48 },
-    'Alien Statue': { r: 40, kind: 'visual' },
+    'Statue Of Snow': { r: 20, kind: 'chance', target: 'Cold War', val: 25 },
+    'Halloween Statue': { r: 20, kind: 'chance', target: 'Anomaly', val: 25 },
+    'Silver Halloween Statue': { r: 20, kind: 'chance', target: 'Anomaly', val: 100 },
+    'Golden Halloween Statue': { r: 20, kind: 'chance', target: 'Anomaly', val: 200 },
+    'Alien Statue': { r: 40, kind: 'chance', target: 'Alien', val: 50 },
     'Big Magnet': { r: 25, kind: 'visual' },
     'Storage Center': { r: 10, kind: 'visual' },
     'Super Worker Statue': { r: 20, kind: 'visual' },
@@ -3286,7 +3670,8 @@ function mwPlannerMount($root) {
     ['Cosmic', '#d946ef'],
     ['Titan', '#e5e7eb']
   ];
-  var RARITY_RE = /\b(uncommon|common|rare|epic|legendary|mythic|secret|cosmic|titan|divine)\b/i;
+  var RARITY_RE =
+    /\b(uncommon|common|rare|epic|legendary|mythic|secret|cosmic|titan|divine|winter|christmas|halloween|limited|alien|event)\b/i;
 
   var RAR_ORDER = [
     'Common',
@@ -3298,7 +3683,13 @@ function mwPlannerMount($root) {
     'Secret',
     'Cosmic',
     'Titan',
-    'Divine'
+    'Divine',
+    'Winter',
+    'Christmas',
+    'Halloween',
+    'Limited',
+    'Alien',
+    'Event'
   ];
   /* tile colors per rarity: top, bottom */
   var RARITY = {
@@ -3312,9 +3703,18 @@ function mwPlannerMount($root) {
     Cosmic: ['#7b7dff', '#2f2f94'],
     Titan: ['#ffd24a', '#e0245e'],
     Divine: ['#fff3b0', '#e6b422'],
+    Winter: ['#8edaff', '#2b7fb8'],
+    Christmas: ['#ff6b6b', '#1f7a3a'],
+    Limited: ['#ff9ad5', '#9d2f78'],
+    Alien: ['#7dff9a', '#1f8a4a'],
+    Event: ['#ff9a3c', '#a8430a'],
+    Halloween: ['#ff9a3c', '#a8430a'],
+    'Crafted Lv 1': ['#9bd16b', '#4a7a1f'],
+    'Crafted Lv 2': ['#5fb3ff', '#1f5fa8'],
+    'Crafted Lv 3': ['#f0a23c', '#a85d06'],
     Unsorted: ['#4d5b78', '#2a3347']
   };
-  var SUFFIX = { k: 1e3, m: 1e6, b: 1e9, t: 1e12, q: 1e15, qi: 1e18, sx: 1e21 };
+  var SUFFIX = { k: 1e3, m: 1e6, b: 1e9, t: 1e12, q: 1e15, qa: 1e15, qi: 1e18, sx: 1e21, sp: 1e24, oc: 1e27 };
 
   var STAT_WORDS = {
     builder: /workshop|builders? hub|architect/i,
@@ -3330,6 +3730,10 @@ function mwPlannerMount($root) {
       return s.trim();
     })
     .filter(Boolean);
+  /* an old data-pages on the wiki page must not hide Special and Black Market */
+  ['Special', 'Black Market', 'Crafting'].forEach(function (p) {
+    if (PAGES.indexOf(p) < 0) PAGES.push(p);
+  });
   var LAYOUT_PAGE = $root.attr('data-layout-page') || '',
     LAYOUT_TITLE = $root.attr('data-layout-title') || $root.attr('data-title') || '';
   var layoutPage = $root.attr('data-layout-page') || '',
@@ -3360,6 +3764,35 @@ function mwPlannerMount($root) {
     sizes = {},
     prices = {},
     born = {};
+  var gemDefs = {};
+  /* numbers copied from the game config (Module:Production): per = ResourcesPerGrow, grow = GrowTime in seconds */
+  var PRODUCTION = mwToolPick.part('production') || {};
+  var SW_MAX = mwToolPick.part('superWorkers') || {};
+  var SW_BONUS = mwToolPick.part('swBonus') || 1.25;
+  var GEM_SW_BONUS = mwToolPick.part('gemSwBonus') || 1.25;
+  var CRAFTING = mwToolPick.part('crafting') || { recipes: [], skip: [], baseSlots: 2 };
+  var craftByName = {};
+  (CRAFTING.recipes || []).forEach(function (r) {
+    craftByName[r.name] = r;
+  });
+  function swCapOf(p) {
+    var d = defOf(p);
+    if (SW_MAX[p.name]) return SW_MAX[p.name].max + (isOn('research', 'sw') ? 1 : 0);
+    if (typeof d.sw === 'number' && d.sw > 0) return d.sw + (isOn('research', 'sw') ? 1 : 0);
+    return null;
+  }
+  function isHouse(p) {
+    var d = defOf(p);
+    return !!(d.civ || SW_MAX[p.name] || d.group === 'Houses' || d.page === 'Houses');
+  }
+  function isProd(p) {
+    return !!(gemDefs[p.name] || PRODUCTION[p.name] || defOf(p).prod);
+  }
+  function swOf(p) {
+    var v = Math.max(0, Math.floor(p.sw || 0)),
+      cap = swCapOf(p);
+    return cap === null ? v : Math.min(v, cap);
+  }
   var settings = {
     research: {},
     clan: {},
@@ -3415,12 +3848,14 @@ function mwPlannerMount($root) {
   }
   /* "500Q" -> 5e17 */
   function parseQty(t) {
-    var m = /^\s*([\d.,]+)\s*(qi|sx|k|m|b|t|q)?\s*$/i.exec(String(t || ''));
+    var m = /^\s*([\d.,]+)\s*(qi|qa|sx|sp|oc|k|m|b|t|q)?\s*$/i.exec(String(t || ''));
     if (!m) return 0;
     return parseFloat(m[1].replace(/,/g, '')) * (m[2] ? SUFFIX[m[2].toLowerCase()] : 1);
   }
   function bigFmt(n) {
     var names = [
+      ['Oc', 1e27],
+      ['Sp', 1e24],
       ['Sx', 1e21],
       ['Qi', 1e18],
       ['Q', 1e15],
@@ -3525,7 +3960,25 @@ function mwPlannerMount($root) {
   search.placeholder = 'Search buildings…';
   var chips = el('div', 'mw-pl2-chips'),
     grids = el('div', 'mw-pl2-grids');
+  var sortSel = el('select', 'mw-pl2-sort');
+  [
+    ['auto', 'Sort: Auto'],
+    ['rarity', 'Sort: Rarity'],
+    ['source', 'Sort: Event / source'],
+    ['tier', 'Sort: Black Market tier'],
+    ['name', 'Sort: A to Z']
+  ].forEach(function (o) {
+    var op = el('option', '', o[1]);
+    op.value = o[0];
+    sortSel.appendChild(op);
+  });
+  sortSel.value = store('mwPlanner2Sort') || 'auto';
+  sortSel.addEventListener('change', function () {
+    store('mwPlanner2Sort', sortSel.value);
+    renderPalette();
+  });
   left.appendChild(search);
+  left.appendChild(sortSel);
   left.appendChild(chips);
   left.appendChild(grids);
 
@@ -3544,7 +3997,8 @@ function mwPlannerMount($root) {
     var s = sizes[name] || (defs[name] && defs[name].size) || [4, 4];
     return [s[0], s[1]];
   }
-  var RAR_WORD = /\b(common|uncommon|rare|epic|legendary|mythic|secret|cosmic|titan|divine)\b/i;
+  var RAR_WORD =
+    /\b(common|uncommon|rare|epic|legendary|mythic|secret|cosmic|titan|divine|winter|christmas|halloween|limited|alien|event)\b/i;
   function rarityWord(t) {
     var m = RAR_WORD.exec(String(t || ''));
     return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : null;
@@ -3574,7 +4028,7 @@ function mwPlannerMount($root) {
             m;
           if (/^(size|footprint|grid|plot)/i.test(lab)) {
             m = /(\d+)\s*[x×*]\s*(\d+)/i.exec(val);
-            if (m) d.size = [parseInt(m[1], 10), parseInt(m[2], 10)];
+            if (m && !d.fixedSize) d.size = [parseInt(m[1], 10), parseInt(m[2], 10)];
           } else if (/^rarity/i.test(lab)) d.rarity = rarityWord(val) || d.rarity;
           else if (/^(jobs?|civilian slots?|worker slots?)$/i.test(lab)) d.jobs = toNum(val);
           else if (/^military slots?$/i.test(lab)) d.slots = toNum(val);
@@ -3721,18 +4175,46 @@ function mwPlannerMount($root) {
       grids.appendChild(el('div', 'mw-pl2-hint', 'Loading buildings…'));
       return;
     }
-    var groups = {};
+    var mode = sortSel.value;
+    if (mode === 'auto') mode = curCat === 'Black Market' ? 'tier' : curCat === 'Special' ? 'source' : 'rarity';
+    var TIERS = ['Rare', 'Epic', 'Legendary', 'Mythic', 'Secret', 'Divine'];
+    var groups = {},
+      order = [];
+    function secOf(d) {
+      if (mode === 'name') return 'A to Z';
+      if (d.craft && curCat === 'Crafting') return 'Crafted Lv ' + d.craft.level;
+      if (mode === 'tier') return d.tier || (d.bm ? 'Black Market' : 'Not in the Black Market');
+      if (mode === 'source') {
+        if (d.event === 'Event') return 'Event Exclusive';
+        if (d.event === 'ColdWar') return 'Cold War Event';
+        return d.rarity || 'Unsorted';
+      }
+      return d.rarity || 'Unsorted';
+    }
     names.forEach(function (n) {
       var d = defs[n];
-      if (curCat !== 'All' && d.page !== curCat) return;
+      if (curCat !== 'All' && (d.group || d.page) !== curCat && !(curCat === 'Black Market' && d.bm) && !(curCat === 'Crafting' && d.craft)) return;
       if (q && n.toLowerCase().indexOf(q) < 0) return;
-      var r = d.rarity || 'Unsorted';
+      var r = secOf(d);
       (groups[r] = groups[r] || []).push(n);
     });
-    RAR_ORDER.concat(['Unsorted']).forEach(function (r) {
+    if (mode === 'tier') order = TIERS.concat(['Black Market', 'Not in the Black Market']);
+    else if (mode === 'source') order = RAR_ORDER.concat(['Unsorted', 'Cold War Event', 'Event Exclusive']);
+    else if (mode === 'name') order = ['A to Z'];
+    else order = RAR_ORDER.concat(['Unsorted']);
+    if (curCat === 'Crafting' && mode !== 'name') order = ['Crafted Lv 1', 'Crafted Lv 2', 'Crafted Lv 3'].concat(order);
+    else if (mode !== 'name') order = order.concat(['Crafted Lv 1', 'Crafted Lv 2', 'Crafted Lv 3']);
+    var SEC_COLOR = {
+      'Cold War Event': RARITY.Winter,
+      'Event Exclusive': RARITY.Event,
+      'Black Market': RARITY.Epic,
+      'Not in the Black Market': RARITY.Unsorted,
+      'A to Z': RARITY.Unsorted
+    };
+    order.forEach(function (r) {
       if (!groups[r]) return;
       var h = el('div', 'mw-pl2-rhead'),
-        rc = RARITY[r] || RARITY.Unsorted;
+        rc = RARITY[r] || SEC_COLOR[r] || RARITY.Unsorted;
       h.style.color = rc[0];
       h.appendChild(el('span', '', r));
       h.appendChild(el('i', '', String(groups[r].length)));
@@ -3845,7 +4327,7 @@ function mwPlannerMount($root) {
   }
   /* strongest statue of each kind wins (no stacking) */
   function badgesFor(p) {
-    var out = { speed: 0, dmg: 0, veh: 0, air: 0, inf: 0, mutation: 0 };
+    var out = { speed: 0, dmg: 0, veh: 0, air: 0, inf: 0, mutation: 0, chance: {} };
     pieces.forEach(function (s) {
       var inf = INFLUENCE[s.name];
       if (!inf || s === p || !inRing(s, p)) return;
@@ -3855,6 +4337,8 @@ function mwPlannerMount($root) {
           if (inf[k]) out[k] = Math.max(out[k], inf[k]);
         });
       }
+      if (inf.kind === 'chance' && isProducer(p))
+        out.chance[inf.target] = Math.max(out.chance[inf.target] || 0, inf.val);
       if (inf.kind === 'lab' && isProducer(p))
         out.mutation = Math.max(out.mutation, inf.fast ? 2 : 1);
     });
@@ -3889,6 +4373,8 @@ function mwPlannerMount($root) {
       troops: 0,
       power: 0,
       swMax: 0,
+      swAssigned: 0,
+      swUnlisted: 0,
       houses: 0,
       cost: 0
     };
@@ -3897,7 +4383,12 @@ function mwPlannerMount($root) {
       if (d.civ) {
         t.civ += d.civ;
         t.houses++;
-        t.swMax += (d.sw || 0) + (isOn('research', 'sw') ? 1 : 0);
+      }
+      if (isHouse(p)) {
+        var cap = swCapOf(p);
+        if (cap === null) t.swUnlisted++;
+        else t.swMax += cap;
+        t.swAssigned += swOf(p);
       }
       if (d.jobs) t.jobs += d.jobs;
       if (STAT_WORDS.builder.test(p.name)) t.builders++;
@@ -3943,35 +4434,106 @@ function mwPlannerMount($root) {
       groups = {},
       res = {},
       gems = 0,
+      gemsBase = 0,
       unknown = false;
     var staff = t.jobs ? Math.min(t.citizens, t.jobs) / t.jobs : 1;
-    var swRatio = t.citizens ? Math.min(1, (settings.sw || 0) / t.citizens) : 0;
     var bonus = 1 + (conqSum('sell') + generalSum('income') + cashPct()) / 100;
     var market = 1 + (settings.market || 0) / 100,
       pass = isOn('research', 'money') ? 2 : 1;
+    /* Super Workers live in houses (t.swAssigned) and work in production buildings.
+       Confirmed: a Super Worker gives +25% to a Gem Mine / Gem Deep Mine (config 1.25). Not confirmed: whether several
+       workers in one building stack. So the default is  flat = ×1.25 for a building that has at least one.
+       Option share = every worker fills one job slot and adds its share of the 25%.   off = ignore Super Workers.
+       A building's own number (blank = automatic) is used first, the rest of the pool is handed out automatically. */
+    var swMode = settings.swMode || 'flat',
+      S = t.swAssigned,
+      left = S,
+      workers = {};
+    var slotsOf = function (p) {
+      var g = gemDefs[p.name],
+        pr = PRODUCTION[p.name];
+      return (g && g.slots) || (pr && pr.slots) || defOf(p).jobs || 1;
+    };
+    /* 'building' = ResourcesPerGrow is what the whole building makes (your formula, default).
+       'slots' = it is per worker, so a fully staffed building makes ResourcesPerGrow x its job slots.
+       The wiki pages list the 'slots' numbers for almost every building, the config alone does not say which is right. */
+    var scaleOf = function (p) {
+      return settings.prodScale === 'slots' ? slotsOf(p) : 1;
+    };
+    var prodPieces = pieces.filter(isProd);
+    prodPieces.forEach(function (p) {
+      if (p.swWork === undefined || p.swWork === null || p.swWork === '') return;
+      var k = Math.max(0, Math.min(slotsOf(p), Math.floor(p.swWork), left));
+      workers[p.id] = k;
+      left -= k;
+    });
+    prodPieces
+      .filter(function (p) {
+        return workers[p.id] === undefined;
+      })
+      .sort(function (x, y) {
+        return (gemDefs[y.name] ? 1 : 0) - (gemDefs[x.name] ? 1 : 0);
+      })
+      .forEach(function (p) {
+        var k = swMode === 'share' ? Math.min(slotsOf(p), left) : Math.min(1, left);
+        workers[p.id] = k;
+        left -= k;
+      });
+    var swUsed = 0;
+    function swMult(p, bonusVal) {
+      var k = workers[p.id] || 0;
+      if (swMode === 'off' || k <= 0) return 1;
+      if (swMode === 'share') return 1 + (bonusVal - 1) * Math.min(1, k / slotsOf(p));
+      return bonusVal;
+    }
+    prodPieces.forEach(function (p) {
+      if (swMode !== 'off') swUsed += workers[p.id] || 0;
+    });
+    var gemRows = {};
     pieces.forEach(function (p) {
-      var d = defOf(p);
-      if (!d.prod) return;
+      var gd = gemDefs[p.name];
+      if (!gd) return;
+      var gb = badgesFor(p),
+        gspeed = 1 + ((isOn('research', 'smart') ? 25 : 0) + gb.speed + generalSum('speed')) / 100,
+        glab = gb.mutation === 2 ? 1.25 : gb.mutation === 1 ? 1.115 : 1,
+        baseHr = (gd.amount / gd.seconds) * 3600 * scaleOf(p),
+        perHr = baseHr * gspeed * glab * swMult(p, GEM_SW_BONUS) * staff;
+      var r = gemRows[p.name] || (gemRows[p.name] = { name: p.name, count: 0, perHr: 0, noSw: 0, base: baseHr, workers: 0, def: gd });
+      r.count++;
+      r.perHr += perHr;
+      r.noSw += baseHr * gspeed * glab * staff;
+      r.workers += swMode === 'off' ? 0 : workers[p.id] || 0;
+      gems += perHr;
+      gemsBase += baseHr * gspeed * glab * staff;
+    });
+    pieces.forEach(function (p) {
+      var d = defOf(p),
+        cfg = PRODUCTION[p.name],
+        perSec = cfg && cfg.kind === 'farm' ? cfg.per / cfg.grow : d.prod ? d.prod.perSec : null;
+      if (perSec === null || gemDefs[p.name]) return;
       var b = badgesFor(p),
-        isGem = /gem/i.test(p.name + ' ' + d.prod.label);
+        isGem = !cfg && /gem/i.test(p.name + ' ' + (d.prod ? d.prod.label : ''));
       var speed = 1 + ((isOn('research', 'smart') ? 25 : 0) + b.speed + generalSum('speed')) / 100;
       var lab =
         b.mutation === 2 ? (isGem ? 1.25 : 1.347) : b.mutation === 1 ? (isGem ? 1.115 : 1.172) : 1;
-      var sw = 1 + 0.0625 * (d.jobs || 0) * swRatio;
-      var units = d.prod.perSec * 60 * speed * lab * sw * staff;
+      var units = perSec * scaleOf(p) * 60 * speed * lab * swMult(p, SW_BONUS) * staff;
       var g =
         groups[p.name] ||
         (groups[p.name] = {
           name: p.name,
           count: 0,
           units: 0,
+          baseSec: perSec,
+          fromConfig: !!cfg,
           statue: 0,
           mutation: 0,
+          workers: 0,
           res: resourceOf(p),
           gem: isGem
         });
       g.count++;
       g.units += units;
+      g.workers += swMode === 'off' ? 0 : workers[p.id] || 0;
       g.statue = Math.max(g.statue, b.speed);
       g.mutation = Math.max(g.mutation, b.mutation);
       if (isGem) gems += units * 60;
@@ -3995,6 +4557,8 @@ function mwPlannerMount($root) {
       base: base,
       mult: mult,
       gemsHr: gems,
+      gemsBase: gemsBase,
+      gemRows: gemRows,
       groups: groups,
       res: res,
       unknown: unknown,
@@ -4002,7 +4566,10 @@ function mwPlannerMount($root) {
       bonus: bonus,
       market: market,
       pass: pass,
-      swRatio: swRatio,
+      swMode: swMode,
+      swAssigned: S,
+      swUsed: swUsed,
+      workers: workers,
       jobs: t.jobs,
       citizens: t.citizens,
       t: t
@@ -4039,7 +4606,10 @@ function mwPlannerMount($root) {
     setStat('rockets', t.rockets + '/' + t.rocketCap, t.rockets > t.rocketCap);
     setStat('troops', t.troops + '/' + t.troopCap, t.troops > t.troopCap);
     setStat('power', fmt(t.power));
-    if (statEls.swmax) statEls.swmax.textContent = t.swMax ? '/ ' + t.swMax : '/ —';
+    if (statEls.swmax)
+      statEls.swmax.textContent =
+        t.swAssigned + ' / ' + (t.swMax || t.swUnlisted ? t.swMax + (t.swUnlisted ? '+' : '') : '—');
+    renderSW();
     var incText = inc.unknown ? 'set prices' : inc.perMin ? '$' + bigFmt(inc.perMin) + '/min' : '—';
     if (incomeEl) incomeEl.textContent = incText;
     if (gemsEl) gemsEl.textContent = inc.gemsHr ? fmt(inc.gemsHr) + '/hr' : '—';
@@ -4110,6 +4680,9 @@ function mwPlannerMount($root) {
     if (b.air) out.push(['+' + b.air + '% air', '#79c0ff']);
     if (b.inf) out.push(['+' + b.inf + '% inf', '#d2a8ff']);
     if (b.mutation) out.push([b.mutation === 2 ? 'Mutation+' : 'Mutation', '#e879f9']);
+    Object.keys(b.chance || {}).forEach(function (k) {
+      out.push(['+' + b.chance[k] + '% ' + k, k === 'Cold War' ? '#7fd4ff' : '#e879f9']);
+    });
     return out;
   }
   var now = 0,
@@ -4929,6 +5502,38 @@ function mwPlannerMount($root) {
       if (INFLUENCE[p.name] && radiusOf(p.name)) facts.push('Radius ' + radiusOf(p.name));
       if (facts.length) selCard.appendChild(el('div', 'mw-pl2-facts', facts.join(' · ')));
     }
+    /* Super Workers living in the selected house(s) */
+    var hs = list.filter(isHouse);
+    if (hs.length) {
+      var hcap = swCapOf(hs[0]),
+        cfg0 = SW_MAX[hs[0].name],
+        swIn = el('input');
+      swIn.type = 'number';
+      swIn.min = 0;
+      if (hcap !== null) swIn.max = hcap;
+      swIn.value = swOf(hs[0]);
+      swIn.addEventListener('change', function () {
+        var v = Math.max(0, Math.floor(parseFloat(swIn.value) || 0));
+        pushUndo();
+        hs.forEach(function (h) {
+          var c = swCapOf(h);
+          h.sw = c === null ? v : Math.min(v, c);
+        });
+        swIn.value = swOf(hs[0]);
+        swSig = '';
+        changed();
+      });
+      selCard.appendChild(field('Super Workers in this house', swIn));
+      selCard.appendChild(
+        el(
+          'div',
+          'mw-pl2-facts',
+          hcap === null
+            ? 'No capacity listed in the config for this house.'
+            : 'Max ' + hcap + (cfg0 ? ' · guaranteed ' + cfg0.guaranteed : '')
+        )
+      );
+    }
     var acts = el('div', 'mw-pl2-acts');
     acts.appendChild(button('Rotate', rotateSel, 'is-small', 'R'));
     acts.appendChild(
@@ -5022,6 +5627,201 @@ function mwPlannerMount($root) {
       box.appendChild(row);
     });
   }
+  var swBox = null,
+    swSig = '',
+    swSumEl = null;
+  function renderSW() {
+    if (!swBox) return;
+    var houses = pieces.filter(isHouse);
+    var sig =
+      (settings.swMode || 'flat') +
+      (settings.prodScale || '') +
+      '|' +
+      pieces
+        .filter(isProd)
+        .map(function (p) {
+          return p.id;
+        })
+        .join(',') +
+      '|' +
+      houses
+        .map(function (p) {
+          var c = swCapOf(p);
+          return p.id + ':' + (c === null ? 'x' : c);
+        })
+        .join(',');
+    var t = totals(),
+      inc = income();
+    var gemLine = '';
+    if (Object.keys(inc.gemRows).length)
+      gemLine = t.swAssigned
+        ? ' · Gems ≈ ' + fmt(inc.gemsHr, 2) + '/hr (' + fmt(inc.gemsBase, 2) + '/hr without Super Workers)'
+        : ' · Gems ≈ ' + fmt(inc.gemsHr, 2) + '/hr. Gem Mines need a house: Super Workers live in houses.';
+    var sumText =
+      t.swAssigned +
+      ' assigned · capacity ' +
+      t.swMax +
+      (t.swUnlisted ? ' + ' + t.swUnlisted + ' house' + (t.swUnlisted > 1 ? 's' : '') + ' with no listed capacity' : '') +
+      gemLine;
+    if (sig === swSig) {
+      if (swSumEl) swSumEl.textContent = sumText;
+      return;
+    }
+    swSig = sig;
+    swBox.innerHTML = '';
+    var mode = el('select', 'mw-pl2-sort');
+    [
+      ['flat', '×' + SW_BONUS + ' for each building that has a Super Worker'],
+      ['share', 'Each SW fills one job slot (bonus shared by slots)'],
+      ['off', 'Ignore Super Workers']
+    ].forEach(function (o) {
+      var op = el('option', '', o[1]);
+      op.value = o[0];
+      op.selected = (settings.swMode || 'flat') === o[0];
+      mode.appendChild(op);
+    });
+    mode.addEventListener('change', function () {
+      settings.swMode = mode.value;
+      swSig = '';
+      changed();
+    });
+    swBox.appendChild(mode);
+    var scale = el('select', 'mw-pl2-sort');
+    [
+      ['building', 'Config rate = whole building (ResourcesPerGrow ÷ GrowTime)'],
+      ['slots', 'Config rate = per worker (× job slots, like the wiki pages)']
+    ].forEach(function (o) {
+      var op = el('option', '', o[1]);
+      op.value = o[0];
+      op.selected = (settings.prodScale || 'building') === o[0];
+      scale.appendChild(op);
+    });
+    scale.addEventListener('change', function () {
+      settings.prodScale = scale.value;
+      swSig = '';
+      changed();
+    });
+    swBox.appendChild(scale);
+    swSumEl = el('div', 'mw-pl2-hint', sumText);
+    swBox.appendChild(swSumEl);
+    if (!houses.length) {
+      swBox.appendChild(el('div', 'mw-pl2-hint', 'Place houses on the board, then set how many Super Workers live in each.'));
+      return;
+    }
+    var sameWrap = el('label', 'mw-pl2-hint'),
+      same = el('input');
+    same.type = 'checkbox';
+    same.checked = settings.swSame !== false;
+    same.addEventListener('change', function () {
+      settings.swSame = same.checked;
+      save();
+    });
+    sameWrap.appendChild(same);
+    sameWrap.appendChild(document.createTextNode(' Change every house of the same type together'));
+    swBox.appendChild(sameWrap);
+    var bar = el('div', 'mw-pl2-swbar');
+    [
+      ['Guaranteed', function (p) { var m = SW_MAX[p.name]; return m ? m.guaranteed : null; }],
+      ['Max', function (p) { return swCapOf(p); }],
+      ['Clear', function () { return 0; }]
+    ].forEach(function (b) {
+      bar.appendChild(
+        button(b[0], function () {
+          pushUndo();
+          houses.forEach(function (p) {
+            var v = b[1](p);
+            if (v !== null) p.sw = v;
+          });
+          swSig = '';
+          changed();
+        })
+      );
+    });
+    swBox.appendChild(bar);
+    var list = el('div', 'mw-pl2-swlist'),
+      seen = {};
+    houses.forEach(function (p) {
+      seen[p.name] = (seen[p.name] || 0) + 1;
+      var cap = swCapOf(p),
+        cfg = SW_MAX[p.name],
+        row = el('div', 'mw-pl2-swrowi');
+      row.appendChild(el('span', 'mw-pl2-swname', (p.label || p.name) + (p.label ? '' : ' #' + seen[p.name])));
+      var inp = el('input', 'mw-pl2-num');
+      inp.type = 'number';
+      inp.min = 0;
+      if (cap !== null) inp.max = cap;
+      inp.value = p.sw || 0;
+      inp.addEventListener('input', function () {
+        var v = Math.max(0, Math.floor(parseFloat(inp.value) || 0));
+        if (cap !== null && v > cap) {
+          v = cap;
+          inp.value = cap;
+        }
+        p.sw = v;
+        if (settings.swSame !== false)
+          houses.forEach(function (q) {
+            if (q.name === p.name && q !== p) q.sw = cap === null ? v : Math.min(v, swCapOf(q));
+          });
+        swSig = settings.swSame !== false ? '' : swSig;
+        changed();
+      });
+      row.appendChild(inp);
+      row.appendChild(
+        el(
+          'em',
+          '',
+          cap === null
+            ? 'no listed cap'
+            : '/ ' + cap + (cfg ? ' · guaranteed ' + cfg.guaranteed : '')
+        )
+      );
+      list.appendChild(row);
+    });
+    swBox.appendChild(list);
+    /* Super Workers working in each production building. Blank = automatic. */
+    var prods = pieces.filter(isProd);
+    if (prods.length) {
+      swBox.appendChild(el('div', 'mw-pl2-label', 'Working in buildings (blank = automatic)'));
+      swBox.appendChild(
+        button('Reset all to automatic', function () {
+          prods.forEach(function (p) {
+            delete p.swWork;
+          });
+          swSig = '';
+          changed();
+        })
+      );
+      var plist = el('div', 'mw-pl2-swlist'),
+        seenP = {};
+      prods.forEach(function (p) {
+        seenP[p.name] = (seenP[p.name] || 0) + 1;
+        var gd = gemDefs[p.name],
+          pr = PRODUCTION[p.name],
+          slots = (gd && gd.slots) || (pr && pr.slots) || defOf(p).jobs || 1,
+          row = el('div', 'mw-pl2-swrowi');
+        row.appendChild(el('span', 'mw-pl2-swname', (p.label || p.name) + (p.label ? '' : ' #' + seenP[p.name])));
+        var inp = el('input', 'mw-pl2-num');
+        inp.type = 'number';
+        inp.min = 0;
+        inp.max = slots;
+        inp.placeholder = 'auto';
+        inp.value = p.swWork === undefined || p.swWork === null ? '' : p.swWork;
+        inp.addEventListener('input', function () {
+          if (inp.value === '') delete p.swWork;
+          else {
+            var v = Math.max(0, Math.min(slots, Math.floor(parseFloat(inp.value) || 0)));
+            if (String(v) !== inp.value) inp.value = v;
+            p.swWork = v;
+          }
+          changed();
+        });
+        row.appendChild(inp);
+        row.appendChild(el('em', '', '/ ' + slots + ' slots'));
+        plist.appendChild(row);
+      });
+      swBox.appendChild(plist);
+    }
+  }
   function statCell(key, label, input) {
     var cell = el('div', 'mw-pl2-stat');
     cell.appendChild(el('span', 'mw-pl2-statlabel', label));
@@ -5063,13 +5863,7 @@ function mwPlannerMount($root) {
     var sb = block(panes.stats, 'Base stats'),
       grid = el('div', 'mw-pl2-statgrid');
     var swWrap = el('div', 'mw-pl2-swrow');
-    swWrap.appendChild(
-      numInput(settings.sw, 0, function (v) {
-        settings.sw = v;
-        changed();
-      })
-    );
-    statEls.swmax = el('span', '', '/ —');
+    statEls.swmax = el('b', '', '0');
     swWrap.appendChild(statEls.swmax);
     grid.appendChild(statCell('civ', 'Civilians'));
     grid.appendChild(statCell('sw', 'Super Workers', swWrap));
@@ -5089,6 +5883,8 @@ function mwPlannerMount($root) {
       )
     );
 
+    swBox = block(panes.stats, 'Super Workers in houses');
+    swSig = '';
     var mb = block(panes.stats, 'Market'),
       mrow = el('div', 'mw-pl2-swrow');
     mrow.appendChild(el('span', '', 'Market price'));
@@ -5209,18 +6005,32 @@ function mwPlannerMount($root) {
     var inc = income(),
       box = el('div');
     box.appendChild(el('div', 'mw-pl2-label', 'Production'));
-    var rows = Object.keys(inc.groups).map(function (k) {
-      var g = inc.groups[k];
-      return [
-        g.name,
-        '×' + g.count,
-        g.statue ? '+' + g.statue + '%' : g.mutation ? 'Mutation' : 'none',
-        fmt(g.units, 1) + '/min'
-      ];
+    var gtot = 0;
+    Object.keys(inc.groups).forEach(function (k) {
+      var g = inc.groups[k],
+        pr = g.gem ? null : priceOf(g.res, g.name);
+      g.cash = pr === null || pr === undefined ? null : g.units * pr * inc.mult;
+      if (g.cash) gtot += g.cash;
     });
+    var rows = Object.keys(inc.groups)
+      .sort(function (a, b) {
+        return (inc.groups[b].cash || 0) - (inc.groups[a].cash || 0);
+      })
+      .map(function (k) {
+        var g = inc.groups[k];
+        return [
+          g.name,
+          '×' + g.count,
+          g.statue ? '+' + g.statue + '%' : g.mutation ? 'Mutation' : 'none',
+          fmt(g.units, 1) + '/min',
+          fmt(g.units * 60, 0) + '/hr',
+          g.cash === null ? '—' : '$' + bigFmt(g.cash) + '/min',
+          g.cash && gtot ? Math.round((g.cash / gtot) * 100) + '%' : '—'
+        ];
+      });
     box.appendChild(
       rows.length
-        ? table(['Building', 'Count', 'Statue', 'Units/min'], rows)
+        ? table(['Building', 'Count', 'Statue', 'Units/min', 'Units/hr', 'Income', 'Share'], rows)
         : el('div', 'mw-pl2-hint', 'Place factories on the board to see their production.')
     );
     box.appendChild(
@@ -5233,9 +6043,19 @@ function mwPlannerMount($root) {
           fmt(inc.citizens) +
           '/' +
           fmt(inc.jobs) +
-          ' jobs) is applied to everything as an approximation. Super Worker bonus: +6.25% per job × ' +
-          Math.round(inc.swRatio * 100) +
-          '% SW ratio. Automation upgrades are not counted yet.'
+          ' jobs) is applied to everything as an approximation. Rates are ResourcesPerGrow ÷ GrowTime from the game config. ' +
+          (inc.swMode === 'off'
+            ? 'Super Workers ignored.'
+            : inc.swAssigned
+              ? 'Super Workers: ' +
+                inc.swAssigned +
+                ' in houses, ' +
+                inc.swUsed +
+                ' working in buildings. A building with one gets ×' +
+                SW_BONUS +
+                (inc.swMode === 'share' ? ' (shared by job slots).' : '.')
+              : 'No Super Workers in houses, so no Super Worker bonus.') +
+          ' Automation upgrades are not counted yet.'
       )
     );
     box.appendChild(el('div', 'mw-pl2-label', 'Revenue'));
@@ -5264,8 +6084,117 @@ function mwPlannerMount($root) {
     );
     line.appendChild(el('b', '', '$' + fmt(inc.perMin) + '/min'));
     box.appendChild(line);
-    if (inc.gemsHr)
+    if (inc.perMin)
+      box.appendChild(
+        table(
+          ['Per hour', 'Per day', 'Per week', 'Per 30 days'],
+          [
+            [
+              '$' + bigFmt(inc.perMin * 60),
+              '$' + bigFmt(inc.perMin * 1440),
+              '$' + bigFmt(inc.perMin * 10080),
+              '$' + bigFmt(inc.perMin * 43200)
+            ]
+          ]
+        )
+      );
+    /* gems: rate = ResourcesPerGrow / GrowTime x 3600, ×1.25 for a building with a Super Worker */
+    var gemKeys = Object.keys(inc.gemRows || {});
+    if (gemKeys.length) {
+      box.appendChild(el('div', 'mw-pl2-label', 'Gems'));
+      var grows = [],
+        totHr = 0,
+        totBase = 0;
+      gemKeys.forEach(function (k) {
+        var r = inc.gemRows[k];
+        totHr += r.perHr;
+        totBase += r.noSw;
+        grows.push([
+          r.name,
+          '×' + r.count,
+          fmt(r.noSw / r.count, 2) + '/hr each',
+          r.workers + ' SW',
+          fmt(r.perHr, 2) + '/hr',
+          fmt(r.perHr * 24, 1) + '/day'
+        ]);
+      });
+      box.appendChild(table(['Building', 'Count', 'No Super Worker', 'Working', 'Total per hour', 'Per day'], grows));
+      box.appendChild(
+        table(
+          ['', 'Per hour', 'Per day', 'Per week', 'Per 30 days'],
+          [
+            ['Without Super Workers', fmt(totBase, 2), fmt(totBase * 24, 1), fmt(totBase * 168, 1), fmt(totBase * 720, 1)],
+            ['With your Super Workers', fmt(totHr, 2), fmt(totHr * 24, 1), fmt(totHr * 168, 1), fmt(totHr * 720, 1)]
+          ]
+        )
+      );
+      if (!inc.swAssigned)
+        box.appendChild(
+          el(
+            'div',
+            'mw-pl2-note mw-pl2-warn',
+            'Gem Mines need a house: Super Workers live in houses. Place a house and set its Super Workers to get +' +
+              Math.round((GEM_SW_BONUS - 1) * 100) +
+              '%.'
+          )
+        );
+    } else if (inc.gemsHr) {
       box.appendChild(el('div', 'mw-pl2-note', 'Gems: ' + fmt(inc.gemsHr) + ' per hour.'));
+    }
+    /* crafting: what the crafted buildings you placed cost */
+    var crafted = {};
+    pieces.forEach(function (p) {
+      if (craftByName[p.name]) crafted[p.name] = (crafted[p.name] || 0) + 1;
+    });
+    var ck = Object.keys(crafted);
+    if (ck.length) {
+      var dur = function (sec) {
+        var dd = Math.floor(sec / 86400),
+          h = Math.floor((sec % 86400) / 3600),
+          m = Math.floor((sec % 3600) / 60);
+        return (dd ? dd + 'd ' : '') + (h ? h + 'h ' : '') + (m || (!dd && !h) ? m + 'm' : '').trim();
+      };
+      box.appendChild(el('div', 'mw-pl2-label', 'Crafting'));
+      var money = 0,
+        totalTime = 0,
+        longest = 0,
+        need = {},
+        maxLv = 0;
+      var crows = ck.map(function (n) {
+        var r = craftByName[n],
+          c = crafted[n];
+        totalTime += r.time * c;
+        longest = Math.max(longest, r.time);
+        maxLv = Math.max(maxLv, r.level);
+        r.ingredients.forEach(function (i) {
+          if (i.type === 'money') money += i.amount * c;
+          else need[i.item] = (need[i.item] || 0) + i.amount * c;
+        });
+        return [n, '×' + c, 'Level ' + r.level, dur(r.time * c)];
+      });
+      box.appendChild(table(['Crafted item', 'Count', 'Crafting level', 'Craft time'], crows));
+      var nrows = Object.keys(need).map(function (k) {
+        return [k, fmt(need[k])];
+      });
+      if (money) nrows.unshift(['Money', '$' + bigFmt(money)]);
+      box.appendChild(table(['Ingredient', 'Total needed'], nrows));
+      var slots = CRAFTING.baseSlots || 2;
+      box.appendChild(
+        el(
+          'div',
+          'mw-pl2-note',
+          'Needs the Crafting building at level ' +
+            maxLv +
+            '. One after another: ' +
+            dur(totalTime) +
+            '. With ' +
+            slots +
+            ' slots running together: about ' +
+            dur(Math.max(longest, Math.ceil(totalTime / slots))) +
+            '. Ingredient buildings are used up when the craft starts.'
+        )
+      );
+    }
     modal('Income & Production Breakdown', box);
   }
   function showSell() {
@@ -5279,7 +6208,7 @@ function mwPlannerMount($root) {
         'Price multiplier ×' +
           mult.toFixed(3) +
           ' (conquest + clan + general + market bonuses from your settings). Enter quantities with a ' +
-          'suffix: K · M · B · T · Q · Qi · Sx'
+          'suffix: K · M · B · T · Q · Qi · Sx · Sp · Oc'
       )
     );
     var names = Object.keys(inc.res);
@@ -6818,6 +7747,62 @@ function mwPlannerMount($root) {
     );
   }
 
+  /* Black Market items come straight from Module:BlackMarket (through Module:ToolData) */
+  /* sizes typed in Module:Planner (sizes) win over the 4x4 default */
+  function applySizes() {
+    var sz = mwToolPick.part('sizes');
+    if (!sz) return;
+    Object.keys(sz).forEach(function (name) {
+      var m = /(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i.exec(sz[name]);
+      if (!m || !defs[name]) return;
+      defs[name].size = [parseFloat(m[1]), parseFloat(m[2])];
+      defs[name].fixedSize = true;
+    });
+  }
+  function addBlackMarket() {
+    var cat = mwToolPick.part('catalog') || [];
+    var bm = mwToolPick.part('blackmarket') || [];
+    function ensure(name, image) {
+      var d = defs[name];
+      if (!d) {
+        d = defs[name] = { name: name, src: image ? mw.util.getUrl('Special:FilePath/' + image) : '' };
+      }
+      if (!d.src && image) d.src = mw.util.getUrl('Special:FilePath/' + image);
+      return d;
+    }
+    /* everything in the building modules, with its group, rarity, event and Black Market tier */
+    cat.forEach(function (c) {
+      var d = ensure(c.name, c.image);
+      d.group = c.group;
+      if (!d.page) d.page = c.group;
+      d.rarity = (c.rarity && rarityWord(c.rarity)) || d.rarity;
+      d.event = c.event || d.event;
+      if (craftByName[c.name]) d.craft = craftByName[c.name];
+      if (c.crafted && d.craft) d.rarity = 'Crafted Lv ' + d.craft.level;
+      if (c.bm) {
+        d.bm = true;
+        d.tier = c.tier;
+        d.tierIdx = c.tierIdx;
+      }
+      loadImg(c.name, d.src);
+    });
+    /* Black Market list, in case an item is not in the catalog */
+    bm.forEach(function (b) {
+      var d = ensure(b.name, b.image);
+      d.bm = true;
+      d.tier = d.tier || b.rarity;
+      if (!d.page) d.page = 'Black Market';
+      if (!d.rarity && b.rarity) d.rarity = rarityWord(b.rarity) || b.rarity;
+      loadImg(b.name, d.src);
+    });
+    /* gem producers from the modules, so gem gain does not depend on reading a page */
+    var gp = mwToolPick.part('gems') || [];
+    gp.forEach(function (g) {
+      gemDefs[g.name] = g;
+    });
+    schedulePalette();
+  }
+
   /* learn every building picture first, then read the stats of the buildings already on the board */
   var pending = PAGES.length;
   PAGES.forEach(function (page) {
@@ -6830,6 +7815,8 @@ function mwPlannerMount($root) {
       )
       .always(function () {
         if (--pending) return;
+        addBlackMarket();
+        applySizes();
         if (layoutPage || layoutInline) loadLayout();
         else
           pieces.forEach(function (p) {
@@ -8286,217 +9273,6 @@ mw.hook('wikipage.content').add(function ($content) {
   }
 })();
 
-/* ----- Mini War: Advent Calendar & Research Tree ----- */
-(function () {
-  function initMiniWarEvents() {
-    /* ----- Advent Calendar ----- */
-    var doors = document.querySelectorAll('.cwa-door');
-
-    var overlay = document.createElement('div');
-    overlay.className = 'cwa-popup-overlay';
-    overlay.innerHTML =
-      '<div class="cwa-popup" role="dialog" aria-modal="true" aria-labelledby="cwa-popup-title">' +
-      '<div class="cwa-popup-icon">🎁</div>' +
-      '<div class="cwa-popup-day"></div>' +
-      '<div class="cwa-popup-title" id="cwa-popup-title">Daily Reward</div>' +
-      '<div class="cwa-popup-reward"></div>' +
-      '<button type="button" class="cwa-popup-close">Continue</button>' +
-      '</div>';
-
-    document.body.appendChild(overlay);
-
-    var popupDay = overlay.querySelector('.cwa-popup-day');
-    var popupReward = overlay.querySelector('.cwa-popup-reward');
-    var closeButton = overlay.querySelector('.cwa-popup-close');
-    var activeDoor = null;
-
-    function closeReward() {
-      overlay.classList.remove('is-open');
-      if (activeDoor) {
-        activeDoor.focus();
-        activeDoor = null;
-      }
-    }
-
-    function showReward(door) {
-      var info = door.dataset.reward || '';
-      var separator = info.indexOf(':');
-
-      var day = separator >= 0 ? info.substring(0, separator) : 'Daily Reward';
-      var reward = separator >= 0 ? info.substring(separator + 1).trim() : info;
-
-      popupDay.textContent = day;
-      popupReward.textContent = reward || 'Reward information unavailable';
-
-      activeDoor = door;
-      overlay.classList.add('is-open');
-      closeButton.focus();
-    }
-
-    doors.forEach(function (door) {
-      var reward = door.getAttribute('title') || '';
-      door.dataset.reward = reward;
-      door.removeAttribute('title');
-      door.setAttribute('role', 'button');
-      door.setAttribute('tabindex', '0');
-      door.setAttribute('aria-label', reward || 'Open calendar reward');
-
-      function openDoor() {
-        if (door.classList.contains('is-opening')) return;
-
-        door.classList.remove('is-opening');
-        void door.offsetWidth;
-        door.classList.add('is-opening');
-
-        window.setTimeout(function () {
-          door.classList.remove('is-opening');
-          showReward(door);
-        }, 420);
-      }
-
-      door.addEventListener('click', openDoor);
-
-      door.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          openDoor();
-        }
-      });
-    });
-
-    closeButton.addEventListener('click', closeReward);
-
-    overlay.addEventListener('click', function (event) {
-      if (event.target === overlay) closeReward();
-    });
-
-    document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && overlay.classList.contains('is-open')) {
-        closeReward();
-      }
-    });
-
-    /* ----- Research Tree ----- */
-    var hexes = document.querySelectorAll('.cwr-hex');
-
-    var tooltip = document.createElement('div');
-    tooltip.className = 'cwr-tooltip';
-    tooltip.setAttribute('role', 'tooltip');
-    tooltip.innerHTML =
-      '<span class="cwr-tooltip-title"></span>' + '<span class="cwr-tooltip-description"></span>';
-
-    document.body.appendChild(tooltip);
-
-    var tooltipTitle = tooltip.querySelector('.cwr-tooltip-title');
-    var tooltipDescription = tooltip.querySelector('.cwr-tooltip-description');
-    var currentHex = null;
-
-    function showResearch(hex) {
-      var info = hex.dataset.info || '';
-      var separator = info.indexOf(':');
-
-      var name = separator >= 0 ? info.substring(0, separator) : info;
-      var description = separator >= 0 ? info.substring(separator + 1).trim() : '';
-
-      tooltipTitle.textContent = name;
-      tooltipDescription.textContent = description;
-
-      currentHex = hex;
-      tooltip.classList.add('is-visible');
-
-      var rect = hex.getBoundingClientRect();
-      var tooltipRect = tooltip.getBoundingClientRect();
-
-      var left = rect.left + rect.width / 2;
-      var top = rect.bottom + 10;
-
-      left = Math.max(
-        tooltipRect.width / 2 + 8,
-        Math.min(left, window.innerWidth - tooltipRect.width / 2 - 8)
-      );
-
-      if (top + tooltipRect.height > window.innerHeight - 8) {
-        top = rect.top - tooltipRect.height - 10;
-      }
-
-      if (top < 8) top = 8;
-
-      tooltip.style.left = left + 'px';
-      tooltip.style.top = top + 'px';
-      tooltip.style.transform = 'translateX(-50%)';
-    }
-
-    function hideResearch(hex) {
-      if (hex && currentHex !== hex) return;
-      tooltip.classList.remove('is-visible');
-      currentHex = null;
-    }
-
-    hexes.forEach(function (hex) {
-      var info = hex.getAttribute('title') || '';
-      hex.dataset.info = info;
-      hex.removeAttribute('title');
-
-      hex.setAttribute('tabindex', '0');
-      hex.setAttribute('role', 'button');
-      hex.setAttribute('aria-label', info || 'Research upgrade');
-
-      hex.addEventListener('pointerenter', function (event) {
-        if (event.pointerType !== 'touch') showResearch(hex);
-      });
-
-      hex.addEventListener('pointerleave', function (event) {
-        if (event.pointerType !== 'touch') hideResearch(hex);
-      });
-
-      hex.addEventListener('focus', function () {
-        showResearch(hex);
-      });
-
-      hex.addEventListener('blur', function () {
-        hideResearch(hex);
-      });
-
-      hex.addEventListener('click', function () {
-        if (currentHex === hex) {
-          hideResearch(hex);
-        } else {
-          showResearch(hex);
-        }
-      });
-
-      hex.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          showResearch(hex);
-        }
-
-        if (event.key === 'Escape') {
-          hideResearch(hex);
-          hex.blur();
-        }
-      });
-    });
-
-    window.addEventListener(
-      'scroll',
-      function () {
-        hideResearch();
-      },
-      true
-    );
-
-    window.addEventListener('resize', function () {
-      hideResearch();
-    });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initMiniWarEvents);
-  } else {
-    initMiniWarEvents();
-  }
-})();
 /* Cold War Event: advent calendar + research tree. Add to MediaWiki:Common.js (replace the old advent/research script). */
 (function () {
   'use strict';
@@ -9424,8 +10200,8 @@ mw.hook('wikipage.content').add(function ($content) {
       rank(12) +
       '</small></div></div>' +
       '<p>Every present is back on the train. Santa owes you one, blown-up secret page and all.</p>' +
-      '<p class="mw-hunt-unlock"><b>Secret Golden theme unlocked!</b> Find it in the theme picker.</p>' +
-      '<button type="button" class="mw-hunt-btn mw-hunt-equip">Equip Golden theme</button>' +
+      '<p class="mw-hunt-unlock"><b>Golden style unlocked!</b> Find it under Themes, Christmas, Styles.</p>' +
+      '<button type="button" class="mw-hunt-btn mw-hunt-equip">Equip Golden style</button>' +
       ' <button type="button" class="mw-hunt-btn mw-hunt-btn-s mw-hunt-later">Later</button></div>';
     document.body.appendChild(o);
     o.querySelector('.mw-hunt-later').onclick = function () {
@@ -9434,7 +10210,8 @@ mw.hook('wikipage.content').add(function ($content) {
     };
     o.querySelector('.mw-hunt-equip').onclick = function () {
       try {
-        localStorage.setItem('mwTheme3', 'golden');
+        localStorage.removeItem('mwTheme4');
+        localStorage.setItem('mwStyle1', JSON.stringify({ christmas: 'golden' }));
       } catch (e) {}
       location.reload();
     };
@@ -9809,10 +10586,10 @@ mw.hook('wikipage.content').add(function ($content) {
   function released() {
     return window.mwRelease
       ? window.mwRelease.open()
-      : Date.now() >= Date.UTC(2026, 11, 12, 19, 0, 0);
+      : Date.now() >= Date.UTC(2026, 11, 13, 22, 0, 0);
   }
   function unlockAt() {
-    return window.mwRelease ? window.mwRelease.at : Date.UTC(2026, 11, 12, 19, 0, 0);
+    return window.mwRelease ? window.mwRelease.at : Date.UTC(2026, 11, 13, 22, 0, 0);
   }
   function nowMs() {
     return window.mwRelease ? window.mwRelease.now() : Date.now();
@@ -9867,7 +10644,7 @@ mw.hook('wikipage.content').add(function ($content) {
     var b = el(
       'div',
       'mw-hunt-adminbar',
-      'ADMIN PREVIEW. This is locked for visitors until Saturday, December 12 at 2:00 PM EST. You can ' +
+      'ADMIN PREVIEW. This is locked for visitors until Sunday, December 13 at 5:00 PM EST. You can ' +
         'see it because debug mode is on.'
     );
     app.insertBefore(b, app.firstChild);
@@ -9924,7 +10701,8 @@ mw.hook('wikipage.content').add(function ($content) {
     'mwHuntGolden',
     'mwHuntMute',
     'mwHuntHideHints',
-    'mwTheme3',
+    'mwTheme4',
+    'mwStyle1',
     'mwNoAnim',
     'mwHighContrast',
     'mwAdminDebug'
@@ -10198,6 +10976,15 @@ mw.hook('wikipage.content').add(function ($content) {
       '  padding: 7px 13px; border-radius: 999px; background: #151b30; color: #cde;',
       '  border: 1px solid #8ad8ff; font: 700 11px system-ui, sans-serif; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);',
       '}',
+      /* broadcast tab + small polish */
+      '.mw-adm-sec { transition: border-color 0.15s; }',
+      '.mw-adm-sec:hover { border-color: rgba(125, 255, 176, 0.22); }',
+      '.mw-adm-b.pri { background: #7dffb0; color: #04120b; border-color: #7dffb0; }',
+      '.mw-adm-b.pri:hover { background: #a6ffcb; }',
+      'textarea.mw-adm-in { width: 100%; min-height: 84px; resize: vertical; box-sizing: border-box; font: 13px system-ui, sans-serif; }',
+      '.mw-adm-bcwrap { padding: 12px 10px; border-radius: 10px; background: #1b2026; overflow: hidden; }',
+      '.mw-adm-bcwrap .mw-bc-strip { font-size: 15px; }',
+      '.mw-adm-bcwrap .mw-bc-pfp { width: 28px; height: 28px; font-size: 13px; }',
       'html.mw-adm-outline * { outline: 1px solid rgba(125, 255, 176, 0.35) !important; }',
       '.mw-adm-pre {',
       '  padding: 10px; border-radius: 8px; background: #060d0a; border: 1px solid rgba(255, 255, 255, 0.08);',
@@ -10258,6 +11045,7 @@ mw.hook('wikipage.content').add(function ($content) {
   }
   var tabs = [
       ['over', 'Overview'],
+      ['bc', 'Broadcast'],
       ['mods', 'Lua modules'],
       ['dbg', 'Debug'],
       ['view', 'View as']
@@ -10277,7 +11065,7 @@ mw.hook('wikipage.content').add(function ($content) {
         panel.classList.remove('is-open');
       };
       document.body.appendChild(panel);
-      if (isOwner) tabs.splice(3, 0, ['admins', 'Admins']);
+      if (isOwner) tabs.splice(4, 0, ['admins', 'Admins']);
       var tb = panel.querySelector('.mw-adm-tabs');
       tabs.forEach(function (t) {
         var b = el('button', 'mw-adm-tab', t[1]);
@@ -10303,7 +11091,7 @@ mw.hook('wikipage.content').add(function ($content) {
       bs[i].className = 'mw-adm-tab' + (bs[i].getAttribute('data-t') === t ? ' is-on' : '');
     var body = panel.querySelector('.mw-adm-body');
     body.innerHTML = '';
-    ({ over: tOver, mods: tMods, dbg: tDbg, admins: tAdmins, view: tView })[t](body);
+    ({ over: tOver, bc: tBc, mods: tMods, dbg: tDbg, admins: tAdmins, view: tView })[t](body);
   }
   function sec(body, title) {
     var s = el('div', 'mw-adm-sec', '<h4>' + title + '</h4>');
@@ -10316,6 +11104,106 @@ mw.hook('wikipage.content').add(function ($content) {
     b.onclick = fn;
     parent.appendChild(b);
     return b;
+  }
+
+  /* ---------- Broadcast ---------- */
+  var bcUnsub = null;
+  function tBc(body) {
+    var B = window.mwBroadcast;
+    if (!B) {
+      sec(body, 'Broadcast').appendChild(
+        el('div', 'mw-adm-note mw-adm-warn', 'Broadcast is not loaded on this page.')
+      );
+      return;
+    }
+    if (bcUnsub) bcUnsub();
+
+    var live = sec(body, 'Live now');
+    var box = el('div');
+    live.appendChild(box);
+    function drawLive() {
+      box.innerHTML = '';
+      var m = B.current();
+      if (!m) {
+        box.appendChild(el('div', 'mw-adm-note', 'Nothing is live.'));
+        return;
+      }
+      var left = Math.max(0, Math.ceil((Date.parse(m.until) - Date.now()) / 1000));
+      var wrap = el('div', 'mw-adm-bcwrap');
+      wrap.appendChild(B.strip(m, false));
+      box.appendChild(wrap);
+      box.appendChild(el('div', 'mw-adm-note', 'about ' + fmtLeft(left) + ' left'));
+      var row = el('div', 'mw-adm-row');
+      button(
+        row,
+        'Clear now',
+        function () {
+          B.clear().then(function () {
+            toast('Broadcast cleared');
+          }, fail);
+        },
+        'red'
+      );
+      box.appendChild(row);
+    }
+    function fmtLeft(s) {
+      return s >= 3600 ? Math.round(s / 360) / 10 + ' h' : s >= 60 ? Math.ceil(s / 60) + ' min' : s + ' s';
+    }
+    bcUnsub = B.onChange(drawLive);
+    drawLive();
+
+    var c = sec(body, 'Send a message');
+    var ta = el('textarea', 'mw-adm-in');
+    ta.placeholder = 'Type the message everyone will see...';
+    ta.maxLength = 300;
+    c.appendChild(ta);
+
+    var r = el('div', 'mw-adm-row');
+    r.appendChild(el('span', 'mw-adm-note', 'Stays up for'));
+    var num = el('input', 'mw-adm-in');
+    num.type = 'number';
+    num.min = 1;
+    num.value = 1;
+    num.style.cssText = 'flex:0 0 76px';
+    var unit = el('select', 'mw-adm-in', '<option value="1">seconds</option><option value="60" selected>minutes</option><option value="3600">hours</option>');
+    unit.style.cssText = 'flex:0 0 110px';
+    r.appendChild(num);
+    r.appendChild(unit);
+    c.appendChild(r);
+
+    var go = el('div', 'mw-adm-row');
+    var sendBtn = button(
+      go,
+      'Send',
+      function () {
+        var t = ta.value.trim();
+        if (!t) {
+          toast('Type a message first');
+          return;
+        }
+        var secs = (parseFloat(num.value) || 1) * parseInt(unit.value, 10);
+        sendBtn.disabled = true;
+        B.send(t, secs).then(
+          function () {
+            sendBtn.disabled = false;
+            ta.value = '';
+            toast('Sent');
+          },
+          function (e) {
+            sendBtn.disabled = false;
+            fail(e);
+          }
+        );
+      },
+      'pri'
+    );
+    c.appendChild(go);
+    c.appendChild(
+      el('div', 'mw-adm-note', 'Shows your profile picture and username. Visitors see it in about 4 seconds.')
+    );
+    function fail(e) {
+      toast('Failed: ' + (e && e.message ? e.message : e));
+    }
   }
 
   /* ---------- Overview ---------- */
@@ -10604,7 +11492,7 @@ mw.hook('wikipage.content').add(function ($content) {
     });
     button(r3, 'Equip Golden', function () {
       lset('mwHuntGolden', '1');
-      lset('mwTheme3', 'golden');
+      lset('mwStyle1', JSON.stringify({ christmas: 'golden' }));
       location.reload();
     });
     button(r3, 'Complete hunt (12/12)', function () {
@@ -10876,4 +11764,245 @@ mw.hook('wikipage.content').add(function ($content) {
     }
   }
   go();
+})();
+
+/* ===================================================================
+   GLOBAL BROADCAST (viewer side). Admins send it from the Admin Panel, Broadcast tab.
+   The message lives on MediaWiki:Custom-Broadcast. Visitors see it within a few seconds.
+   =================================================================== */
+(function () {
+  'use strict';
+  var PAGE = 'MediaWiki:Custom-Broadcast';
+  var FAST_MS = 4000; /* while the visitor is active */
+  var SLOW_MS = 30000; /* after 2 minutes of no mouse or keys */
+  var IDLE_MS = 120000;
+  var shownId = null,
+    bar = null,
+    lastRev = 0,
+    lastActive = Date.now(),
+    currentMsg = null,
+    listeners = [];
+
+  function store(k, v) {
+    try {
+      if (v === undefined) return localStorage.getItem(k);
+      localStorage.setItem(k, v);
+    } catch (e) {}
+    return null;
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function css() {
+    if (document.getElementById('mw-bc-css')) return;
+    var s = el('style');
+    s.id = 'mw-bc-css';
+    s.textContent = [
+      '#mw-bc-bar{position:fixed;z-index:100010;top:0;left:50%;width:max-content;max-width:min(920px,96vw);transform:translate(-50%,-120%);transition:transform .45s cubic-bezier(.2,.9,.3,1);padding:0 0 0 0}',
+      '#mw-bc-bar.is-on{transform:translate(-50%,10px)}',
+      '.mw-bc-strip{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 9px;border-radius:999px;background:rgba(14,14,18,.82);backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.5);font-family:"Source Sans Pro","Segoe UI",system-ui,sans-serif;font-weight:800;font-size:20px;line-height:1.2;color:#fff}',
+      '.mw-bc-pfp{flex:none;width:36px;height:36px;border-radius:50%;object-fit:cover;background:#2b2f3a;border:2px solid rgba(255,255,255,.85);display:grid;place-items:center;font-size:16px;color:#fff;overflow:hidden}',
+      '.mw-bc-name{color:#ff4d4d;white-space:nowrap}',
+      '.mw-bc-name,.mw-bc-text{text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 2px 5px rgba(0,0,0,.8)}',
+      '.mw-bc-text{word-break:break-word}',
+      '#mw-bc-x{flex:none;margin-left:4px;cursor:pointer;border:0;background:rgba(255,255,255,.14);color:#fff;width:22px;height:22px;border-radius:50%;font:700 11px system-ui;line-height:22px;padding:0}',
+      '#mw-bc-x:hover{background:rgba(255,255,255,.3)}',
+      '@media(max-width:600px){.mw-bc-strip{font-size:15px;border-radius:18px}}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+  /* one message line: avatar, red name, message. Used by the banner and the Admin Panel preview. */
+  function strip(m, dismissable) {
+    css();
+    var row = el('div', 'mw-bc-strip');
+    var by = m.by || 'Admin';
+    var pfp;
+    if (m.avatar) {
+      pfp = el('img', 'mw-bc-pfp');
+      pfp.alt = '';
+      pfp.src = m.avatar;
+      pfp.onerror = function () {
+        var f = el('div', 'mw-bc-pfp', by.charAt(0).toUpperCase());
+        if (pfp.parentNode) pfp.parentNode.replaceChild(f, pfp);
+      };
+    } else {
+      pfp = el('div', 'mw-bc-pfp', by.charAt(0).toUpperCase());
+    }
+    row.appendChild(pfp);
+    row.appendChild(el('span', 'mw-bc-name', by + ':'));
+    row.appendChild(el('span', 'mw-bc-text', m.text));
+    if (dismissable) {
+      var x = el('button', '', '✕');
+      x.id = 'mw-bc-x';
+      x.title = 'Dismiss';
+      x.onclick = function () {
+        store('mwBcSeen', String(m.id));
+        hide();
+      };
+      row.appendChild(x);
+    }
+    return row;
+  }
+  function fire() {
+    listeners.forEach(function (fn) {
+      try {
+        fn(currentMsg);
+      } catch (e) {}
+    });
+  }
+  function hide() {
+    if (bar) bar.classList.remove('is-on');
+  }
+  function show(m) {
+    css();
+    if (!bar) {
+      bar = el('div');
+      bar.id = 'mw-bc-bar';
+      document.body.appendChild(bar);
+    }
+    bar.className = '';
+    bar.innerHTML = '';
+    bar.appendChild(strip(m, true));
+    void bar.offsetWidth;
+    bar.className = 'is-on';
+    shownId = m.id;
+  }
+  function apply(m) {
+    var live = m && m.id && m.text && (!m.until || Date.parse(m.until) > Date.now());
+    currentMsg = live ? m : null;
+    fire();
+    if (!live) {
+      shownId = null;
+      hide();
+      return;
+    }
+    if (String(store('mwBcSeen')) === String(m.id)) return;
+    if (shownId !== m.id) show(m);
+  }
+  function parse(text) {
+    try {
+      var d = JSON.parse(text);
+      return d && typeof d === 'object' ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  /* step 1 asks only for the revision number (a few bytes). step 2 reads the text only when it changed. */
+  function poll() {
+    return new mw.Api()
+      .get({ action: 'query', prop: 'revisions', rvprop: 'ids', titles: PAGE, formatversion: 2, maxage: 0, smaxage: 0, _: Date.now() })
+      .then(function (r) {
+        var p = r.query.pages[0];
+        var rev = p && p.revisions && p.revisions[0] ? p.revisions[0].revid : 0;
+        if (rev === lastRev) {
+          if (currentMsg && Date.parse(currentMsg.until) <= Date.now()) apply(null);
+          return;
+        }
+        lastRev = rev;
+        if (!rev) return apply(null);
+        return new mw.Api()
+          .get({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', revids: rev, formatversion: 2 })
+          .then(function (d) {
+            var q = d.query.pages[0];
+            var txt = q && q.revisions && q.revisions[0].slots.main.content;
+            apply(txt ? parse(txt) : null);
+          });
+      });
+  }
+  function loop() {
+    if (!document.hidden) poll();
+    setTimeout(loop, Date.now() - lastActive > IDLE_MS ? SLOW_MS : FAST_MS);
+  }
+  function write(obj, note) {
+    return new mw.Api().postWithEditToken({
+      action: 'edit',
+      title: PAGE,
+      text: JSON.stringify(obj),
+      summary: note,
+      watchlist: 'nochange',
+      contentmodel: 'text'
+    });
+  }
+  /* the sender's Fandom profile picture: from the page header first, then the Fandom avatar service */
+  function myAvatar() {
+    var fix = function (u) {
+      return String(u || '').replace(/scale-to-width-down\/\d+/, 'scale-to-width-down/120');
+    };
+    var img = document.querySelector(
+      '.wds-avatar img, img.wds-avatar__image, .global-navigation__avatar img, #global-navigation img[src*="avatar"], .fandom-sticky-header img[src*="avatar"]'
+    );
+    if (img && /^https?:/.test(img.src)) return Promise.resolve(fix(img.src));
+    var id = mw.config.get('wgUserId');
+    if (!id || !window.fetch) return Promise.resolve('');
+    return fetch('https://services.fandom.com/user-attribute/user/' + id + '/attr/avatar', { credentials: 'omit' })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (j) {
+        return fix(j && j.value);
+      })
+      .catch(function () {
+        return '';
+      });
+  }
+
+  /* the part the Admin Panel uses */
+  window.mwBroadcast = {
+    strip: strip,
+    current: function () {
+      return currentMsg;
+    },
+    onChange: function (fn) {
+      listeners.push(fn);
+      return function () {
+        listeners = listeners.filter(function (f) {
+          return f !== fn;
+        });
+      };
+    },
+    send: function (text, seconds) {
+      var sec = Math.max(5, Math.min(86400, Math.round(seconds) || 60));
+      return myAvatar().then(function (avatar) {
+        var obj = {
+          id: Date.now(),
+          text: String(text).slice(0, 300),
+          until: new Date(Date.now() + sec * 1000).toISOString(),
+          by: mw.config.get('wgUserName'),
+          avatar: avatar
+        };
+        return write(obj, 'Broadcast').then(function () {
+          store('mwBcSeen', '');
+          apply(obj);
+          return obj;
+        });
+      });
+    },
+    clear: function () {
+      return write({}, 'Clear broadcast').then(function () {
+        apply(null);
+      });
+    }
+  };
+
+  mw.loader.using(['mediawiki.api']).then(function () {
+    loop();
+    ['mousemove', 'keydown', 'scroll', 'touchstart'].forEach(function (ev) {
+      window.addEventListener(
+        ev,
+        function () {
+          lastActive = Date.now();
+        },
+        { passive: true }
+      );
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        lastActive = Date.now();
+        poll();
+      }
+    });
+  });
 })();

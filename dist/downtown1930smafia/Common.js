@@ -324,7 +324,7 @@ window.DisplayClockJS = {
 
   function retryWikiImage(image) {
     if (!(image instanceof HTMLImageElement)) return;
-    const attempts = retryCounts.get(image) ?? 0;
+    const attempts = retryCounts.get(image) || 0;
     if (attempts >= 3) return;
 
     const failedSource = image.currentSrc || image.getAttribute("src");
@@ -333,7 +333,7 @@ window.DisplayClockJS = {
     let retryUrl;
     try {
       retryUrl = new URL(failedSource, document.baseURI);
-    } catch {
+    } catch (error) {
       return;
     }
 
@@ -358,8 +358,9 @@ window.DisplayClockJS = {
     retryCounts.set(image, attempts + 1);
 
     // Otherwise the browser can select the failed srcset candidate again.
-    if (image.parentElement?.localName === "picture") {
-      for (const source of image.parentElement.querySelectorAll(":scope > source[srcset]")) {
+    const picture = image.parentElement;
+    if (picture && picture.localName === "picture") {
+      for (const source of picture.querySelectorAll(":scope > source[srcset]")) {
         source.removeAttribute("srcset");
       }
     }
@@ -371,7 +372,10 @@ window.DisplayClockJS = {
 
   // The shared script may load after an eager image has already failed.
   mw.hook("wikipage.content").add(($content) => {
-    for (const image of $content[0]?.querySelectorAll("img") ?? []) {
+    const content = $content[0];
+    if (!content) return;
+
+    for (const image of content.querySelectorAll("img")) {
       if (image.complete && image.naturalWidth === 0) retryWikiImage(image);
     }
   });

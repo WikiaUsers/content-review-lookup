@@ -1,36 +1,35 @@
 /*
  * XRMPE — HYBRID COMMAND MAP
- * Version: 1.4.18 — restore stash item hover category labels
- * Previous version: 1.4.17
- * Current update:
- * - Moved the item category label resolver to module scope so stash hover can access it.
- * - Restored item hover tooltips inside stash inventories.
- * - Preserved Russian category labels, including OTHER → «Прочее».
+ * Version: 1.5.40 — Duplicate Description Fix
+ * Previous version: 1.5.38
  */
+
 (function () {
 'use strict';
+/* XRMPE v1.4.88 — Favorites Dock geometry is loaded globally from InterMap.css. */
+/* installFavoritesDockShellHeightFixV1488: static rules migrated to MediaWiki:InterMap.css. */
+/* XRMPE v1.4.89 — Field Journal appearance is loaded globally from InterMap.css. */
+/* installFieldJournalDockV1489: static rules migrated to MediaWiki:InterMap.css. */
+(function(){var root=document.querySelector('.xrmpe-winter-map-v2');if(root){var heading=root.querySelector('.hcm-favorites-head .hcm-inspector-kicker');if(heading)heading.textContent='ПОЛЕВОЙ ЖУРНАЛ';}})();
+/* XRMPE v1.4.90 — remove the 16–18px gutter between the map and Field Journal.
+   On desktop the inspector was sized to 100%-16px inside its 320px grid track,
+   leaving an exposed strip of the shell background. On narrow layouts its
+   width cap and viewport subtraction reserved an extra 18px beyond the map rail.
+   Expand the inspector into that unused space while keeping its right edge fixed. */
+/* installFieldJournalNoGutterV1490: static rules migrated to MediaWiki:InterMap.css. */
+/* XRMPE v1.4.92 — compact radio hover presentation is loaded from InterMap.css; full popup behavior is unchanged. */
+/* installRadioSignalHoverTerminalV1492: static rules migrated to MediaWiki:InterMap.css. */
+
+/* XRMPE v1.4.98   NPC divider alignment follows the rendered profile header.
+   The left description divider is measured against the actual bottom edge of
+   the right NPC portrait/header, not a guessed fixed height or the stock-list divider. */
+/* installUnifiedNpcSectionHeaderV1499: static rules migrated to MediaWiki:InterMap.css. */
+
+/* XRMPE v1.5.25 — Stage 8 popup presentation styles migrated to InterMap.css. */
+
 if (window.XRMPEHybridCommandMapV1) return;
 window.XRMPEHybridCommandMapV1 = true;
 var ROOT = '.xrmpe-winter-map-v2';
-/* Shared display labels for canonical item categories and item types.
-   Keep source values (for example OTHER) unchanged in Module:Item/data. */
-function itemCategoryLabel(value){
-  var key=String(value||'').trim().toUpperCase().replace(/[\s-]+/g,'_');
-  var labels={
-    OTHER:'Прочее',WEAPON:'Оружие',WEAPONS:'Оружие',GUN:'Оружие',
-    AMMO:'Боеприпасы',AMMUNITION:'Боеприпасы',
-    OUTFIT:'Броня',OUTFITS:'Броня',ARMOUR:'Броня',ARMOR:'Броня',
-    HELMET:'Шлемы',HELMETS:'Шлемы',DETECTOR:'Детекторы',DETECTORS:'Детекторы',
-    ARTIFACT:'Артефакты',ARTIFACTS:'Артефакты',ARTEFACT:'Артефакты',ARTEFACTS:'Артефакты',
-    CONSUMABLE:'Расходники',CONSUMABLES:'Расходники',SUPPLY:'Провизия',SUPPLIES:'Провизия',
-    MEDICAL:'Медикаменты',MEDICINE:'Медикаменты',MEDICAMENT:'Медикаменты',
-    ADDON:'Модули',ADDONS:'Модули',MODULE:'Модули',MODULES:'Модули',ATTACHMENT:'Модули',ATTACHMENTS:'Модули',
-    QUEST_ITEM:'Квестовые предметы',QUEST_ITEMS:'Квестовые предметы',
-    GADGET:'Снаряжение',GADGETS:'Снаряжение',TOOL:'Инструменты',TOOLS:'Инструменты',INSTRUMENT:'Инструменты',INSTRUMENTS:'Инструменты'
-  };
-  return labels[key]||String(value||'').trim();
-}
-
 /* Load the optional, separate XRMPE sound engine from the wiki page.
    The map remains fully functional when the sound module is unavailable. */
 (function loadXrmpeSoundEngine(){
@@ -64,6 +63,133 @@ function xrmpePlayAudioFile(fileName){
   if(window.console&&console.warn)console.warn('[XRMPE] SoundEngine.playFile недоступен. Проверь обновление MediaWiki:SoundEngine.js.');
   return false;
 }
+/* Unified icon-action tooltip system — compact tactical presentation shared by marker popups and NPC profiles. */
+var xrmpeMapActionTooltipState={host:null,tip:null,active:null};
+function xrmpeMapActionFromTarget(node){
+  if(!node)return null;
+  if(node.nodeType!==1)node=node.parentElement;
+  return node&&node.closest?node.closest('.xrmpe-map-action[data-xrmpe-tooltip]'):null;
+}
+function xrmpeActionTooltipMeta(anchor,text){
+  var label=String(text||'').trim(),lower=label.toLowerCase(),kind='generic',icon='';
+  if(/скопирована|скопировано|успешно скоп/.test(lower)){kind='success';icon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M7.5 12.3l3 3 6-6.2"></path></svg>';}
+  else if(/копир|ссылк/.test(lower)){kind='copy';icon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>';}
+  else if(/найден|объект найден/.test(lower)){kind='found';icon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"></path></svg>';}
+  else if(/избран/.test(lower)){kind='favorite';icon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"></path></svg>';}
+  else if(/открыть страницу/.test(lower)){kind='wiki';icon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7"></path><path d="M10 14L21 3"></path><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"></path></svg>';}
+  else{icon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v8M8 12h8"></path></svg>';}
+  var scope=anchor&&anchor.closest&&anchor.closest('.xrmpe-trader2')?'ПЕРСОНАЖ':'МЕТКА';
+  return {kind:kind,icon:icon,scope:kind==='success'?'УСПЕШНО':scope};
+}
+function xrmpeEnsureMapActionTooltipPortal(){
+  var state=xrmpeMapActionTooltipState;
+  if(state.host&&state.host.isConnected)return state;
+  var oldHosts=document.querySelectorAll('[data-xrmpe-map-action-tooltip-host="1"]');
+  oldHosts.forEach(function(node){if(node!==state.host)node.remove();});
+  var host=document.createElement('div');
+  host.setAttribute('data-xrmpe-map-action-tooltip-host','1');
+  host.style.cssText='all:initial!important;position:fixed!important;inset:0!important;display:block!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;transform:none!important;filter:none!important;contain:none!important;opacity:1!important;visibility:visible!important;pointer-events:none!important;z-index:2147483647!important;background:transparent!important;';
+  var shadow=host.attachShadow({mode:'open'});
+  var style=document.createElement('style');
+  style.textContent=`
+    :host{all:initial;position:fixed;inset:0;width:100vw;height:100vh;display:block;overflow:visible;contain:none;transform:none;filter:none;pointer-events:none;z-index:2147483647}
+    .tip{all:initial;position:absolute;display:flex;align-items:center;gap:9px;box-sizing:border-box;width:max-content;min-width:0;max-width:min(270px,calc(100vw - 20px));min-height:43px;margin:0;padding:7px 12px 7px 7px;border:1px solid rgba(189,150,108,.48);border-radius:8px;background:linear-gradient(145deg,rgba(37,40,41,.985),rgba(19,22,23,.99));box-shadow:0 12px 30px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.065);color:#e8e5de;font:600 11px/1.35 Arial,sans-serif;letter-spacing:.08px;text-align:left;white-space:normal;overflow:visible;overflow-wrap:anywhere;word-break:normal;text-overflow:clip;text-shadow:none;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(4px) scale(.985);transform-origin:center;transition:opacity .14s ease,transform .14s ease,visibility .14s ease;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    .tip.is-visible{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+    .tip.is-above{transform:translateY(4px) scale(.985)}.tip.is-above.is-visible{transform:translateY(0) scale(1)}
+    .tip.is-below{transform:translateY(-4px) scale(.985)}.tip.is-below.is-visible{transform:translateY(0) scale(1)}
+    .tip:after{content:"";position:absolute;width:8px;height:8px;left:var(--xrmpe-pointer-x,50%);background:#202324;border-right:1px solid rgba(189,150,108,.48);border-bottom:1px solid rgba(189,150,108,.48);transform:translateX(-50%) rotate(45deg)}
+    .tip.is-above:after{bottom:-5px}.tip.is-below:after{top:-5px;transform:translateX(-50%) rotate(225deg)}
+    .tip-icon{display:grid;place-items:center;width:28px;height:28px;min-width:28px;min-height:28px;box-sizing:border-box;border:1px solid rgba(189,150,108,.30);border-radius:6px;background:linear-gradient(145deg,rgba(189,150,108,.14),rgba(189,150,108,.045));color:#d7ad86}
+    .tip-icon svg{display:block;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+    .tip-copy{display:grid;gap:2px;min-width:0;max-width:215px}
+    .tip-label{display:block;min-width:0;color:#e8e5de;font:650 11px/1.3 Arial,sans-serif;letter-spacing:.08px;overflow-wrap:anywhere}
+    .tip-scope{display:block;color:#a89c8d;font:750 8px/1.15 Arial,sans-serif;letter-spacing:1px;text-transform:uppercase}
+    .tip.is-success{border-color:rgba(143,178,101,.72);background:linear-gradient(145deg,rgba(37,51,35,.985),rgba(18,29,21,.99));box-shadow:0 12px 30px rgba(0,0,0,.58),0 0 14px rgba(130,170,82,.12),inset 0 1px rgba(220,255,195,.08)}
+    .tip.is-success:after{background:#1d2b20;border-color:rgba(143,178,101,.72)}
+    .tip.is-success .tip-icon{border-color:rgba(143,178,101,.46);background:rgba(117,157,72,.16);color:#b9d994}
+    .tip.is-success .tip-label{color:#e2efcf}.tip.is-success .tip-scope{color:#9abd7d}
+    @media(prefers-reduced-motion:reduce){.tip{transition:none}}
+  `;
+  shadow.appendChild(style);
+  var tip=document.createElement('div');tip.className='tip';tip.setAttribute('role','tooltip');
+  var iconNode=document.createElement('span');iconNode.className='tip-icon';
+  var copyNode=document.createElement('span');copyNode.className='tip-copy';
+  var labelNode=document.createElement('span');labelNode.className='tip-label';
+  var scopeNode=document.createElement('span');scopeNode.className='tip-scope';
+  copyNode.appendChild(labelNode);copyNode.appendChild(scopeNode);tip.appendChild(iconNode);tip.appendChild(copyNode);shadow.appendChild(tip);
+  (document.documentElement||document.body).appendChild(host);
+  state.host=host;state.tip=tip;state.iconNode=iconNode;state.labelNode=labelNode;state.scopeNode=scopeNode;
+  return state;
+}
+function xrmpeHideMapActionTooltip(anchor){
+  var state=xrmpeMapActionTooltipState;
+  if(anchor&&state.active&&state.active!==anchor)return;
+  if(state.tip)state.tip.classList.remove('is-visible');
+  state.active=null;
+}
+function xrmpeShowMapActionTooltip(anchor){
+  if(!anchor||!anchor.isConnected)return;
+  var text=String(anchor.getAttribute('data-xrmpe-tooltip')||'').trim();
+  if(!text){xrmpeHideMapActionTooltip(anchor);return;}
+  var state=xrmpeEnsureMapActionTooltipPortal(),meta=xrmpeActionTooltipMeta(anchor,text);
+  state.active=anchor;state.iconNode.innerHTML=meta.icon;state.labelNode.textContent=text;state.scopeNode.textContent=meta.scope;
+  state.tip.classList.remove('is-success','is-above','is-below','is-visible');
+  if(meta.kind==='success')state.tip.classList.add('is-success');
+  var rect=anchor.getBoundingClientRect(),tipRect=state.tip.getBoundingClientRect();
+  var vw=Math.max(document.documentElement.clientWidth||0,window.innerWidth||0);
+  var vh=Math.max(document.documentElement.clientHeight||0,window.innerHeight||0);
+  var left=rect.left+(rect.width-tipRect.width)/2;
+  left=Math.max(10,Math.min(Math.max(10,vw-tipRect.width-10),left));
+  var above=rect.top-tipRect.height-10;
+  var below=rect.bottom+10;
+  var placeAbove=above>=8 || (below+tipRect.height>vh-8 && rect.top>vh-rect.bottom);
+  var top=placeAbove?above:below;
+  top=Math.max(8,Math.min(Math.max(8,vh-tipRect.height-8),top));
+  state.tip.classList.add(placeAbove?'is-above':'is-below');
+  state.tip.style.left=Math.round(left)+'px';state.tip.style.top=Math.round(top)+'px';
+  var pointerX=Math.max(15,Math.min(tipRect.width-15,rect.left+rect.width/2-left));
+  state.tip.style.setProperty('--xrmpe-pointer-x',Math.round(pointerX)+'px');
+  state.tip.classList.add('is-visible');
+}
+function xrmpeSetMapActionTooltip(button,text,preserveDefault){
+  if(!button)return;
+  var label=String(text||'').trim();
+  button.removeAttribute('title');button.removeAttribute('data-tooltip');
+  if(!preserveDefault)button.setAttribute('data-xrmpe-tooltip-default',label);
+  if(label){button.setAttribute('data-xrmpe-tooltip',label);button.setAttribute('aria-label',label);}
+  else{button.removeAttribute('data-xrmpe-tooltip');button.removeAttribute('aria-label');}
+  if(xrmpeMapActionTooltipState.active===button)xrmpeShowMapActionTooltip(button);
+}
+function xrmpeSetMapActionCopied(button){
+  if(!button)return;
+  if(button.__xrmpeCopyResetTimer)window.clearTimeout(button.__xrmpeCopyResetTimer);
+  button.classList.add('is-copied');
+  xrmpeSetMapActionTooltip(button,'Ссылка скопирована',true);
+  button.__xrmpeCopyResetTimer=window.setTimeout(function(){
+    button.classList.remove('is-copied');
+    var defaultLabel=button.getAttribute('data-xrmpe-tooltip-default')||'Копировать ссылку на метку';
+    xrmpeSetMapActionTooltip(button,defaultLabel,true);
+    button.__xrmpeCopyResetTimer=null;
+  },1900);
+}
+
+
+document.addEventListener('pointerover',function(e){
+  var action=xrmpeMapActionFromTarget(e.target);
+  if(!action)return;
+  if(e.relatedTarget&&action.contains(e.relatedTarget))return;
+  xrmpeShowMapActionTooltip(action);
+});
+document.addEventListener('pointerout',function(e){
+  var action=xrmpeMapActionFromTarget(e.target);
+  if(!action)return;
+  if(e.relatedTarget&&action.contains(e.relatedTarget))return;
+  xrmpeHideMapActionTooltip(action);
+});
+document.addEventListener('focusin',function(e){var action=xrmpeMapActionFromTarget(e.target);if(action)xrmpeShowMapActionTooltip(action);});
+document.addEventListener('focusout',function(e){var action=xrmpeMapActionFromTarget(e.target);if(action)xrmpeHideMapActionTooltip(action);});
+window.addEventListener('resize',function(){xrmpeHideMapActionTooltip();});
+window.addEventListener('scroll',function(){xrmpeHideMapActionTooltip();},true);
 /* Shared marker-category catalog: the single source for every XRMPE map.
    The category editor updates this exact block in MediaWiki:Map.js. */
 var XRMPE_SHARED_CATEGORY_DEFS = /* XRMPE_CATEGORY_DEFS_BEGIN */
@@ -354,619 +480,7 @@ function xrmpeGetFactionIconRef(npc, popup) {
 }
 
 
-function installHybridStyles(){
-  if(document.getElementById('xrmpe-hybrid-command-map-styles'))return;
-  var style=document.createElement('style');
-  style.id='xrmpe-hybrid-command-map-styles';
-  style.textContent=""+
-'.xrmpe-winter-map-v2{--hcm-bg:#141414;--hcm-panel:rgba(24,25,27,.94);--hcm-panel-2:rgba(255,255,255,.035);--hcm-line:rgba(255,255,255,.09);--hcm-text:#ededeb;--hcm-muted:#898b90;--hcm-copper:#bd966c;--hcm-copper-bright:#d6a584;color:var(--hcm-text)!important}\n'+
-'.xrmpe-winter-map-v2.hcm-map-root-portal{position:fixed!important;inset:0!important;z-index:999999!important;width:100vw!important;height:100dvh!important;margin:0!important;padding:0!important;background:#141414!important;overflow:hidden!important}\n'+
-'.xrmpe-winter-map-v2.hcm-map-inline{position:relative!important;display:block!important;width:100%!important;height:min(78vh,900px)!important;min-height:520px!important;margin:18px 0!important;background:#141414!important;overflow:hidden!important;border:1px solid rgba(255,255,255,.10)!important;border-radius:14px!important;box-shadow:0 14px 45px rgba(0,0,0,.18)!important}\n'+
-'.xrmpe-winter-map-v2:not(.hcm-map-root-portal):not(.hcm-map-inline){display:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-shell{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr) 320px;grid-template-rows:minmax(0,1fr);width:100%;height:100%;min-height:0;background:var(--hcm-bg);color:var(--hcm-text);font-family:Inter,Arial,sans-serif;overflow:hidden}\n'+
-'.xrmpe-winter-map-v2 .hcm-topbar{display:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-sidebar,.xrmpe-winter-map-v2 .hcm-inspector{grid-row:1;min-height:0;background:rgba(24,25,27,.88);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);overflow:hidden}\n'+
-'.xrmpe-winter-map-v2 .hcm-sidebar{grid-column:1;border-right:1px solid var(--hcm-line);position:relative}\n'+
-'.xrmpe-winter-map-v2 .hcm-panel{height:100%;overflow-y:auto;padding:22px 20px 24px;scrollbar-width:thin;scrollbar-color:rgba(189,150,108,.35) transparent}\n'+
-'.xrmpe-winter-map-v2 .hcm-brand{display:flex;align-items:center;gap:14px;min-height:54px;padding-bottom:18px;border-bottom:1px solid var(--hcm-line)}\n'+
-'.xrmpe-winter-map-v2 .hcm-brand-logo{display:block;width:54px;height:48px;object-fit:contain}\n'+
-'.xrmpe-winter-map-v2 .hcm-brand-caption{font-size:17px;letter-spacing:-.35px;color:#ededeb;font-weight:650}\n'+
-'.xrmpe-winter-map-v2 .hcm-location-title{margin:5px 0 0;color:#898b90;font-size:12px;line-height:1.4;font-weight:450;letter-spacing:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-search-wrap{display:flex;height:43px;margin:20px 0 18px}\n'+
-'.xrmpe-winter-map-v2 .hcm-search{min-width:0;flex:1;height:43px!important;padding:0 13px!important;border:1px solid rgba(255,255,255,.08)!important;border-right:0!important;border-radius:9px 0 0 9px!important;background:rgba(255,255,255,.035)!important;color:var(--hcm-text)!important;font-size:12px!important;box-shadow:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-search::placeholder{color:#85868a}\n'+
-'.xrmpe-winter-map-v2 .hcm-search-btn{width:44px;border:1px solid rgba(255,255,255,.08);border-radius:0 9px 9px 0;background:rgba(255,255,255,.055);color:var(--hcm-copper-bright);font-size:21px;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-categories{padding-bottom:18px}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group{margin:0 0 13px;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07)}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group-head{display:flex;align-items:center;width:100%;min-height:34px;padding:4px 2px;border:0;background:transparent;color:#e7e7e6;text-align:left;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group-name{flex:1;font-size:10px;font-weight:650;letter-spacing:.7px}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group-count{margin-right:10px;color:var(--hcm-copper-bright);font-size:11px;font-variant-numeric:tabular-nums}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group-chevron{color:var(--hcm-muted);font-size:14px}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-group-description{padding:0 2px 8px;color:#85868a;font-size:10px;line-height:1.45}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-grid{display:grid;grid-template-columns:1fr;gap:5px;padding:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-category{display:flex;align-items:center;gap:9px;min-width:0;min-height:36px;padding:6px 9px;border:1px solid rgba(255,255,255,.035);border-radius:8px;background:rgba(255,255,255,.025);color:#c9c9c7;text-align:left;font-size:11px;cursor:pointer;transition:background .18s,border-color .18s}\n'+
-'.xrmpe-winter-map-v2 .hcm-category:hover{background:rgba(255,255,255,.065);border-color:rgba(255,255,255,.10)}\n'+
-'.xrmpe-winter-map-v2 .hcm-category.is-off{opacity:.34}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-icon{width:19px;height:19px;flex:0 0 19px;object-fit:contain}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n'+
-'.xrmpe-winter-map-v2 .hcm-category-count{color:#898b90;font-size:10px;font-variant-numeric:tabular-nums}\n'+
-'.xrmpe-winter-map-v2 .hcm-panel-tools{display:flex;gap:7px;margin:10px 0}\n'+
-'.xrmpe-winter-map-v2 .hcm-tool-button{flex:1;padding:8px 7px;border:1px solid rgba(255,255,255,.08);border-radius:8px;background:rgba(255,255,255,.035);color:#c9c9c7;font-size:10px;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress{padding:12px;margin:10px 0 12px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.025)}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-head,.xrmpe-winter-map-v2 .hcm-progress-stats{display:flex;justify-content:space-between;align-items:center;gap:8px}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-head{font-size:9px;font-weight:700;letter-spacing:.8px;color:#a7a7a4}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-percent{font-size:18px;color:var(--hcm-copper-bright);font-variant-numeric:tabular-nums}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-track{height:3px;margin:9px 0;background:rgba(255,255,255,.10);border-radius:5px;overflow:hidden}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-fill{display:block;width:0;height:100%;background:linear-gradient(90deg,#986747,#d6a584);transition:width .2s}\n'+
-'.xrmpe-winter-map-v2 .hcm-progress-stats{font-size:9px;color:#898b90}\n'+
-'.xrmpe-winter-map-v2 .hcm-sidebar-close{position:absolute;z-index:4;right:-1px;top:14px;width:25px;height:38px;border:1px solid var(--hcm-line);border-right:0;border-radius:7px 0 0 7px;background:#202124;color:#d5d5d2;font-size:20px;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-map{grid-column:2;grid-row:1;position:relative;min-width:0;min-height:0;background:#141414}\n'+
-'.xrmpe-winter-map-v2 .hcm-viewport{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;background:#1a1b1d}\n'+
-'.xrmpe-winter-map-v2 .hcm-viewport:before{content:"";position:absolute;inset:-35px;background-image:var(--hcm-map-background);background-size:cover;background-position:center;filter:blur(24px) brightness(.35) saturate(.65);transform:scale(1.08)}\n'+
-'.xrmpe-winter-map-v2 .hcm-viewport.is-dragging{cursor:grabbing}\n'+
-'.xrmpe-winter-map-v2 .hcm-world{position:absolute;left:50%;top:50%;transform-origin:center center;will-change:transform;box-shadow:0 12px 45px rgba(0,0,0,.30)}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-image{display:block;width:100%;height:100%;object-fit:fill;user-select:none;pointer-events:none}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin-layer{position:absolute;inset:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin{position:absolute;z-index:2;display:flex;align-items:center;justify-content:center;width:31px;height:31px;padding:2px;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;transform:translate(-50%,-50%);cursor:pointer;transition:transform .15s}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin:hover{z-index:10;transform:translate(-50%,-50%) scale(1.2);border:0!important;box-shadow:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin.is-found{filter:drop-shadow(0 0 5px rgba(168,184,117,.9))}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin-tooltip{position:absolute;left:50%;bottom:calc(100% + 8px);display:none;white-space:nowrap;padding:6px 8px;border:1px solid rgba(255,255,255,.10);border-radius:6px;background:rgba(20,20,20,.94);color:#ededeb;font-size:10px;box-shadow:0 5px 18px #0008;transform:translateX(-50%);pointer-events:none}\n'+
-'.xrmpe-winter-map-v2 .hcm-pin:hover .hcm-pin-tooltip{display:block}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-controls{position:absolute;top:14px;right:14px;display:flex;flex-direction:column;gap:6px;z-index:4}\n'+
-'.xrmpe-winter-map-v2 .hcm-control{width:38px;height:38px;border:1px solid rgba(255,255,255,.12);border-radius:9px;background:rgba(24,25,27,.78);color:#e6e6e3;font-size:19px;cursor:pointer;backdrop-filter:blur(12px)}\n'+
-'.xrmpe-winter-map-v2 .hcm-control:hover{border-color:rgba(189,150,108,.45);color:var(--hcm-copper-bright)}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-hint{position:absolute;left:14px;bottom:14px;padding:8px 10px;border:1px solid rgba(255,255,255,.10);border-radius:8px;background:rgba(20,20,20,.68);color:#c1c1bd;font-size:10px;backdrop-filter:blur(10px)}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector{grid-column:3;grid-row:1;border-left:1px solid var(--hcm-line);display:flex;flex-direction:column}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector-head{padding:22px 18px 14px;border-bottom:1px solid var(--hcm-line)}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector-kicker{display:block;margin-bottom:7px;color:var(--hcm-copper);font-size:9px;font-weight:700;letter-spacing:.8px}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector-title{font-size:18px;color:#ededeb}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector-stats{display:flex;align-items:baseline;gap:7px;padding:14px 18px;color:var(--hcm-muted);font-size:11px}\n'+
-'.xrmpe-winter-map-v2 .hcm-checklist-count{font-size:20px;color:var(--hcm-copper-bright);font-variant-numeric:tabular-nums}\n'+
-'.xrmpe-winter-map-v2 .hcm-checklist-list{min-height:0;overflow:auto;padding:0 12px 18px;scrollbar-width:thin;scrollbar-color:rgba(189,150,108,.35) transparent}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-item{display:flex;align-items:center;gap:10px;width:100%;padding:11px 8px;border:0;border-bottom:1px solid rgba(255,255,255,.055);border-radius:7px;background:transparent;color:#d6d6d2;text-align:left;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-item:hover{background:rgba(255,255,255,.045)}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-box{display:grid;place-items:center;width:16px;height:16px;flex:0 0 16px;border:1px solid #73746f;border-radius:5px;color:#c6d49a;font-size:10px}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-item.is-found .hcm-check-box{border-color:#899c53;background:rgba(89,101,44,.28)}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-info{display:block;min-width:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-info strong{display:block;overflow:hidden;color:#e1e1de;font-size:11px;font-weight:550;text-overflow:ellipsis;white-space:nowrap}\n'+
-'.xrmpe-winter-map-v2 .hcm-check-info small{display:none}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup{position:fixed;inset:0;z-index:1000002;display:grid;place-items:center;padding:24px;background:rgba(5,5,5,.68);backdrop-filter:blur(9px)}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup[hidden]{display:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-card{position:relative;width:min(680px,94vw);max-height:88vh;overflow:auto;border:1px solid rgba(255,255,255,.12);border-radius:14px;background:#191a1c;box-shadow:0 25px 90px #000a}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-close{position:absolute;z-index:5;top:12px;right:12px;width:34px;height:34px;border:1px solid #ffffff22;border-radius:9px;background:#141414bb;color:white;font-size:23px;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-content{color:#dbe3e6}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative;height:270px;background:#101113;overflow:hidden}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-image{display:block;width:100%;height:100%;object-fit:cover}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-hero:after{content:"";position:absolute;inset:30% 0 0;background:linear-gradient(transparent,rgba(8,8,8,.86));pointer-events:none}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-hero-title{position:absolute;z-index:2;left:22px;bottom:18px;color:#fff;font-size:23px;font-weight:700;text-shadow:0 2px 12px #000}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-category-badge{position:absolute;z-index:3;left:16px;top:16px;padding:7px 10px;border:1px solid rgba(255,255,255,.22);border-radius:7px;background:rgba(20,20,20,.70);color:#f0d6c1;font-size:10px;font-weight:650;backdrop-filter:blur(10px)}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-details{padding:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-title,.xrmpe-winter-map-v2 .hcm-popup-category{display:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-description{padding:20px 22px 18px;color:#c4c4c0;font-size:15px;line-height:1.75}\n'+
-'.xrmpe-winter-map-v2 .hcm-description img{max-width:100%;height:auto}\n'+
-'.xrmpe-winter-map-v2 .hcm-item-chip{display:inline-block;margin:2px;padding:3px 7px;border:1px solid var(--hcm-line);border-radius:5px;color:var(--hcm-copper-bright)}\n'+
-'.xrmpe-winter-map-v2 .hcm-stash-table{width:100%;border-collapse:separate;border-spacing:0;margin:4px 0 0;border:1px solid rgba(255,255,255,.08);border-radius:9px;overflow:hidden;font-size:12px}\n'+
-'.xrmpe-winter-map-v2 .hcm-stash-table th,.xrmpe-winter-map-v2 .hcm-stash-table td{padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.06);text-align:left}\n'+
-'.xrmpe-winter-map-v2 .hcm-stash-table th{background:rgba(255,255,255,.045);color:#a9a9a4;font-size:10px;font-weight:650}\n'+
-'.xrmpe-winter-map-v2 .hcm-stash-table tr:last-child td{border-bottom:0}\n'+
-'.xrmpe-winter-map-v2 .hcm-stash-table td:last-child,.hcm-stash-table th:last-child{text-align:right;width:100px;color:var(--hcm-copper-bright)}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:0 22px 20px}\n'+
-'.xrmpe-winter-map-v2 .hcm-action-button,.xrmpe-winter-map-v2 .hcm-popup-link{display:flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;border:1px solid rgba(255,255,255,.10);border-radius:9px;background:rgba(255,255,255,.035);color:#e5e5e1;font-size:11px;font-weight:600;text-decoration:none;cursor:pointer;transition:background .18s,border-color .18s}\n'+
-'.xrmpe-winter-map-v2 .hcm-action-button.is-active{border-color:rgba(137,156,83,.55);background:rgba(89,101,44,.20);color:#d7e3b4}\n'+
-'.xrmpe-winter-map-v2 .hcm-popup-link{margin:0 22px 22px}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-launcher{display:none!important}\n'+
-'.xrmpe-winter-map-v2 .hcm-focus-reset{width:100%;margin:0 0 10px;padding:9px;border:1px solid rgba(189,150,108,.25);border-radius:8px;background:rgba(189,150,108,.07);color:#e8e8e3;text-align:left;font-size:10px;cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-sidebar-collapsed{grid-template-columns:0 minmax(0,1fr) 320px}\n'+
-'.xrmpe-winter-map-v2 .hcm-sidebar-collapsed .hcm-sidebar{visibility:hidden}\n'+
-'.xrmpe-winter-map-v2 .hcm-inspector-open{grid-template-columns:340px minmax(0,1fr) 320px}\n'+
-'@media(max-width:1100px){.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:300px minmax(0,1fr)}.xrmpe-winter-map-v2 .hcm-inspector{display:none;position:absolute;right:0;top:0;bottom:0;width:320px;z-index:8}.xrmpe-winter-map-v2 .hcm-inspector-open .hcm-inspector{display:flex}.xrmpe-winter-map-v2 .hcm-map{grid-column:2}.xrmpe-winter-map-v2 .hcm-sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}}\n'+
-'@media(max-width:680px){.xrmpe-winter-map-v2.hcm-map-inline{height:78vh!important;min-height:480px!important}.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:minmax(0,1fr)}.xrmpe-winter-map-v2 .hcm-sidebar{position:absolute;z-index:7;left:0;top:0;bottom:0;width:min(340px,88vw);box-shadow:12px 0 40px #0008}.xrmpe-winter-map-v2 .hcm-map{grid-column:1;grid-row:1}.xrmpe-winter-map-v2 .hcm-inspector{top:0}.xrmpe-winter-map-v2 .hcm-sidebar-collapsed .hcm-sidebar{display:none}.xrmpe-winter-map-v2 .hcm-panel{padding:18px 16px}.xrmpe-winter-map-v2 .hcm-popup{padding:10px}.xrmpe-winter-map-v2 .hcm-popup-hero{height:190px}.xrmpe-winter-map-v2 .hcm-popup-hero-title{font-size:18px}.xrmpe-winter-map-v2 .hcm-popup-actions{padding-left:14px;padding-right:14px}.xrmpe-winter-map-v2 .hcm-description{padding-left:14px;padding-right:14px}}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-expand{position:absolute;left:14px;top:14px;z-index:5;min-height:38px;padding:0 13px;border:1px solid rgba(255,255,255,.13);border-radius:9px;background:rgba(24,25,27,.78);color:#e8e8e4;font-size:10px;font-weight:650;backdrop-filter:blur(12px);cursor:pointer}\n'+
-'.xrmpe-winter-map-v2 .hcm-map-expand:hover{border-color:rgba(189,150,108,.48);color:#d6a584}\n'+
-'.xrmpe-winter-map-v2 .xw-map-data{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;overflow:hidden!important}\n';
-  style.textContent += '.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:340px minmax(0,1fr)!important;grid-template-rows:154px minmax(0,1fr)!important}'+
-'.xrmpe-winter-map-v2 .hcm-topbar{grid-column:1/-1;grid-row:1;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:9px 20px;border-bottom:1px solid var(--hcm-line);background:rgba(20,20,20,.96);min-width:0}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-brand{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-logo{width:39px;height:39px;object-fit:contain;flex:0 0 39px}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-caption{font-family:Impact,\"Arial Narrow\",sans-serif;font-size:21px;line-height:1.05;letter-spacing:1.8px;text-transform:uppercase;color:#e8e5df}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-location{margin-top:6px;font-family:Impact,\"Arial Narrow\",sans-serif;font-size:15px;letter-spacing:1.2px;text-transform:uppercase;color:var(--hcm-copper-bright)}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-tools{display:flex;gap:8px;flex:0 0 auto;width:min(360px,100%)}'+
-'.xrmpe-winter-map-v2 .hcm-sidebar{grid-column:1;grid-row:2;min-height:0}'+
-'.xrmpe-winter-map-v2 .hcm-map{grid-column:2;grid-row:2}'+
-'.xrmpe-winter-map-v2 .hcm-inspector{display:flex!important;flex-direction:column;margin:16px 0 18px;padding:14px 0 0;border-top:1px solid var(--hcm-line)}'+
-'.xrmpe-winter-map-v2 .hcm-favorites{margin:0 0 18px;padding:0 0 16px;border-bottom:1px solid var(--hcm-line)}'+
-'.xrmpe-winter-map-v2 .hcm-section-label{display:block;margin:0 0 10px;color:var(--hcm-copper);font-size:9px;font-weight:750;letter-spacing:1.1px}'+
-'.xrmpe-winter-map-v2 .hcm-favorite-list{display:grid;gap:4px}'+
-'.xrmpe-winter-map-v2 .hcm-favorite-empty{color:var(--hcm-muted);font-size:11px;line-height:1.5}'+
-'.xrmpe-winter-map-v2 .hcm-sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)!important}'+
-'@media(max-width:1100px){.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:290px minmax(0,1fr)!important}}'+
-'@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(480px,1fr)!important}.xrmpe-winter-map-v2 .hcm-topbar{grid-row:1;align-items:flex-start;flex-direction:column;padding:12px 15px;gap:10px}.xrmpe-winter-map-v2 .hcm-topbar-logo{width:46px;height:46px;flex-basis:46px}.xrmpe-winter-map-v2 .hcm-topbar-caption{font-size:16px}.xrmpe-winter-map-v2 .hcm-topbar-tools{width:100%}.xrmpe-winter-map-v2 .hcm-sidebar{grid-column:1;grid-row:2;position:absolute;z-index:7;left:0;top:0;bottom:0;width:min(340px,88vw)}.xrmpe-winter-map-v2 .hcm-map{grid-column:1;grid-row:2}}'+
-'.xrmpe-winter-map-v2 .hcm-stash-item-cell{display:flex;align-items:center;gap:9px}.xrmpe-winter-map-v2 .hcm-stash-item-icon{display:inline-grid;place-items:center;width:30px;height:30px;flex:0 0 30px}.xrmpe-winter-map-v2 .hcm-stash-item-icon img{max-width:28px;max-height:28px;object-fit:contain}.xrmpe-winter-map-v2 .hcm-copy-link{grid-column:1/-1}'+
-'.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:340px minmax(0,1fr) 320px!important;grid-template-rows:minmax(0,1fr)!important}'+
-'.xrmpe-winter-map-v2 .hcm-topbar{display:none!important}'+
-'.xrmpe-winter-map-v2 .hcm-sidebar{grid-column:1!important;grid-row:1!important;border-right:1px solid var(--hcm-line)}'+
-'.xrmpe-winter-map-v2 .hcm-map{grid-column:2!important;grid-row:1!important}'+
-'.xrmpe-winter-map-v2 .hcm-inspector{grid-column:3!important;grid-row:1!important;display:flex!important;flex-direction:column;min-width:0;margin:0!important;padding:20px 16px!important;border-top:0!important;border-left:1px solid var(--hcm-line);overflow-y:auto}'+
-'.xrmpe-winter-map-v2 .hcm-inspector-section{display:flex;flex-direction:column;min-height:0;flex:1}'+
-'.xrmpe-winter-map-v2 .hcm-inspector-head{padding:14px 4px;border-bottom:1px solid var(--hcm-line)}'+
-'.xrmpe-winter-map-v2 .hcm-checklist-list{flex:1;min-height:0;overflow:auto;padding:8px 0 18px}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-brand{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:2px 0 18px;border-bottom:1px solid var(--hcm-line);text-align:left}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-logo{width:62px;height:48px;object-fit:contain;object-position:left center}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-caption,.xrmpe-winter-map-v2 .hcm-topbar-location{font-family:Impact,"Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:1.4px}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-caption{font-size:21px;line-height:1.1;color:#e8e5df}'+
-'.xrmpe-winter-map-v2 .hcm-topbar-location{margin-top:5px;font-size:15px;color:var(--hcm-copper-bright)}'+
-'.xrmpe-winter-map-v2 .hcm-panel-tools{margin:14px 0 18px}'+
-'.xrmpe-winter-map-v2 .hcm-popup-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 12px}'+
-'.xrmpe-winter-map-v2 .hcm-popup-heading-title{margin:0;color:#ededeb;font-size:19px;font-weight:650;line-height:1.25}'+
-'.xrmpe-winter-map-v2 .hcm-copy-icon{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;padding:0;border:1px solid rgba(255,255,255,.12);border-radius:8px;background:rgba(255,255,255,.035);color:#d6a584;cursor:pointer}'+
-'.xrmpe-winter-map-v2 .hcm-copy-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}'+
-'.xrmpe-winter-map-v2 .hcm-copy-icon.is-copied{border-color:rgba(137,156,83,.65);color:#c6d49a}'+
-'.xrmpe-winter-map-v2 .hcm-stash-item-icon{width:58px;height:58px;flex:0 0 58px}'+
-'.xrmpe-winter-map-v2 .hcm-stash-item-icon img{display:block;width:54px!important;height:54px!important;max-width:54px!important;max-height:54px!important;object-fit:contain}'+
-'@media(max-width:1100px){.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:290px minmax(0,1fr)!important}.xrmpe-winter-map-v2 .hcm-inspector{display:none!important;position:absolute;right:0;top:0;bottom:0;width:320px;z-index:8}.xrmpe-winter-map-v2 .hcm-inspector-open .hcm-inspector{display:flex!important}}'+
-'@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-shell{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.xrmpe-winter-map-v2 .hcm-sidebar{position:absolute;z-index:7;left:0;top:0;bottom:0;width:min(340px,88vw)}.xrmpe-winter-map-v2 .hcm-map{grid-column:1!important;grid-row:1!important}.xrmpe-winter-map-v2 .hcm-inspector{width:min(320px,88vw);padding:14px!important}}';
-  style.textContent += '.xrmpe-winter-map-v2 .hcm-brand-caption,.xrmpe-winter-map-v2 .hcm-location-title,.xrmpe-winter-map-v2 .hcm-category-group-name,.xrmpe-winter-map-v2 .hcm-inspector-kicker,.xrmpe-winter-map-v2 .hcm-inspector-title,.xrmpe-winter-map-v2 .hcm-section-label,.xrmpe-winter-map-v2 .hcm-popup-hero-title,.xrmpe-winter-map-v2 .hcm-popup-category-badge{font-family:var(--sidebar-subtitle-font-family,var(--body-font-family)),sans-serif!important}'+
-  '.xrmpe-winter-map-v2 .hcm-brand-caption{color:#c9c9c5!important;font-size:14px!important;font-weight:600!important;letter-spacing:.45px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-location-title{color:#9b9c9e!important;font-size:11px!important;font-weight:450!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero-title{display:flex;align-items:center;gap:9px;max-width:calc(100% - 44px);color:#e5e5e1!important;font-size:21px!important;font-weight:650!important;line-height:1.2;text-shadow:0 2px 10px #000!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero-title-text{min-width:0}'+
-  '.xrmpe-winter-map-v2 .hcm-copy-icon{display:inline-grid;place-items:center;width:28px;height:28px;flex:0 0 28px;padding:0;border:0!important;border-radius:5px;background:transparent!important;color:rgba(235,235,230,.72)!important;cursor:pointer;opacity:.78;transition:color .15s,opacity .15s,background .15s}'+
-  '.xrmpe-winter-map-v2 .hcm-copy-icon:hover{color:#fff!important;opacity:1;background:rgba(255,255,255,.10)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-copy-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}'+
-  '.xrmpe-winter-map-v2 .hcm-copy-icon.is-copied{color:#c6d49a!important;opacity:1}';
-  style.textContent += '\n/* HCM FINAL UI REFINEMENT — typography, filters and stable sidebar control */\n.xrmpe-winter-map-v2 .hcm-shell,.xrmpe-winter-map-v2 .hcm-sidebar,.xrmpe-winter-map-v2 .hcm-inspector,.xrmpe-winter-map-v2 .hcm-panel,.xrmpe-winter-map-v2 .hcm-category,.xrmpe-winter-map-v2 .hcm-tool-button,.xrmpe-winter-map-v2 .hcm-search,.xrmpe-winter-map-v2 .hcm-check-item,.xrmpe-winter-map-v2 .hcm-description,.xrmpe-winter-map-v2 .hcm-inspector-stats{font-family:var(--body-font-family,\'NHGRegular\'),sans-serif!important}\n.xrmpe-winter-map-v2 .hcm-inspector-title,.xrmpe-winter-map-v2 .hcm-brand-caption,.xrmpe-winter-map-v2 .hcm-topbar-caption,.xrmpe-winter-map-v2 .hcm-topbar-location,.xrmpe-winter-map-v2 .hcm-popup-hero-title{font-family:var(--title-font-family,\'NHGLight\'),sans-serif!important}\n.xrmpe-winter-map-v2 .hcm-topbar-caption{display:block;font-size:13px!important;font-weight:400!important;line-height:1.25;letter-spacing:2.1px!important;color:#aeb1b2!important;text-transform:uppercase}\n.xrmpe-winter-map-v2 .hcm-topbar-location{display:block;margin-top:5px;font-size:23px!important;font-weight:400!important;line-height:1.15;letter-spacing:.45px!important;color:#d0d1ce!important;text-transform:uppercase}\n.xrmpe-winter-map-v2 .hcm-topbar-titles{position:relative;padding-left:11px}\n.xrmpe-winter-map-v2 .hcm-topbar-titles:before{content:"";position:absolute;left:0;top:2px;bottom:2px;width:2px;background:rgba(189,150,108,.48)}\n.xrmpe-winter-map-v2 .hcm-category-group.is-collapsed .hcm-category-grid,.xrmpe-winter-map-v2 .hcm-category-group.is-collapsed .hcm-category-group-description{display:none!important}\n.xrmpe-winter-map-v2 .hcm-category.is-off{opacity:.38!important;background:rgba(0,0,0,.16)!important;border-color:rgba(255,255,255,.025)!important;text-decoration:line-through;text-decoration-color:rgba(210,210,205,.35)}\n.xrmpe-winter-map-v2 .hcm-search{outline:none!important;box-shadow:none!important;caret-color:#bd966c!important;transition:border-color .16s,background .16s!important}\n.xrmpe-winter-map-v2 .hcm-search:focus,.xrmpe-winter-map-v2 .hcm-search:focus-visible{outline:none!important;box-shadow:0 0 0 2px rgba(189,150,108,.12)!important;border-color:rgba(189,150,108,.42)!important;background:rgba(189,150,108,.055)!important;color:#deded9!important}\n.xrmpe-winter-map-v2 .hcm-search::-webkit-search-cancel-button{filter:grayscale(1) opacity(.45)}\n.xrmpe-winter-map-v2 .hcm-description p{margin:0 0 9px}\n.xrmpe-winter-map-v2 .hcm-description p + ul,.xrmpe-winter-map-v2 .hcm-description p + ol,.xrmpe-winter-map-v2 .hcm-description p + table,.xrmpe-winter-map-v2 .hcm-description p + h2,.xrmpe-winter-map-v2 .hcm-description p + h3,.xrmpe-winter-map-v2 .hcm-description p + h4{margin-top:13px!important}\n.xrmpe-winter-map-v2 .hcm-description ul,.xrmpe-winter-map-v2 .hcm-description ol{margin-bottom:10px}\n.xrmpe-winter-map-v2 .hcm-sidebar-close{display:none!important}\n.xrmpe-winter-map-v2 .hcm-sidebar-toggle{position:absolute;z-index:20;left:12px;top:12px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid rgba(255,255,255,.13);border-radius:8px;background:rgba(20,21,22,.88);color:#d1d2ce;font:22px/1 var(--body-font-family,\'NHGRegular\'),sans-serif;cursor:pointer;backdrop-filter:blur(12px);box-shadow:0 4px 14px rgba(0,0,0,.22);transition:background .16s,border-color .16s,color .16s}\n.xrmpe-winter-map-v2 .hcm-sidebar-toggle:hover{background:rgba(43,44,45,.96);border-color:rgba(189,150,108,.42);color:#e4e3dd}\n.xrmpe-winter-map-v2 .hcm-sidebar-collapsed{grid-template-columns:0 minmax(0,1fr) 320px!important}\n.xrmpe-winter-map-v2 .hcm-sidebar-collapsed .hcm-sidebar{visibility:hidden!important;pointer-events:none!important}\n@media(max-width:1100px){.xrmpe-winter-map-v2 .hcm-sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)!important}}\n';
-  style.textContent += '\n/* HCM FAVORITES PANEL + RELIABLE SIDEBAR TOGGLE */\n.xrmpe-winter-map-v2 .hcm-favorites{margin:0 0 18px!important;padding:0 0 16px!important;border-bottom:1px solid rgba(255,255,255,.09)!important;background:transparent!important;box-shadow:none!important}\n.xrmpe-winter-map-v2 .hcm-favorites-head{padding:14px 4px 10px!important;border-bottom:0!important}\n.xrmpe-winter-map-v2 .hcm-favorites-head .hcm-inspector-kicker{color:var(--hcm-copper)!important;font-size:9px!important;letter-spacing:.8px!important;font-weight:700!important}\n.xrmpe-winter-map-v2 .hcm-favorites-head .hcm-inspector-title{color:#ededeb!important;font-size:18px!important;font-weight:600!important;letter-spacing:0!important}\n.xrmpe-winter-map-v2 .hcm-favorites-stats{display:flex!important;align-items:center;gap:7px;padding:0 4px 10px!important;color:#85898c!important;font-size:10px!important}\n.xrmpe-winter-map-v2 .hcm-favorites-stats .hcm-checklist-count{color:#c4c6c2!important;font-size:13px!important;font-weight:500!important}\n.xrmpe-winter-map-v2 .hcm-favorite-list{display:grid;gap:4px;padding:0 2px}\n.xrmpe-winter-map-v2 .hcm-favorite-item{width:100%;min-height:43px;padding:7px 9px!important;border:1px solid rgba(255,255,255,.055)!important;border-radius:6px!important;background:rgba(255,255,255,.018)!important;box-shadow:none!important;color:#c8cac7!important;text-align:left!important;transition:background .16s,border-color .16s!important}\n.xrmpe-winter-map-v2 .hcm-favorite-item:hover{background:rgba(255,255,255,.045)!important;border-color:rgba(255,255,255,.11)!important;box-shadow:none!important;color:#e0e1dc!important}\n.xrmpe-winter-map-v2 .hcm-favorite-item .hcm-check-info strong{font-size:11px!important;font-weight:500!important}\n.xrmpe-winter-map-v2 .hcm-favorite-item .hcm-check-info small{color:#85898c!important;font-size:9px!important}\n.xrmpe-winter-map-v2 .hcm-favorite-empty{padding:10px 9px!important;border-left:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.018)!important;color:#85898c!important;font-size:10px!important}\n.xrmpe-winter-map-v2 .hcm-sidebar-toggle{touch-action:manipulation;pointer-events:auto!important;z-index:50!important}\n.xrmpe-winter-map-v2 .hcm-sidebar-collapsed .hcm-sidebar{visibility:hidden!important;pointer-events:none!important}\n@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-sidebar-collapsed .hcm-sidebar{display:none!important}}\n';
-  style.textContent += '\n/* HCM CONTROL SEPARATION + ESC COLLAPSE */\n.xrmpe-winter-map-v2 .hcm-map-expand{left:14px!important;right:auto!important;top:auto!important;bottom:54px!important;z-index:6!important;min-height:34px!important;padding:0 11px!important;font-size:10px!important;box-shadow:0 4px 16px rgba(0,0,0,.22)!important}\n.xrmpe-winter-map-v2 .hcm-sidebar-toggle{left:12px!important;top:12px!important;z-index:60!important}\n@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-map-expand{bottom:48px!important;left:12px!important}.xrmpe-winter-map-v2 .hcm-map-hint{bottom:10px!important;left:12px!important}}\n';
-  style.textContent += "\n/* HCM NAV / ITEM PREVIEW / RESPONSIVE CONTROLS */\n.xrmpe-winter-map-v2 .hcm-topbar-brand{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:12px!important;width:100%!important;min-width:0!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo{display:block!important;width:100%!important;max-width:100%!important;height:auto!important;max-height:112px!important;flex:0 0 auto!important;object-fit:contain!important;object-position:center!important}\n.xrmpe-winter-map-v2 .hcm-topbar-titles{width:100%!important}\n.xrmpe-winter-map-v2 .hcm-shell{transition:grid-template-columns .24s ease}\n.xrmpe-winter-map-v2 .hcm-sidebar,.xrmpe-winter-map-v2 .hcm-inspector{transition:opacity .2s ease,transform .24s ease}\n.xrmpe-winter-map-v2 .hcm-map-controls{display:flex;align-items:center;gap:6px}\n.xrmpe-winter-map-v2 .hcm-zoom-readout{position:absolute;z-index:8;right:14px;bottom:14px;min-width:48px;padding:7px 9px;border:1px solid rgba(255,255,255,.12);border-radius:7px;background:rgba(20,21,22,.82);color:#d2d3ce;text-align:center;font:10px/1.2 var(--body-font-family,'NHGRegular'),sans-serif;font-variant-numeric:tabular-nums;backdrop-filter:blur(10px);pointer-events:none}\n.xrmpe-winter-map-v2 .hcm-stash-item-cell{overflow:visible!important}\n.xrmpe-winter-map-v2 .hcm-stash-item-icon{position:relative;display:inline-grid;place-items:center;width:68px!important;height:68px!important;flex:0 0 68px!important;overflow:visible!important;border-radius:7px;text-decoration:none!important}\n.xrmpe-winter-map-v2 .hcm-stash-item-icon img{display:block;width:64px!important;height:64px!important;max-width:64px!important;max-height:64px!important;object-fit:contain;transition:transform .16s ease,filter .16s ease}\n.xrmpe-winter-map-v2 .hcm-stash-item-icon:hover img,.xrmpe-winter-map-v2 .hcm-stash-item-icon:focus-visible img{transform:scale(1.07);filter:drop-shadow(0 4px 8px rgba(0,0,0,.35))}\n.xrmpe-winter-map-v2 .hcm-item-preview{position:absolute;left:50%;bottom:calc(100% + 7px);z-index:100;display:block;width:max-content;max-width:190px;padding:8px 10px;border:1px solid rgba(255,255,255,.13);border-radius:7px;background:rgba(19,20,21,.97);box-shadow:0 8px 22px rgba(0,0,0,.38);color:#e5e5e1;text-align:left;opacity:0;visibility:hidden;transform:translate(-50%,4px);transition:opacity .14s ease,transform .14s ease,visibility .14s;pointer-events:none}\n.xrmpe-winter-map-v2 .hcm-item-preview strong,.xrmpe-winter-map-v2 .hcm-item-preview small{display:block;white-space:normal}\n.xrmpe-winter-map-v2 .hcm-item-preview strong{font-size:10px;font-weight:600;line-height:1.3}\n.xrmpe-winter-map-v2 .hcm-item-preview small{margin-top:3px;color:#a3a5a2;font-size:9px;line-height:1.3}\n.xrmpe-winter-map-v2 .hcm-stash-item-icon:hover .hcm-item-preview,.xrmpe-winter-map-v2 .hcm-stash-item-icon:focus-visible .hcm-item-preview{opacity:1;visibility:visible;transform:translate(-50%,0)}\n.xrmpe-winter-map-v2 .hcm-stash-item-name{color:#d8d9d4;text-decoration:none!important;transition:color .15s}\n.xrmpe-winter-map-v2 .hcm-stash-item-name:hover{color:var(--hcm-copper-bright)!important}\n.xrmpe-winter-map-v2 .hcm-map-controls .hcm-inspector-toggle{display:none}\n.xrmpe-winter-map-v2 .hcm-popup:not([hidden]) .hcm-popup-card{animation:hcmPopupIn .18s ease both}\n@keyframes hcmPopupIn{from{opacity:0;transform:translateY(7px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}\n@media(max-width:1100px){.xrmpe-winter-map-v2 .hcm-map-controls .hcm-inspector-toggle{display:grid}.xrmpe-winter-map-v2 .hcm-inspector-open .hcm-inspector{display:flex!important;opacity:1;transform:translateX(0)}.xrmpe-winter-map-v2 .hcm-inspector{transform:translateX(12px)}}\n@media(max-width:820px){.xrmpe-winter-map-v2 .hcm-shell{font-size:12px}.xrmpe-winter-map-v2 .hcm-panel{padding:16px 13px 20px}.xrmpe-winter-map-v2 .hcm-topbar-logo{max-height:86px!important}.xrmpe-winter-map-v2 .hcm-category{min-height:34px;padding:5px 7px}.xrmpe-winter-map-v2 .hcm-zoom-readout{right:10px;bottom:10px}}\n@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-topbar-brand{gap:8px!important;padding-bottom:12px!important}.xrmpe-winter-map-v2 .hcm-topbar-logo{max-height:70px!important;object-position:left center!important}.xrmpe-winter-map-v2 .hcm-map-controls{gap:4px}.xrmpe-winter-map-v2 .hcm-map-controls .hcm-control{width:34px;height:34px}.xrmpe-winter-map-v2 .hcm-zoom-readout{bottom:9px;right:9px}.xrmpe-winter-map-v2 .hcm-stash-item-icon{width:58px!important;height:58px!important;flex-basis:58px!important}.xrmpe-winter-map-v2 .hcm-stash-item-icon img{width:54px!important;height:54px!important;max-width:54px!important;max-height:54px!important}}\n";
-  style.textContent += `
-/* HCM INTERACTION FEEDBACK — red close hover and selected marker pulse */
-.xrmpe-winter-map-v2 .hcm-popup-close,.xrmpe-winter-map-v2 .hcm-item-modal-close{transition:color .22s ease,border-color .22s ease,background .22s ease,box-shadow .22s ease,transform .22s ease!important}
-.xrmpe-winter-map-v2 .hcm-popup-close:hover,.xrmpe-winter-map-v2 .hcm-item-modal-close:hover{color:#fff!important;border-color:rgba(226,74,74,.9)!important;background:rgba(132,29,29,.88)!important;box-shadow:0 0 0 1px rgba(226,74,74,.22),0 0 13px rgba(220,55,55,.42),inset 0 0 9px rgba(255,70,70,.12)!important;transform:scale(1.07)!important}
-.xrmpe-winter-map-v2 .hcm-popup-close:active,.xrmpe-winter-map-v2 .hcm-item-modal-close:active{transform:scale(.94)!important}
-.xrmpe-winter-map-v2 .hcm-pin.is-selected{z-index:15!important;animation:hcm-selected-marker-pulse 1.55s ease-in-out infinite!important}
-.xrmpe-winter-map-v2 .hcm-pin.is-selected img{filter:drop-shadow(0 0 3px rgba(210,214,211,.48)) drop-shadow(0 0 7px rgba(210,214,211,.22))!important}
-@keyframes hcm-selected-marker-pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.16)}}
-@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-pin.is-selected{animation:none!important}.xrmpe-winter-map-v2 .hcm-popup-close,.xrmpe-winter-map-v2 .hcm-item-modal-close{transition:none!important}}
-`;
-  style.textContent += '\n/* HCM POPUP TOOLBAR — copy and object actions grouped together */\n.xrmpe-winter-map-v2 .hcm-popup-toolbar{display:inline-flex;align-items:center;gap:3px;margin-left:7px;flex:0 0 auto;position:relative;z-index:8}.xrmpe-winter-map-v2 .hcm-popup-hero-title{right:10px!important;max-width:calc(100% - 20px)!important}.xrmpe-winter-map-v2 .hcm-popup-icon-action{display:inline-grid!important;place-items:center;width:29px!important;height:29px!important;min-width:29px!important;min-height:29px!important;flex:0 0 29px!important;padding:0!important;margin:0!important;border:0!important;border-radius:5px!important;background:transparent!important;color:rgba(235,235,230,.76)!important;text-decoration:none!important;opacity:.84;cursor:pointer;pointer-events:auto!important;transition:color .15s,opacity .15s,background .15s}.xrmpe-winter-map-v2 .hcm-popup-icon-action:hover{color:#fff!important;opacity:1;background:rgba(255,255,255,.11)!important}.xrmpe-winter-map-v2 .hcm-popup-icon-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.xrmpe-winter-map-v2 .hcm-popup-close{z-index:30!important;pointer-events:auto!important;cursor:pointer!important}.xrmpe-winter-map-v2 .hcm-popup-hero{height:158px!important}.xrmpe-winter-map-v2 .hcm-popup-image{object-fit:cover!important}';
-  style.textContent += "/* HCM POPUP INTERACTION + COPY-STYLE ICON ACTIONS */\n.xrmpe-winter-map-v2 .hcm-popup{pointer-events:none!important}\n.xrmpe-winter-map-v2 .hcm-popup-card{pointer-events:auto!important}\n.xrmpe-winter-map-v2 .hcm-popup-actions{display:flex!important;align-items:center;justify-content:flex-end;gap:7px;padding:10px 14px 13px!important;border-top:1px solid rgba(255,255,255,.07)}\n.xrmpe-winter-map-v2 .hcm-popup-icon-action{display:inline-grid!important;place-items:center;width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;flex:0 0 32px!important;padding:0!important;margin:0!important;border:0!important;border-radius:6px!important;background:transparent!important;color:rgba(235,235,230,.72)!important;text-decoration:none!important;opacity:.82;cursor:pointer;transition:color .15s,opacity .15s,background .15s}\n.xrmpe-winter-map-v2 .hcm-popup-icon-action:hover{color:#fff!important;opacity:1;background:rgba(255,255,255,.10)!important}\n.xrmpe-winter-map-v2 .hcm-popup-icon-action svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}\n.xrmpe-winter-map-v2 .hcm-popup-icon-action.is-active{color:#c6d49a!important;opacity:1}\n";
-  style.textContent += '\n/* HCM SIDEBAR FINISH — unified favorites heading and map hint removed */\n.xrmpe-winter-map-v2 .hcm-favorites-head{padding:14px 4px!important;border-bottom:1px solid var(--hcm-line)!important}\n.xrmpe-winter-map-v2 .hcm-favorites-head .hcm-inspector-kicker{color:var(--hcm-copper)!important}\n.xrmpe-winter-map-v2 .hcm-favorites-head .hcm-inspector-title{color:#ededeb!important}\n.xrmpe-winter-map-v2 .hcm-map-hint{display:none!important}\n';
-  style.textContent += "\n/* HCM MAP SCALE / ICONS / STASH CONTENT UPDATE */\n"+
-  ".xrmpe-winter-map-v2 .hcm-pin{width:31px!important;height:31px!important}\n"+
-  ".xrmpe-winter-map-v2 .hcm-category-icon{width:19px!important;height:19px!important;flex-basis:19px!important}\n"+
-  ".xrmpe-winter-map-v2 .hcm-popup-hero{height:210px!important;min-height:210px!important;max-height:210px!important}\n"+
-  ".xrmpe-winter-map-v2 .hcm-popup-card{width:min(430px,94vw)!important}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-heading{margin:0 0 12px;color:#d6a584;font-size:12px;font-weight:650;letter-spacing:.2px}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-items{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:0 20px 20px}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-item{display:flex;align-items:center;gap:6px;min-height:62px;padding:5px 8px;border:1px solid rgba(255,255,255,.09);border-radius:9px;background:rgba(255,255,255,.025)}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-item-icon{position:relative;display:grid;place-items:center;width:58px;height:58px;flex:0 0 58px}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-item-icon img{display:block;width:54px;height:54px;max-width:54px;max-height:54px;object-fit:contain}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-item-count{display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border:1px solid rgba(189,150,108,.24);border-radius:6px;background:rgba(189,150,108,.10);color:#d6a584;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}\n"+
-  ".xrmpe-winter-map-v2 .hcm-stash-content{padding-top:16px}\n";
-
-  style.textContent += '\n/* HCM STASH POPUP CONTAINMENT + SEARCH + MAP PIN REFINEMENT */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;padding:12px 18px 18px 22px!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-stash-heading{display:block!important;margin:0 0 12px 3px!important;padding:0!important;color:#d6a584!important;font-size:13px!important;font-weight:700!important;line-height:1.5!important;letter-spacing:.2px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description{display:block!important;position:relative!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;margin:0!important;padding:0!important;overflow:hidden!important;overflow-wrap:anywhere!important;color:#e5e4df!important;font-size:13px!important;line-height:1.55!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description *{box-sizing:border-box!important;max-width:100%!important;min-width:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description img{display:inline-block!important;position:static!important;float:none!important;width:auto!important;height:auto!important;max-width:min(76px,100%)!important;max-height:76px!important;object-fit:contain!important;vertical-align:middle!important;margin:3px 7px 3px 0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description table{display:block!important;width:100%!important;max-width:100%!important;table-layout:fixed!important;overflow:hidden!important;border-collapse:collapse!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description tr{max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description td,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description th{max-width:100%!important;padding:3px 4px!important;overflow-wrap:anywhere!important;vertical-align:middle!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description a,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description span,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description div{max-width:100%!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content{max-width:100%!important;min-width:0!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:286px!important;max-width:min(286px,72vw)!important;max-height:230px!important;overflow:hidden!important;white-space:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{font-size:14px!important;font-weight:700!important;line-height:1.38!important;margin:0!important;padding:0 0 8px!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#f2f1ed!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body{display:block!important;width:100%!important;max-width:100%!important;max-height:150px!important;margin-top:8px!important;overflow:auto!important;overflow-x:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{display:block!important;width:100%!important;max-width:100%!important;max-height:140px!important;margin:0!important;padding:0!important;overflow:auto!important;overflow-x:hidden!important;overflow-wrap:anywhere!important;white-space:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description *{box-sizing:border-box!important;max-width:100%!important;min-width:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description img{display:inline-block!important;position:static!important;float:none!important;width:auto!important;height:auto!important;max-width:38px!important;max-height:38px!important;object-fit:contain!important;vertical-align:middle!important;margin:2px 4px 2px 0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description table{display:block!important;width:100%!important;max-width:100%!important;table-layout:fixed!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description td,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description th{padding:2px 3px!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin{width:35px!important;height:35px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin>img{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important}\n';
-
-  style.textContent += '\n/* HCM DYNAMIC STASH GRID + CLEAR SKY TOOLTIP */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body{padding:13px 18px 20px!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-stash-heading{margin:7px 0 14px 8px!important;padding:0!important;font-size:13px!important;line-height:1.5!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash{width:100%!important;max-width:100%!important;min-width:0!important;overflow:visible!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description--stash hr{display:block!important;width:100%!important;margin:8px 0 13px!important;border:0!important;border-top:1px solid rgba(255,255,255,.13)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid{display:grid!important;gap:12px!important;align-items:center!important;justify-items:stretch!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:12px 0 0!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item{display:flex!important;align-items:center!important;justify-content:center!important;min-width:0!important;max-width:100%!important;overflow:hidden!important;padding:5px!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:8px!important;background:rgba(255,255,255,.025)!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item table{display:table!important;width:auto!important;max-width:100%!important;margin:0 auto!important;table-layout:auto!important;border:0!important;background:transparent!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item td,.xrmpe-winter-map-v2 .hcm-stash-grid-item th{padding:2px!important;border:0!important;background:transparent!important;vertical-align:middle!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item img{display:block!important;float:none!important;position:static!important;width:auto!important;height:auto!important;max-width:clamp(78px,18vw,132px)!important;max-height:126px!important;object-fit:contain!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item a{display:inline-flex!important;align-items:center!important;justify-content:center!important;max-width:100%!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-grid-item span{max-width:100%!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip{width:320px!important;max-width:min(320px,76vw)!important;max-height:260px!important;overflow:auto!important;overflow-x:hidden!important;white-space:normal!important;text-align:left!important;padding:10px 11px!important;border:1px solid rgba(210,210,210,.48)!important;border-radius:0!important;background:rgba(13,15,18,.94)!important;color:#f0f0ec!important;box-shadow:0 5px 18px rgba(0,0,0,.72)!important;backdrop-filter:blur(4px)!important;text-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-title{display:block!important;margin:0 0 5px!important;padding:0!important;border:0!important;color:#e6a323!important;font-size:15px!important;font-weight:600!important;line-height:1.35!important;letter-spacing:.15px!important;white-space:normal!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body{display:block!important;width:100%!important;max-width:100%!important;max-height:190px!important;margin:0!important;overflow:auto!important;overflow-x:hidden!important;color:#f0f0ec!important;font-size:13px!important;line-height:1.42!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body .hcm-description{display:block!important;max-width:100%!important;margin:0!important;padding:0!important;color:#f0f0ec!important;font-size:13px!important;line-height:1.42!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body .hcm-description p{margin:0 0 5px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-link{display:block!important;margin-top:7px!important;color:#16d6df!important;font-size:13px!important;text-decoration:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-link:hover{text-decoration:underline!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{gap:5px!important;margin-top:3px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{padding:2px!important;border:0!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{max-width:clamp(40px,9vw,66px)!important;max-height:66px!important}\n';
-
-  style.textContent += '\n/* HCM STASH GRID OVERRIDES — higher specificity than legacy item rules */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description .hcm-stash-grid{display:grid!important;width:100%!important;max-width:100%!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description .hcm-stash-grid .hcm-stash-grid-item table{display:table!important;width:auto!important;max-width:100%!important;table-layout:auto!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description .hcm-stash-grid .hcm-stash-grid-item img{max-width:clamp(78px,18vw,132px)!important;max-height:126px!important;width:auto!important;height:auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description .hcm-stash-grid .hcm-stash-grid-item img{max-width:clamp(52px,10vw,76px)!important;max-height:76px!important}\n';
-
-  style.textContent += '\n/* HCM STASH TOOLTIP — CONTENT-FIT WIDTH, CENTERED LARGE ITEMS */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{color:#e6a323!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:max-content!important;min-width:260px!important;max-width:84vw!important;max-height:330px!important;overflow:auto!important;overflow-x:hidden!important;white-space:normal!important;text-align:left!important;padding:12px 14px!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{font-size:15px!important;font-weight:700!important;line-height:1.4!important;margin:0 0 10px!important;padding:0 0 9px!important;border-bottom:1px solid rgba(255,255,255,.14)!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body{display:block!important;width:100%!important;max-width:none!important;max-height:none!important;min-width:0!important;margin:0!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description--stash{display:block!important;width:100%!important;max-width:none!important;min-width:0!important;max-height:none!important;margin:0!important;padding:0!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{display:grid!important;grid-template-columns:repeat(var(--hcm-stash-columns,3),minmax(125px,1fr))!important;gap:10px!important;align-items:center!important;justify-items:stretch!important;width:100%!important;max-width:none!important;min-width:0!important;margin:8px 0 0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;min-width:0!important;min-height:118px!important;padding:5px!important;overflow:hidden!important;box-sizing:border-box!important;background:rgba(255,255,255,.025)!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:7px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item table{display:table!important;width:auto!important;max-width:100%!important;margin:0 auto!important;table-layout:auto!important;border:0!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item td,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item th{padding:2px!important;border:0!important;background:transparent!important;vertical-align:middle!important;text-align:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{display:block!important;float:none!important;position:static!important;width:auto!important;height:auto!important;max-width:132px!important;max-height:108px!important;object-fit:contain!important;object-position:center center!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;overflow:visible!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid{display:grid!important;grid-template-columns:repeat(var(--hcm-stash-columns,3),minmax(0,1fr))!important;gap:12px!important;width:100%!important;max-width:100%!important;margin:12px 0 0!important;justify-items:stretch!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item{display:flex!important;align-items:center!important;justify-content:center!important;min-width:0!important;min-height:150px!important;padding:6px!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item img{display:block!important;width:auto!important;height:auto!important;max-width:160px!important;max-height:138px!important;object-fit:contain!important;object-position:center center!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item a{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important}\n';
-
-
-  style.textContent += '\n/* HCM STASH ITEMS — REAL MEDIAWIKI .item GRID */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{display:grid!important;grid-template-columns:repeat(var(--hcm-stash-columns,3),minmax(0,1fr))!important;gap:10px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:12px 0 0!important;padding:0!important;align-items:stretch!important;justify-items:stretch!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{display:flex!important;align-items:center!important;justify-content:center!important;min-width:0!important;min-height:112px!important;max-width:100%!important;padding:6px!important;overflow:hidden!important;box-sizing:border-box!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:7px!important;background:rgba(255,255,255,.025)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__main{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:96px!important;margin:0!important;padding:0!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__body{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__body>a,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__body>span{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{display:block!important;position:static!important;float:none!important;width:100%!important;height:100px!important;max-width:100%!important;max-height:100px!important;object-fit:contain!important;object-position:center center!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__superimposed{position:absolute!important;z-index:2!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;pointer-events:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__label{padding:2px 5px!important;border-radius:4px!important;background:rgba(10,12,13,.88)!important;color:#f0d6a0!important;font-size:10px!important;line-height:1.2!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__main.sw-popup{height:auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{color:#e6a323!important;font-size:15px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{max-width:84vw!important;max-height:340px!important;overflow:auto!important;overflow-x:hidden!important}\n';
-
-
-  style.textContent += '\n/* HCM STASH TOOLTIP COMPACT PATCH — FINAL OVERRIDES */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:320px!important;min-width:0!important;max-width:min(320px,82vw)!important;max-height:270px!important;padding:10px 11px!important;overflow-y:auto!important;overflow-x:hidden!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{display:grid!important;grid-template-columns:repeat(var(--hcm-stash-columns,3),minmax(0,1fr))!important;gap:6px!important;width:100%!important;max-width:100%!important;margin:7px auto 0!important;justify-content:center!important;align-items:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid:has(> .hcm-stash-grid-item:only-child){width:124px!important;grid-template-columns:minmax(0,1fr)!important;margin-left:auto!important;margin-right:auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{min-height:68px!important;height:68px!important;padding:3px!important;border-radius:6px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__main{min-height:60px!important;height:60px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{width:auto!important;height:auto!important;max-width:82px!important;max-height:62px!important;object-fit:contain!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__superimposed.item__label{position:absolute!important;left:50%!important;right:auto!important;top:0!important;bottom:auto!important;transform:translateX(-50%)!important;z-index:5!important;margin:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__label{white-space:nowrap!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin.is-found,.xrmpe-winter-map-v2 .hcm-pin.is-found:hover,.xrmpe-winter-map-v2 .hcm-pin.is-found:focus{filter:none!important;-webkit-filter:none!important;box-shadow:none!important;text-shadow:none!important;opacity:.48!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin.is-found img,.xrmpe-winter-map-v2 .hcm-pin.is-found svg{filter:none!important;-webkit-filter:none!important;box-shadow:none!important}\n';
-
-
-  style.textContent += '\n/* HCM LATEST CORRECTION — NO SCROLL + COMPACT ITEMS + QUEST LAYOUT */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:286px!important;max-width:min(286px,78vw)!important;max-height:none!important;height:auto!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .mw-parser-output{max-height:none!important;height:auto!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{gap:5px!important;margin-top:6px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{height:62px!important;min-height:62px!important;padding:2px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__main{height:56px!important;min-height:56px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{max-width:76px!important;max-height:52px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__superimposed.item__label{font-size:9px!important;padding:1px 4px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-card{max-height:none!important;height:auto!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content{max-height:none!important;height:auto!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body{height:auto!important;max-height:none!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important;padding:0 16px 16px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .mw-parser-output{height:auto!important;max-height:none!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid{gap:8px!important;margin-top:8px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item{height:104px!important;min-height:104px!important;padding:5px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__main{height:92px!important;min-height:92px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item img{max-width:112px!important;max-height:88px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__superimposed.item__label{font-size:10px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash){width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;max-height:none!important;overflow:visible!important;overflow-wrap:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) table{display:table!important;width:100%!important;max-width:100%!important;table-layout:auto!important;border-collapse:separate!important;border-spacing:0 7px!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) tbody{display:table-row-group!important;width:auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) tr{display:table-row!important;width:auto!important;max-width:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td,.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) th{display:table-cell!important;max-width:none!important;min-width:0!important;vertical-align:middle!important;overflow-wrap:normal!important;padding:4px 7px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) img{display:block!important;float:none!important;width:auto!important;height:auto!important;max-width:112px!important;max-height:76px!important;object-fit:contain!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) ul,.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) ol{margin:6px 0!important;padding-left:22px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) li{display:list-item!important;margin:5px 0!important;overflow-wrap:normal!important}\n';
-
-  style.textContent += '\n/* HCM STASH ICON ALIGNMENT — PRESERVE NATIVE IMAGE SIZE */\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__main,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__body,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .mw-default-size,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__body > a,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__body > span {\n  display:flex!important;\n  align-items:center!important;\n  justify-content:center!important;\n  text-align:center!important;\n  float:none!important;\n  min-width:0!important;\n  max-width:100%!important;\n  box-sizing:border-box!important;\n}\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__main,\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__body {\n  width:100%!important;\n  margin-left:auto!important;\n  margin-right:auto!important;\n}\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .mw-default-size {\n  width:auto!important;\n  margin:0 auto!important;\n}\n.xrmpe-winter-map-v2 .hcm-stash-grid-item img {\n  display:block!important;\n  position:static!important;\n  float:none!important;\n  width:auto!important;\n  height:auto!important;\n  max-width:100%!important;\n  max-height:100%!important;\n  object-fit:contain!important;\n  object-position:center!important;\n  margin:0 auto!important;\n}\n.xrmpe-winter-map-v2 .hcm-stash-grid-item .item__superimposed.item__label {\n  left:50%!important;\n  right:auto!important;\n  transform:translateX(-50%)!important;\n}\n';
-
-
-  style.textContent += '\n/* HCM FULL STASH — COMPACT CELLS, TRUE VERTICAL/HORIZONTAL CENTER, NATIVE ICON SIZE */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;align-items:stretch!important;justify-items:stretch!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item{display:flex!important;align-items:center!important;justify-content:center!important;height:112px!important;min-height:112px!important;max-height:112px!important;padding:5px!important;box-sizing:border-box!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item>.item{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__main.sw-popup{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__body{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .mw-default-size,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__body>a,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__body>span{display:flex!important;align-items:center!important;justify-content:center!important;float:none!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:100%!important;margin:0 auto!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item img{display:block!important;position:static!important;float:none!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:96px!important;object-fit:contain!important;object-position:center!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__superimposed.item__label{position:absolute!important;left:50%!important;right:auto!important;top:2px!important;bottom:auto!important;transform:translateX(-50%)!important;z-index:5!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__label{white-space:nowrap!important}\n';
-
-
-  style.textContent += '\n/* HCM QUEST DESCRIPTION — FIXED TWO-COLUMN ROWS + FULL TOOLTIP */\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash){display:block!important;width:100%!important;max-width:100%!important;height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) table{display:table!important;width:100%!important;max-width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:separate!important;border-spacing:0 10px!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) tr{display:table-row!important;width:100%!important;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td:first-child,.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) th:first-child{width:112px!important;min-width:112px!important;max-width:112px!important;padding:2px 8px 2px 2px!important;text-align:center!important;vertical-align:middle!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td:nth-child(2),.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) th:nth-child(2){width:auto!important;min-width:0!important;padding:2px 4px 2px 8px!important;text-align:left!important;vertical-align:middle!important;overflow-wrap:break-word!important;word-break:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td img,.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) th img{display:block!important;float:none!important;width:auto!important;height:auto!important;max-width:100px!important;max-height:68px!important;object-fit:contain!important;margin:0 auto!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td p,.xrmpe-winter-map-v2 .hcm-description:not(.hcm-description--stash) td div{margin:0!important;text-align:inherit!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash){height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-pin-tooltip-body{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description table{table-layout:fixed!important;width:100%!important;border-spacing:0 6px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description td:first-child,.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description th:first-child{width:94px!important;min-width:94px!important;max-width:94px!important;padding-right:6px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description td:nth-child(2),.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description th:nth-child(2){padding-left:6px!important;text-align:left!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:not(.hcm-pin-tooltip--stash) .hcm-description img{max-width:82px!important;max-height:56px!important}\n';
-
-
-  style.textContent += '\n/* MARKER PANEL HEADER — CATEGORY ICON + CATEGORY + TITLE */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-card{width:min(680px,94vw)!important;max-height:90vh!important;overflow:auto!important;border-radius:2px!important;background:#111211!important;border:1px solid rgba(255,255,255,.12)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header{position:relative;display:flex!important;align-items:center!important;gap:14px!important;min-height:78px!important;padding:12px 62px 12px 18px!important;box-sizing:border-box!important;background:#101110!important;border-bottom:1px solid rgba(255,255,255,.12)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-icon{display:block!important;flex:0 0 42px!important;width:42px!important;height:42px!important;max-width:42px!important;max-height:42px!important;object-fit:contain!important;object-position:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-titles{display:flex!important;flex-direction:column!important;justify-content:center!important;min-width:0!important;gap:3px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-category{color:#e4a10a!important;font-size:10px!important;font-weight:750!important;line-height:1.1!important;letter-spacing:2px!important;text-transform:uppercase!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-title{color:#deddd5!important;font-size:22px!important;font-weight:700!important;line-height:1.12!important;letter-spacing:-.2px!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-close{top:14px!important;right:14px!important;width:32px!important;height:32px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:0!important;background:#111!important;color:#8f8d83!important;font-size:21px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero{height:205px!important;min-height:205px!important;max-height:205px!important;border:0!important;border-radius:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero:after{display:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;min-height:42px!important;padding:4px 14px!important;border-bottom:1px solid rgba(255,255,255,.1)!important;background:#111211!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-toolbar{display:flex!important;align-items:center!important;gap:10px!important;margin:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action{width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;flex-basis:32px!important;color:#aaa99f!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action.is-active{color:#e9a30c!important}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-marker-header{min-height:70px!important;padding-left:14px!important;gap:11px!important}.xrmpe-winter-map-v2 .hcm-marker-header-icon{width:36px!important;height:36px!important;flex-basis:36px!important}.xrmpe-winter-map-v2 .hcm-marker-header-title{font-size:19px!important}.xrmpe-winter-map-v2 .hcm-popup-hero{height:180px!important;min-height:180px!important;max-height:180px!important}}\n';
-
-
-  style.textContent += '\n/* REFINED MARKER PANEL HEADER — REFERENCE MATCH */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup{background:rgba(4,5,6,.68)!important;backdrop-filter:blur(5px)!important;-webkit-backdrop-filter:blur(5px)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-card{width:min(430px,94vw)!important;max-height:88vh!important;overflow:hidden!important;border:1px solid rgba(215,205,180,.18)!important;border-radius:2px!important;background:#111211!important;box-shadow:0 18px 55px rgba(0,0,0,.58)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content{display:flex!important;flex-direction:column!important;color:#d8d6cd!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header{display:flex!important;align-items:center!important;gap:14px!important;min-height:70px!important;padding:10px 56px 10px 18px!important;box-sizing:border-box!important;background:#101110!important;border-bottom:1px solid rgba(255,255,255,.11)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-icon{display:block!important;flex:0 0 42px!important;width:42px!important;height:42px!important;max-width:42px!important;max-height:42px!important;object-fit:contain!important;object-position:center!important;opacity:.95!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-titles{display:flex!important;flex:1 1 auto!important;flex-direction:column!important;justify-content:center!important;gap:2px!important;min-width:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-category{margin:0!important;color:#e4a20b!important;font-family:inherit!important;font-size:9px!important;font-weight:750!important;line-height:1.2!important;letter-spacing:2px!important;text-transform:uppercase!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-title{margin:0!important;color:#deddd5!important;font-family:inherit!important;font-size:21px!important;font-weight:720!important;line-height:1.13!important;letter-spacing:-.25px!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-close{top:13px!important;right:13px!important;width:31px!important;height:31px!important;padding:0!important;border:1px solid rgba(220,210,185,.22)!important;border-radius:0!important;background:#111!important;color:#89877e!important;font-size:21px!important;line-height:28px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important;height:205px!important;min-height:205px!important;max-height:205px!important;margin:0!important;overflow:hidden!important;background:#0b0c0b!important;border:0!important;border-radius:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-image{display:block!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero:after{display:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;min-height:43px!important;padding:4px 13px!important;box-sizing:border-box!important;background:#111211!important;border-top:1px solid rgba(255,255,255,.08)!important;border-bottom:1px solid rgba(255,255,255,.1)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-toolbar{display:flex!important;align-items:center!important;gap:9px!important;margin:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;flex:0 0 30px!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:#aaa99f!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action svg{width:18px!important;height:18px!important;stroke:currentColor!important;fill:none!important;stroke-width:1.7!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action.is-active{color:#e7a20c!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-description{padding:16px 18px 18px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup--below .hcm-popup-card{border-radius:2px!important}\n'+
-  '/* SIDE-BY-SIDE ITEM DETAILS: KEEP THE MARKER PANEL VISIBLE */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--with-item{left:0!important;top:0!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;display:grid!important;place-items:center start!important;padding:18px 0 18px max(16px,calc(50% - 550px))!important;box-sizing:border-box!important;background:rgba(4,5,6,.68)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--with-item .hcm-popup-card{width:430px!important;max-width:calc(50vw - 28px)!important;max-height:88vh!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-item-modal{position:fixed!important;inset:0!important;z-index:1000010!important;display:block!important;padding:0!important;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-item-modal[hidden]{display:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-item-modal-card{position:fixed!important;left:calc(50% - 550px + 446px)!important;top:50%!important;transform:translateY(-50%)!important;width:654px!important;max-width:calc(50vw - 28px)!important;max-height:88vh!important;overflow:auto!important;padding:28px 30px 24px!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:2px!important;background:#101110!important;box-shadow:0 18px 55px rgba(0,0,0,.58)!important;pointer-events:auto!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-item-modal-close{top:12px!important;right:12px!important;width:32px!important;height:32px!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:0!important;background:#111!important;color:#96948a!important}\n'+
-  '@media(max-width:1120px){.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--with-item{place-items:center!important;padding:12px!important}.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--with-item .hcm-popup-card{display:none!important}.xrmpe-winter-map-v2 .hcm-item-modal{position:fixed!important;inset:0!important;display:grid!important;place-items:center!important;padding:12px!important;background:rgba(4,5,6,.78)!important;pointer-events:auto!important}.xrmpe-winter-map-v2 .hcm-item-modal-card{position:relative!important;left:auto!important;top:auto!important;transform:none!important;width:min(760px,96vw)!important;max-width:96vw!important;max-height:90vh!important}}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-marker-header{min-height:66px!important;padding-left:14px!important;gap:11px!important}.xrmpe-winter-map-v2 .hcm-marker-header-icon{width:36px!important;height:36px!important;flex-basis:36px!important}.xrmpe-winter-map-v2 .hcm-marker-header-title{font-size:19px!important}.xrmpe-winter-map-v2 .hcm-popup-hero{height:178px!important;min-height:178px!important;max-height:178px!important}}\n';
-
-
-  style.textContent += '\n/* MARKER HEADER REFINEMENT — COMPACT TYPOGRAPHY + FLOATING ACTIONS */\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header{min-height:78px!important;height:86px!important;padding:10px 58px 10px 18px!important;gap:12px!important;background:#101110!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-icon{width:38px!important;height:38px!important;max-width:38px!important;max-height:38px!important;flex:0 0 38px!important;object-fit:contain!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-titles{gap:2px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-category{font-size:9px!important;line-height:1.15!important;letter-spacing:1.65px!important;font-weight:700!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-title{font-size:20px!important;line-height:1.12!important;font-weight:680!important;letter-spacing:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important;height:230px!important;min-height:230px!important;max-height:230px!important;margin:0!important;padding:0 0 42px!important;box-sizing:border-box!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-image{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions{position:absolute!important;left:0!important;right:0!important;bottom:0!important;z-index:5!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;height:42px!important;min-height:42px!important;padding:0 14px!important;box-sizing:border-box!important;background:rgba(12,13,12,.94)!important;border-top:1px solid rgba(255,255,255,.1)!important;border-bottom:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-toolbar{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:8px!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;flex:0 0 30px!important;padding:0!important;margin:0!important;background:transparent!important;color:#aaa99f!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action svg,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action .hcm-icon{width:17px!important;height:17px!important;stroke-width:1.65!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action.is-active{color:#e6a20a!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-description{padding:16px 18px 18px!important}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-marker-header{height:78px!important;min-height:78px!important;padding-left:14px!important;gap:10px!important}.xrmpe-winter-map-v2 .hcm-marker-header-icon{width:34px!important;height:34px!important;flex-basis:34px!important}.xrmpe-winter-map-v2 .hcm-marker-header-category{font-size:8px!important;letter-spacing:1.4px!important}.xrmpe-winter-map-v2 .hcm-marker-header-title{font-size:18px!important}.xrmpe-winter-map-v2 .hcm-popup-hero{height:205px!important;min-height:205px!important;max-height:205px!important}}\n';
-
-
-  style.textContent += '\n/* MARKER PHOTO ACTIONS — OVERLAY WITHOUT EMPTY STRIP */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important;height:230px!important;min-height:230px!important;max-height:230px!important;margin:0!important;padding:0!important;box-sizing:border-box!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-image{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions{position:absolute!important;left:auto!important;right:12px!important;bottom:7px!important;z-index:8!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;width:auto!important;height:34px!important;min-height:34px!important;padding:0!important;margin:0!important;box-sizing:border-box!important;background:transparent!important;border:0!important;box-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-toolbar{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:7px!important;width:auto!important;height:34px!important;margin:0!important;padding:0!important;background:transparent!important;border:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action{display:grid!important;place-items:center!important;width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;flex:0 0 30px!important;margin:0!important;padding:0!important;border:0!important;background:rgba(10,11,10,.16)!important;color:#d0cec5!important;box-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action svg,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action .hcm-icon{width:17px!important;height:17px!important;stroke-width:1.65!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-marker-actions .hcm-popup-icon-action.is-active{color:#f0b21c!important;background:rgba(10,11,10,.5)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero:after{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;top:auto!important;height:62px!important;background:linear-gradient(transparent,rgba(0,0,0,.5))!important;pointer-events:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-actions{isolation:isolate!important}\n';
-
-
-  style.textContent += '\n/* HCM MAP TOP SEARCH — relocated from sidebar */\n'+
-  '.xrmpe-winter-map-v2 .hcm-search-wrap{position:absolute;z-index:2147483000!important;isolation:isolate;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;width:min(560px,calc(100% - 150px));height:42px;margin:0;padding:4px;border:1px solid rgba(214,165,132,.42);border-radius:9px;background:linear-gradient(135deg,#242526 0%,#171819 100%)!important;opacity:1!important;box-shadow:0 10px 30px rgba(0,0,0,.82),inset 0 1px rgba(255,255,255,.06);backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transition:border-color .18s,background .18s,box-shadow .18s}'+
-  '.xrmpe-winter-map-v2 .hcm-search-wrap:focus-within{border-color:rgba(214,165,132,.62);background:rgba(17,18,17,.94);box-shadow:0 0 0 2px rgba(189,150,108,.10),0 10px 30px rgba(0,0,0,.38)}'+
-  '.xrmpe-winter-map-v2 .hcm-search-wrap>*{position:relative;z-index:2}'+
-  '.xrmpe-winter-map-v2 .hcm-search{height:32px!important;padding:0 12px 0 34px!important;border:0!important;border-radius:5px!important;background:transparent!important;font-size:11px!important;letter-spacing:.35px;color:#e7e4dc!important}'+
-  '.xrmpe-winter-map-v2 .hcm-search-wrap:before{content:"";position:absolute;left:17px;top:14px;width:10px;height:10px;border:1.5px solid #bd966c;border-radius:50%;pointer-events:none;opacity:.9}'+
-  '.xrmpe-winter-map-v2 .hcm-search-wrap:after{content:"";position:absolute;left:27px;top:25px;width:5px;height:1.5px;background:#bd966c;transform:rotate(45deg);transform-origin:left center;pointer-events:none;opacity:.9}'+
-  '.xrmpe-winter-map-v2 .hcm-search::placeholder{color:#85877f;letter-spacing:.75px;text-transform:uppercase;font-size:9px}'+
-  '.xrmpe-winter-map-v2 .hcm-search-btn{width:32px;height:30px;flex:0 0 32px;border:0!important;border-left:1px solid rgba(255,255,255,.08)!important;border-radius:0 5px 5px 0!important;background:transparent!important;color:#d6a584!important;font-size:16px!important;transition:color .16s,background .16s}'+
-  '.xrmpe-winter-map-v2 .hcm-search-btn:hover{color:#f0c49e!important;background:rgba(189,150,108,.10)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-sidebar .hcm-search-wrap{display:none!important}'+
-  '@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-search-wrap{top:10px;left:58px;right:10px;transform:none;width:auto;height:38px}.xrmpe-winter-map-v2 .hcm-search{height:28px!important}.xrmpe-winter-map-v2 .hcm-search-wrap:before{top:12px}.xrmpe-winter-map-v2 .hcm-search-wrap:after{top:23px}}\n';
-
-  style.textContent += '\n/* HCM COMPACT MAP SELECTOR — TWO-COLUMN LOCATION GRID */\n'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav{position:relative;width:100%;margin-top:12px;z-index:35}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-toggle{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;gap:3px 10px;width:100%;padding:9px 11px;border:1px solid rgba(189,150,108,.25);border-radius:7px;background:linear-gradient(135deg,rgba(189,150,108,.09),rgba(255,255,255,.025));color:#e5e1d8;text-align:left;cursor:pointer;transition:border-color .18s,background .18s,box-shadow .18s}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-toggle:hover,.xrmpe-winter-map-v2 .hcm-map-nav.is-open .hcm-map-nav-toggle{border-color:rgba(214,165,132,.58);background:rgba(189,150,108,.10);box-shadow:0 0 0 2px rgba(189,150,108,.06)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-toggle-label{grid-column:1;font-size:8px;letter-spacing:1.25px;color:#99978e;font-weight:700}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-current{grid-column:1;font-size:12px;letter-spacing:.25px;color:#e4d7c7;font-weight:600}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-chevron{grid-column:2;grid-row:1/3;color:#bd966c;font-size:19px;transition:transform .18s}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav.is-open .hcm-map-nav-chevron{transform:rotate(180deg)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-menu{position:absolute;left:0;right:0;top:calc(100% + 7px);max-height:min(62vh,520px);overflow:auto;padding:12px;border:1px solid rgba(214,165,132,.24);border-radius:9px;background:rgba(20,21,21,.97);box-shadow:0 16px 38px rgba(0,0,0,.48);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-menu[hidden]{display:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-group+.hcm-map-nav-group{margin-top:13px;padding-top:11px;border-top:1px solid rgba(255,255,255,.09)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-group-title{margin:0 0 8px;color:#bd966c;font-size:8px;font-weight:700;letter-spacing:1.35px}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card{display:grid;grid-template-columns:18px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;gap:2px 6px;min-width:0;min-height:43px;padding:7px;border:1px solid rgba(255,255,255,.075);border-radius:6px;background:rgba(255,255,255,.025);color:#d9d8d1;text-decoration:none!important;box-sizing:border-box;transition:border-color .16s,background .16s,transform .16s}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card:hover{border-color:rgba(189,150,108,.48);background:rgba(189,150,108,.09);transform:translateY(-1px)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card-mark{grid-column:1;grid-row:1;align-self:center;display:grid;place-items:center;line-height:1;color:#bd966c;font-size:14px}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card-name{grid-column:2;min-width:0;font-size:10px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card-state{grid-column:2;font-size:7px;letter-spacing:.8px;color:#a1a198}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card.is-current{border-color:rgba(189,150,108,.5);background:rgba(189,150,108,.11)}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card.is-current .hcm-map-nav-card-state{color:#d6a584}'+
-  '.xrmpe-winter-map-v2 .hcm-map-nav-card.is-pending{opacity:.48;cursor:not-allowed;background:rgba(255,255,255,.012)}'+
-  '@media(max-width:420px){.xrmpe-winter-map-v2 .hcm-map-nav-menu{padding:9px}.xrmpe-winter-map-v2 .hcm-map-nav-grid{gap:5px}.xrmpe-winter-map-v2 .hcm-map-nav-card{padding:6px;min-height:40px}.xrmpe-winter-map-v2 .hcm-map-nav-card-name{font-size:9px}}\n';
-
-  style.textContent += '\n/* STALKER 2 MAP — CATEGORY PANEL PASS 1 */\n.xrmpe-winter-map-v2 .hcm-categories{padding:2px 0 22px!important}\n.xrmpe-winter-map-v2 .hcm-category-group{margin:0 0 13px!important;padding:0 0 12px!important;border:0!important}\n.xrmpe-winter-map-v2 .hcm-category-group-bar{display:flex;align-items:center;gap:9px;min-height:30px;margin:0 0 5px}\n.xrmpe-winter-map-v2 .hcm-category-group-head{position:relative;display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:29px;padding:0 0 0 30px!important;border:0!important;background:transparent!important;color:#e7e2d4!important}\n.xrmpe-winter-map-v2 .hcm-category-group-head:before{content:"";position:absolute;left:0;top:13px;width:23px;height:2px;background:#d5d0bd}\n.xrmpe-winter-map-v2 .hcm-category-group-name{color:#bfbdb8!important;font-size:13px!important;font-weight:750!important;letter-spacing:.15px!important;white-space:nowrap}\n.xrmpe-winter-map-v2 .hcm-category-group-count,.xrmpe-winter-map-v2 .hcm-category-group-chevron{display:none!important}\n.xrmpe-winter-map-v2 .hcm-category-group-toggle{flex:0 0 auto;padding:3px 0!important;border:0!important;background:transparent!important;color:#77766e!important;font-size:9px!important;line-height:1!important;text-decoration:underline;text-decoration-color:rgba(160,157,144,.35);text-underline-offset:2px;cursor:pointer}\n.xrmpe-winter-map-v2 .hcm-category-group-toggle:hover{color:#d6a584!important}\n.xrmpe-winter-map-v2 .hcm-category-group-toggle.is-off{color:#d6a584!important}\n.xrmpe-winter-map-v2 .hcm-category-group-description{display:none!important}\n.xrmpe-winter-map-v2 .hcm-category-grid{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:1px!important;padding:0!important}\n.xrmpe-winter-map-v2 .hcm-category{display:flex!important;align-items:center!important;gap:10px!important;width:100%!important;min-height:43px!important;padding:4px 1px!important;border:0!important;border-radius:0!important;background:transparent!important;color:#aaa99d!important;text-align:left!important;transition:color .14s,opacity .14s!important}\n.xrmpe-winter-map-v2 .hcm-category:hover{border:0!important;background:rgba(255,255,255,.035)!important;color:#e6e2d6!important}\n.xrmpe-winter-map-v2 .hcm-category.is-off{opacity:.38!important;text-decoration:none!important}\n.xrmpe-winter-map-v2 .hcm-category-icon{width:26px!important;height:26px!important;flex:0 0 26px!important;object-fit:contain!important;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}\n.xrmpe-winter-map-v2 .hcm-category-copy{display:flex!important;flex:1 1 auto!important;min-width:0!important;flex-direction:column!important;justify-content:center!important;gap:2px!important}\n.xrmpe-winter-map-v2 .hcm-category-title{display:block!important;min-width:0!important;color:inherit!important;font-size:12px!important;font-weight:600!important;line-height:1.12!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}\n.xrmpe-winter-map-v2 .hcm-category-zoom{display:block!important;color:#77776f!important;font-size:8px!important;font-weight:500!important;line-height:1.1!important;letter-spacing:.35px!important}\n.xrmpe-winter-map-v2 .hcm-category-count{display:grid!important;place-items:center!important;min-width:22px!important;height:18px!important;padding:0 5px!important;border-radius:3px!important;background:rgba(255,255,255,.055)!important;color:#a8a69b!important;font-size:10px!important;font-variant-numeric:tabular-nums!important}\n.xrmpe-winter-map-v2 .hcm-category-switch{position:relative!important;display:block!important;width:36px!important;height:18px!important;flex:0 0 36px!important;border:1px solid #535353!important;background:rgba(0,0,0,.25)!important;box-sizing:border-box!important}\n.xrmpe-winter-map-v2 .hcm-category-switch:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;background:#8b8b8a;transition:transform .16s ease}\n.xrmpe-winter-map-v2 .hcm-category-switch.is-on:after{transform:translateX(18px)}\n.xrmpe-winter-map-v2 .hcm-category.is-off .hcm-category-switch{border-color:#77766e!important}\n.xrmpe-winter-map-v2 .hcm-category.is-off .hcm-category-switch:after{background:#8b8b8a!important}\n.xrmpe-winter-map-v2 .hcm-category-group.is-collapsed .hcm-category-grid{display:none!important}\n@media(max-width:820px){.xrmpe-winter-map-v2 .hcm-category-icon{width:24px!important;height:24px!important;flex-basis:24px!important}.xrmpe-winter-map-v2 .hcm-category-title{font-size:11px!important}}\n';
-
-  style.textContent += '\n/* XRMPE CATEGORY-SPECIFIC MARKER SIZE */\n.xrmpe-winter-map-v2 .hcm-pin{width:var(--hcm-pin-size,35px)!important;height:var(--hcm-pin-size,35px)!important;padding:2px!important;box-sizing:border-box!important}.xrmpe-winter-map-v2 .hcm-pin>img{width:calc(var(--hcm-pin-size,35px) - 4px)!important;height:calc(var(--hcm-pin-size,35px) - 4px)!important;max-width:none!important;max-height:none!important;object-fit:contain!important}\n';
-
-  style.textContent += '\n/* HCM USER REQUESTED CATEGORY / MARKER / LOGO FINISH */\n.xrmpe-winter-map-v2 .hcm-category-group-name{color:#bfbdb8!important;font-size:13px!important;font-weight:750!important;letter-spacing:.15px!important;white-space:nowrap!important}\n.xrmpe-winter-map-v2 .hcm-pin.is-selected{animation:none!important;box-shadow:none!important;filter:none!important}\n.xrmpe-winter-map-v2 .hcm-pin.is-selected img{filter:drop-shadow(0 0 3px rgba(210,214,211,.42))!important;animation:hcm-selected-icon-pulse 1.55s ease-in-out infinite!important;transform-origin:center}\n@keyframes hcm-selected-icon-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.16)}}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap{position:relative;display:block;width:100%;min-width:0}\n.xrmpe-winter-map-v2 .hcm-map-intro-button{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;justify-content:center;min-height:27px;padding:0 10px;border:1px solid rgba(191,189,184,.42);border-radius:4px;background:rgba(20,21,22,.78);color:#d5d4ce!important;font-size:8px;font-weight:700;letter-spacing:1px;text-decoration:none!important;backdrop-filter:blur(8px);animation:hcmIntroButtonFloat 2.8s ease-in-out infinite;transition:background .18s,border-color .18s,color .18s}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:hover{background:rgba(191,189,184,.18);border-color:rgba(191,189,184,.75);color:#fff!important}\n@keyframes hcmIntroButtonFloat{0%,100%{transform:translateY(0);box-shadow:0 0 0 rgba(191,189,184,0)}50%{transform:translateY(-2px);box-shadow:0 3px 12px rgba(191,189,184,.16)}}\n@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-map-intro-button{animation:none!important}}\n.xrmpe-winter-map-v2 .hcm-map-intro-button{right:7px!important;bottom:7px!important;gap:12px!important;min-height:34px!important;padding:0 12px!important;border:1px solid rgba(150,190,210,.42)!important;border-radius:3px!important;background:linear-gradient(180deg,rgba(54,83,101,.97),rgba(31,51,65,.97))!important;color:#e4edf2!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;box-shadow:0 2px 8px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12)!important;text-shadow:0 1px 2px rgba(0,0,0,.5)!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button-label{white-space:nowrap}\n.xrmpe-winter-map-v2 .hcm-map-intro-button-arrow{display:grid;place-items:center;width:18px;height:18px;border-left:1px solid rgba(210,230,240,.25);padding-left:8px;font-size:14px;line-height:1;color:#b9d7e5}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:hover{background:linear-gradient(180deg,rgba(75,112,134,.99),rgba(40,68,85,.99))!important;border-color:rgba(174,215,235,.72)!important;color:#fff!important;box-shadow:0 4px 14px rgba(0,0,0,.46),0 0 12px rgba(112,170,198,.18),inset 0 1px 0 rgba(255,255,255,.18)!important;transform:translateY(-1px)}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:active{transform:translateY(0);box-shadow:0 1px 4px rgba(0,0,0,.4),inset 0 2px 5px rgba(0,0,0,.24)!important}\n';
-  style.textContent += '\n/* UI PASS 1.4 — right inspector icons, addon banner and restrained round intro control */\n.xrmpe-winter-map-v2 .hcm-inspector .hcm-marker-header-icon,.xrmpe-winter-map-v2 .hcm-inspector .hcm-category-icon,.xrmpe-winter-map-v2 .hcm-inspector .hcm-icon{display:block!important;width:25px!important;height:25px!important;min-width:25px!important;min-height:25px!important;max-width:25px!important;max-height:25px!important;flex:0 0 25px!important;object-fit:contain!important;object-position:center!important}\n.xrmpe-winter-map-v2 .hcm-popup-hero{width:min(374px,100%)!important;height:242px!important;min-height:242px!important;max-height:242px!important;box-sizing:border-box!important;overflow:hidden!important}\n.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image{display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:cover!important;object-position:center!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button{position:absolute!important;right:9px!important;bottom:9px!important;display:grid!important;place-items:center!important;width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;padding:0!important;border:1px solid rgba(189,150,108,.58)!important;border-radius:50%!important;background:linear-gradient(145deg,rgba(43,44,44,.96),rgba(19,20,21,.98))!important;color:#d6a584!important;box-shadow:0 3px 12px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.09)!important;text-decoration:none!important;backdrop-filter:blur(10px)!important;animation:none!important;transition:transform .2s ease,border-color .2s ease,background .2s ease,color .2s ease,box-shadow .2s ease!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button-label{display:none!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button-arrow{display:grid!important;place-items:center!important;width:auto!important;height:auto!important;padding:0!important;border:0!important;color:inherit!important;font-size:19px!important;line-height:1!important;transform:translateY(-1px);transition:transform .2s ease!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:hover,.xrmpe-winter-map-v2 .hcm-map-intro-button:focus-visible{background:linear-gradient(145deg,rgba(66,55,45,.98),rgba(30,28,26,.99))!important;border-color:rgba(214,165,132,.9)!important;color:#f0c6a6!important;box-shadow:0 5px 17px rgba(0,0,0,.45),0 0 0 3px rgba(189,150,108,.10),inset 0 1px 0 rgba(255,255,255,.12)!important;transform:translateY(-2px) scale(1.045)!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:hover .hcm-map-intro-button-arrow,.xrmpe-winter-map-v2 .hcm-map-intro-button:focus-visible .hcm-map-intro-button-arrow{transform:translate(1px,-2px)!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button:active{transform:scale(.97)!important}\n@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-popup-hero{width:100%!important;height:242px!important;min-height:242px!important;max-height:242px!important}}\n@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-map-intro-button,.xrmpe-winter-map-v2 .hcm-map-intro-button-arrow{transition:none!important}}\n';
-  style.textContent += '\n/* UI PASS 1.4.1 — actual addon/map banner sizing */\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner{display:block!important;width:calc(100% + 48px)!important;height:242px!important;min-width:0!important;max-width:none!important;margin:-24px -24px 0!important;overflow:hidden!important;flex:0 0 242px!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{display:block!important;width:100%!important;height:242px!important;min-width:100%!important;min-height:242px!important;max-width:none!important;max-height:none!important;flex:0 0 242px!important;object-fit:cover!important;object-position:center!important}\n@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner{width:calc(100% + 26px)!important;margin:-13px -13px 0!important;height:242px!important;flex-basis:242px!important}}\n';
-  style.textContent += "\n/* UI PASS 1.4.2 — full hero artwork with overlay title and map selector */\n.xrmpe-winter-map-v2 .hcm-topbar-brand{display:block!important;width:100%!important;margin:0!important;padding:0!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner{position:relative!important;display:flex!important;flex-direction:column!important;justify-content:flex-end!important;isolation:isolate!important;width:calc(100% + 40px)!important;height:410px!important;min-height:410px!important;max-width:none!important;margin:-22px -20px 22px!important;padding:0 20px 18px!important;box-sizing:border-box!important;overflow:hidden!important;flex:0 0 410px!important;gap:0!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:before{content:\"\"!important;position:absolute!important;inset:-5px!important;z-index:-2!important;background:rgba(16,18,19,.18)!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:after{content:\"\"!important;position:absolute!important;inset:0!important;z-index:-1!important;background:linear-gradient(180deg,rgba(10,12,14,.08) 0%,rgba(10,12,14,.12) 38%,rgba(13,14,15,.72) 68%,rgba(17,18,19,.98) 100%)!important;pointer-events:none!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{position:absolute!important;inset:-3px!important;z-index:-2!important;display:block!important;width:calc(100% + 6px)!important;height:calc(100% + 6px)!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;flex:none!important;object-fit:cover!important;object-position:center 34%!important;filter:blur(1.15px) brightness(.78) saturate(.88)!important;transform:scale(1.025)!important}\n.xrmpe-winter-map-v2 .hcm-topbar-titles{position:relative!important;z-index:1!important;display:block!important;width:100%!important;margin:0 0 16px!important;padding:0 0 0 12px!important;border-left:2px solid rgba(189,150,108,.72)!important;box-sizing:border-box!important}\n.xrmpe-winter-map-v2 .hcm-topbar-caption{margin:0 0 5px!important;color:rgba(225,224,218,.78)!important;font-size:12px!important;font-weight:500!important;line-height:1.2!important;letter-spacing:2.1px!important}\n.xrmpe-winter-map-v2 .hcm-topbar-location{margin:0!important;color:#f0eee8!important;font-size:23px!important;font-weight:720!important;line-height:1.12!important;letter-spacing:-.35px!important;text-transform:uppercase!important;text-shadow:0 2px 12px rgba(0,0,0,.48)!important}\n.xrmpe-winter-map-v2 .hcm-map-nav{position:relative!important;z-index:2!important;width:100%!important;margin:0!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-toggle{width:100%!important;min-height:51px!important;padding:8px 12px!important;border:1px solid rgba(189,150,108,.36)!important;border-radius:8px!important;background:rgba(22,23,24,.82)!important;backdrop-filter:blur(12px)!important;box-shadow:0 5px 18px rgba(0,0,0,.2)!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-toggle-label{color:#aaa69e!important;font-size:8px!important;letter-spacing:1.5px!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-current{color:#e7e3da!important;font-size:13px!important;font-weight:700!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-chevron{color:#c69b72!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-menu{z-index:20!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap:not(.hcm-topbar-logo-wrap--banner){width:100%!important;min-height:68px!important;margin:0 0 14px!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap:not(.hcm-topbar-logo-wrap--banner) .hcm-topbar-logo{width:100%!important;height:68px!important;max-height:68px!important;object-fit:contain!important;object-position:left center!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap:not(.hcm-topbar-logo-wrap--banner) .hcm-topbar-titles{margin:10px 0!important}\n@media(max-width:680px){.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner{width:calc(100% + 26px)!important;height:410px!important;min-height:410px!important;margin:-13px -13px 18px!important;padding:0 13px 16px!important;flex-basis:410px!important}.xrmpe-winter-map-v2 .hcm-topbar-location{font-size:22px!important}.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{object-position:center 32%!important}}\n@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{filter:brightness(.82) saturate(.9)!important}}\n";
-  style.textContent += "\n/* UI PASS 1.4.2 FIX — dropdown stacking, intro control placement, popup image width */\n.xrmpe-winter-map-v2 .hcm-topbar-brand{position:relative!important;z-index:100!important;overflow:visible!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner{position:relative!important;z-index:100!important;overflow:visible!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:before,.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:after{pointer-events:none!important}\n.xrmpe-winter-map-v2 .hcm-map-nav{position:relative!important;z-index:1000!important}\n.xrmpe-winter-map-v2 .hcm-map-nav-menu{position:absolute!important;z-index:10000!important;top:calc(100% + 7px)!important;left:0!important;right:0!important;max-height:min(62vh,520px)!important;overflow-y:auto!important;overflow-x:hidden!important}\n.xrmpe-winter-map-v2 .hcm-map-intro-button{top:16px!important;left:16px!important;right:auto!important;bottom:auto!important;z-index:20!important}\n.xrmpe-winter-map-v2 .hcm-popup-hero{display:block!important;width:100%!important;max-width:100%!important;height:210px!important;min-height:210px!important;max-height:210px!important;box-sizing:border-box!important;overflow:hidden!important}\n.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image{display:block!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;object-fit:cover!important;object-position:center!important}\n@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-popup-hero{width:100%!important;height:205px!important;min-height:205px!important;max-height:205px!important}}\n";
-  style.textContent += "\n/* UI 1.4.2 FADE READABILITY + NAV ICON SIZE */\n.xrmpe-winter-map-v2 .hcm-topbar-titles{isolation:isolate!important;padding:9px 12px 9px 12px!important;margin-left:-8px!important;border-radius:0 8px 8px 0!important}\n.xrmpe-winter-map-v2 .hcm-topbar-titles:after{content:\"\"!important;position:absolute!important;z-index:-1!important;left:-8px!important;right:-28px!important;top:-10px!important;bottom:-10px!important;border-radius:0!important;background:linear-gradient(90deg,rgba(15,17,18,.94) 0%,rgba(15,17,18,.88) 72%,rgba(15,17,18,.76) 100%)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;pointer-events:none!important}\n.xrmpe-winter-map-v2 .hcm-category-icon{display:block!important;width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;max-width:28px!important;max-height:28px!important;flex:0 0 28px!important;object-fit:contain!important}\n.xrmpe-winter-map-v2 .hcm-category-title{font-size:13px!important}\n.xrmpe-winter-map-v2 .hcm-category-group-name{color:#bfbdb8!important;font-size:13px!important;font-weight:750!important;letter-spacing:.15px!important;white-space:nowrap!important}\n";
-  style.textContent += "\n/* UI 1.4.2 FADE — blend banner artwork into panel background without dark overlay */\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:before{background:transparent!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo-wrap--banner:after{background:transparent!important}\n.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{-webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 70%,rgba(0,0,0,.88) 80%,rgba(0,0,0,.48) 91%,transparent 100%)!important;mask-image:linear-gradient(to bottom,#000 0%,#000 70%,rgba(0,0,0,.88) 80%,rgba(0,0,0,.48) 91%,transparent 100%)!important;filter:blur(1.15px) brightness(.9) saturate(.9)!important}\n@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-topbar-logo--banner{filter:brightness(.9) saturate(.9)!important}}\n";
-
-  style.textContent += '\n/* CATEGORY PANEL ICONS — NORMALIZED VISIBLE CONTENT, 29x29 */\n.xrmpe-winter-map-v2 .hcm-category-icon{display:block!important;width:29px!important;height:29px!important;min-width:29px!important;min-height:29px!important;max-width:29px!important;max-height:29px!important;flex:0 0 29px!important;object-fit:fill!important;object-position:center!important;box-sizing:border-box!important;padding:0!important;margin:0!important}\n';
-  style.textContent += '\n/* CODE LOCK — TACTICAL ACCESS PANEL */\n'+
-
-  '.xrmpe-winter-map-v2 .hcm-code-lock-panel{position:relative;margin:0;padding:13px 18px 14px;border:0;border-top:1px solid rgba(255,255,255,.09);border-bottom:1px solid rgba(255,255,255,.09);border-radius:0;background:#111211;box-shadow:none;overflow:hidden}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-panel:before{display:none}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 13px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-kicker{color:#c59a63;font-size:9px;font-weight:700;letter-spacing:1.5px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-status{color:#85847b;font-size:9px;font-weight:700;letter-spacing:1.3px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-label{margin-bottom:7px;color:#858780;font-size:9px;font-weight:650;letter-spacing:1.35px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-digits{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 12px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-digit{display:grid;place-items:center;min-width:31px;height:39px;padding:0 4px;border:1px solid rgba(189,150,108,.2);background:rgba(255,255,255,.018);color:#d9ad62;font-family:monospace;font-size:23px;font-weight:650;line-height:1;text-shadow:0 0 9px rgba(189,150,108,.1);box-shadow:none}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:11px;border-top:1px solid rgba(255,255,255,.08)}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-hint{color:#77766e;font-size:8px;font-weight:700;letter-spacing:1.1px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-copy{padding:6px 9px;border:1px solid rgba(189,150,108,.25);border-radius:2px;background:rgba(189,150,108,.045);color:#c5a477;font-size:8px;font-weight:700;letter-spacing:.55px;cursor:pointer}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-copy:hover,.xrmpe-winter-map-v2 .hcm-code-lock-copy.is-copied{background:rgba(189,150,108,.16);border-color:rgba(189,150,108,.48);color:#e1c49a}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-code-lock-panel{margin-left:12px;margin-right:12px;padding:15px 14px}.xrmpe-winter-map-v2 .hcm-code-lock-digit{min-width:31px;height:43px;font-size:24px}}\n';
-  style.textContent += '\n/* CODE LOCK — UNIFIED LOWER PANEL FINISH */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-card{border-radius:0!important;background:#111211!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content{background:#111211!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-code-lock-panel{margin:0!important;border-radius:0!important;background:#111211!important;box-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-description{background:#111211!important;border-radius:0!important}\n';
-  style.textContent += '\n/* QUEST MARKERS — GRAPHITE HOVER PREVIEW + WIKI TASK CARD */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest{display:none;box-sizing:border-box;width:320px;max-width:min(320px,78vw);padding:11px 13px!important;white-space:normal!important;text-align:left!important;background:rgba(25,27,28,.88)!important;border:1px solid rgba(220,220,210,.22)!important;border-radius:2px!important;box-shadow:0 10px 28px rgba(0,0,0,.42)!important;backdrop-filter:blur(13px)!important;-webkit-backdrop-filter:blur(13px)!important;color:#e1e1dc!important;text-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin:hover .hcm-pin-tooltip--quest{display:block!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-head{display:flex;align-items:flex-start;gap:10px;min-width:0}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-icon{display:block;width:43px!important;height:43px!important;min-width:43px!important;max-width:43px!important;object-fit:contain!important;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-titles{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:1px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-title{display:block;color:#e5e4df!important;font-size:14px!important;font-weight:600!important;line-height:1.3!important;letter-spacing:.25px;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-meta{display:block;color:#92948f!important;font-size:9px!important;font-weight:400!important;line-height:1.35!important;letter-spacing:.45px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description{margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.10);color:#d1d2cd!important;font-size:11px!important;line-height:1.5!important;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font-size:inherit!important;line-height:inherit!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description .hcm-description p{margin:0 0 4px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-wiki-link{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;margin:14px 16px 16px;padding:9px 12px;border:1px solid rgba(189,150,108,.28);border-radius:2px;background:rgba(189,150,108,.045);color:#d8c5a7!important;text-decoration:none!important;transition:background .16s,border-color .16s,color .16s}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-wiki-link:hover{background:rgba(189,150,108,.11);border-color:rgba(189,150,108,.55);color:#f0d4ad!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-wiki-link-kicker{display:block;margin-right:auto;color:#85847d;font-size:8px;font-weight:700;letter-spacing:1.1px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-wiki-link-label{font-size:9px;font-weight:750;letter-spacing:.65px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-wiki-link-arrow{font-size:17px;line-height:1;color:#c69a64}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest{width:286px;max-width:78vw;padding:10px!important}.xrmpe-winter-map-v2 .hcm-quest-tooltip-title{font-size:13px!important}.xrmpe-winter-map-v2 .hcm-quest-wiki-link{margin:12px 12px 14px}}\n';
-
-  style.textContent += '\n/* HCM GRAPHITE TOOLTIP SYSTEM + QUEST DETAIL CARD */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite{display:none;box-sizing:border-box;width:320px;max-width:min(320px,78vw);padding:12px 14px!important;white-space:normal!important;text-align:left!important;background:rgba(28,30,31,.91)!important;border:1px solid rgba(220,220,210,.22)!important;border-radius:2px!important;box-shadow:0 10px 28px rgba(0,0,0,.44)!important;backdrop-filter:blur(14px)!important;-webkit-backdrop-filter:blur(14px)!important;color:#e1e1dc!important;text-shadow:none!important;z-index:1000!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin:hover .hcm-pin-tooltip--graphite{display:block!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-tooltip-head{display:flex;align-items:flex-start;gap:12px;min-width:0}\n'+
-  '.xrmpe-winter-map-v2 .hcm-tooltip-icon{display:block;width:48px!important;height:44px!important;min-width:48px!important;max-width:48px!important;object-fit:contain!important;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}\n'+
-  '.xrmpe-winter-map-v2 .hcm-tooltip-titles{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:1px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-title{display:block;margin:0!important;color:#e5e4df!important;font-size:14px!important;font-weight:650!important;line-height:1.3!important;letter-spacing:.2px;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body{display:block;max-width:100%;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.10);color:#d1d2cd!important;font-size:11px!important;line-height:1.5!important;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font-size:inherit!important;line-height:inherit!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body .hcm-description p{margin:0 0 4px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{border-color:rgba(220,220,210,.22)!important;border-radius:2px!important;background:rgba(28,30,31,.91)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{padding:0!important;border:0!important;color:#e5e4df!important;font-size:14px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body{max-height:150px!important;overflow:auto!important;overflow-x:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest{width:340px;max-width:min(340px,80vw);padding:12px 14px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-icon{display:block;width:58px!important;height:46px!important;min-width:58px!important;max-width:58px!important;object-fit:contain!important;filter:drop-shadow(0 2px 4px rgba(0,0,0,.48))}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-title{display:block;color:#e5e4df!important;font-size:15px!important;font-weight:650!important;line-height:1.3!important;letter-spacing:.2px;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-meta{display:block;color:#92948f!important;font-size:10px!important;font-weight:400!important;line-height:1.35!important;letter-spacing:.35px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description{margin-top:11px;padding-top:9px;border-top:1px solid rgba(255,255,255,.10);color:#d1d2cd!important;font-size:12px!important;line-height:1.5!important;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font-size:inherit!important;line-height:inherit!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-description .hcm-description p{margin:0 0 4px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest{background:#17191a!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header{min-height:98px!important;padding:15px 58px 15px 20px!important;gap:15px!important;background:linear-gradient(110deg,rgba(39,41,42,.98),rgba(20,22,23,.98))!important;border-bottom:1px solid rgba(189,150,108,.22)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-icon{width:64px!important;height:56px!important;max-width:64px!important;max-height:56px!important;flex:0 0 64px!important;object-fit:contain!important;filter:drop-shadow(0 3px 5px rgba(0,0,0,.42))}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-category{color:#c99b66!important;font-size:9px!important;letter-spacing:1.8px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-title{font-size:22px!important;line-height:1.16!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-header-task-meta{margin-top:4px!important;color:#92948f!important;font-size:10px!important;line-height:1.35!important;letter-spacing:.3px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero{width:100%!important;height:190px!important;min-height:190px!important;max-height:190px!important;background:#17191a!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--empty{display:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-popup-body{padding:18px 20px 8px!important;background:#17191a!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-popup-section-label{margin:0 0 8px!important;color:#c99b66!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.6px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-popup-body>.hcm-description{margin:0!important;padding:0 0 12px!important;color:#d1d2cd!important;font-size:14px!important;line-height:1.65!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-quest-wiki-link{margin:12px 20px 20px!important;min-height:54px!important;background:linear-gradient(105deg,rgba(189,150,108,.10),rgba(189,150,108,.035))!important;border-color:rgba(189,150,108,.32)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-quest-wiki-link-kicker{color:#9a9b95!important}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite{width:286px;max-width:78vw;padding:10px!important}.xrmpe-winter-map-v2 .hcm-quest-tooltip-icon{width:52px!important;height:44px!important;min-width:52px!important;max-width:52px!important}.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header{min-height:88px!important;padding-left:14px!important;gap:11px!important}.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-title{font-size:18px!important}.xrmpe-winter-map-v2 .hcm-quest-popup-body{padding-left:14px!important;padding-right:14px!important}.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-quest-wiki-link{margin-left:14px!important;margin-right:14px!important}}\n';
-
-  style.textContent += '\n/* HCM REQUESTED FINISH 1.3.5 — QUEST ICON / STATIC TOOLTIP CONTENT */\n'+
-  '.xrmpe-winter-map-v2 .hcm-tooltip-head{align-items:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-quest-tooltip-icon,.xrmpe-winter-map-v2 .hcm-tooltip-icon{align-self:center!important;animation:none!important;transition:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip,.xrmpe-winter-map-v2 .hcm-pin-tooltip *,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:after{animation:none!important;animation-play-state:paused!important;transition:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-icon{width:64px!important;height:56px!important;max-width:64px!important;max-height:56px!important;flex:0 0 64px!important;object-fit:contain!important;object-position:center!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{display:flex!important;align-items:center!important}\\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-icon,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon{align-self:center!important;animation:none!important;transition:none!important}\\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip,.xrmpe-winter-map-v2 .hcm-pin-tooltip *,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:after{animation:none!important;animation-play-state:paused!important;transition:none!important}\\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header-icon{width:60px!important;height:52px!important;max-width:60px!important;max-height:52px!important;flex-basis:60px!important}}\n';
-
-  style.textContent += '\\n/* HCM TOOLTIP HEADER — CENTER ICON AND MULTILINE TITLE AS ONE GROUP */\\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{display:flex!important;align-items:center!important;justify-content:flex-start!important;min-height:70px!important;position:relative!important;top:0!important;transform:none!important;box-sizing:border-box!important}\\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head .hcm-tooltip-icon,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head .hcm-quest-tooltip-icon{align-self:center!important;flex:0 0 48px!important;margin:0!important}\\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-titles{display:flex!important;flex:1 1 auto!important;align-self:stretch!important;flex-direction:column!important;justify-content:center!important;min-width:0!important;min-height:70px!important;padding:0!important;box-sizing:border-box!important}\\n';
-
-  style.textContent += '\n/* HCM STATUS OVERLAY — RUSSIAN, VISIBLE, NON-SELECTABLE */\n.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important}\n.xrmpe-winter-map-v2 .hcm-marker-tech-footer{display:block!important;position:absolute!important;left:0!important;right:auto!important;bottom:0!important;z-index:12!important;width:max-content!important;max-width:calc(100% - 18px)!important;box-sizing:border-box!important;min-height:0!important;margin:0!important;padding:8px 12px 7px!important;border:1px solid rgba(255,255,255,.18)!important;border-left:0!important;border-bottom:0!important;border-radius:0 3px 0 0!important;background:rgba(10,12,13,.88)!important;color:#f0f0eb!important;font-family:var(--body-font-family,\'NHGRegular\'),sans-serif!important;font-size:11px!important;font-weight:650!important;line-height:1.35!important;letter-spacing:.65px!important;text-transform:none!important;white-space:normal!important;overflow-wrap:anywhere!important;user-select:none!important;-webkit-user-select:none!important;pointer-events:none!important}\n.xrmpe-winter-map-v2 .hcm-marker-tech-footer:before{content:\'СТАТУС: \' attr(data-status) \'   /   ЛАГЕРЬ: \' attr(data-camp)!important;display:block!important;color:#f0f0eb!important;font:inherit!important;letter-spacing:inherit!important;text-transform:uppercase!important;user-select:none!important;-webkit-user-select:none!important}\n@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-marker-tech-footer{max-width:calc(100% - 12px)!important;padding:7px 9px 6px!important;font-size:9px!important;letter-spacing:.35px!important}}';
-  style.textContent += '\n/* STASH HEADER ACTIONS — inline transparent controls beside the title */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row{display:flex!important;align-items:center!important;justify-content:flex-start!important;flex-wrap:wrap!important;gap:7px!important;min-width:0!important;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-marker-header-title{flex:0 1 auto!important;min-width:0!important;margin:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-toolbar{display:inline-flex!important;align-items:center!important;justify-content:flex-start!important;gap:2px!important;flex:0 0 auto!important;margin:0 0 0 2px!important;padding:0!important;background:transparent!important;border:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action{display:inline-grid!important;place-items:center!important;width:25px!important;height:25px!important;min-width:25px!important;min-height:25px!important;flex:0 0 25px!important;margin:0!important;padding:0!important;border:0!important;border-radius:4px!important;background:transparent!important;color:rgba(218,218,210,.68)!important;box-shadow:none!important;opacity:.86!important;cursor:pointer!important;touch-action:manipulation!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action svg{display:block!important;width:15px!important;height:15px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.7!important;stroke-linecap:round!important;stroke-linejoin:round!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action.is-active{color:#e0b17d!important;background:rgba(255,255,255,.055)!important;opacity:1!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action:focus-visible{outline:1px solid rgba(214,165,132,.65)!important;outline-offset:1px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-title-row .hcm-popup-icon-action{user-select:none!important;-webkit-user-select:none!important}\n';
-  style.textContent += `
-
-/* XRMPE shared inventory section heading — Sidorovich stock header reference */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-stock-head,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-section-title--main,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label{
-  position:relative!important;align-items:center!important;justify-content:space-between!important;
-  gap:10px!important;color:#aaa393!important;font-family:inherit!important;font-size:10px!important;
-  font-weight:750!important;letter-spacing:.12em!important;line-height:1.2!important;text-transform:uppercase!important;
-  border-top:0!important;border-bottom:0!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-stock-head:after,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-section-title--main:after,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label:after{
-  content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:0!important;
-  height:1px!important;background:#343631!important;display:block!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-stock-count,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-count{
-  color:#aaa393!important;font-family:inherit!important;font-size:10px!important;font-weight:750!important;
-  letter-spacing:.12em!important;line-height:1.2!important;text-transform:uppercase!important;white-space:nowrap!important;
-}
-
-`;
-  style.textContent += '\n/* XRMPE FIX 1.0.2 — independent NPC counters, portrait frame, stash hover scrollbar and pointer */\n.xrmpe-trader2 .t2-portrait{box-sizing:border-box!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{overflow-x:hidden!important;scrollbar-width:none!important;-ms-overflow-style:none!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash *::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{scrollbar-width:none!important;-ms-overflow-style:none!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip{overflow:visible!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip:after{content:""!important;display:block!important;position:absolute!important;left:calc(50% - 7px)!important;bottom:-8px!important;width:14px!important;height:14px!important;z-index:5!important;background:rgba(22,23,25,.98)!important;border-right:1px solid rgba(173,181,181,.32)!important;border-bottom:1px solid rgba(173,181,181,.32)!important;transform:rotate(45deg)!important;pointer-events:none!important}\n';
-  (document.head||document.documentElement).appendChild(style);
-  /* HCM: remove the status/camp overlay from marker cards entirely. */
-  style.textContent += '\n.xrmpe-winter-map-v2 .hcm-marker-tech-footer{display:none!important}';
-  style.textContent += `\n/* SUPPLY NAVIGATION BUTTONS — copied from the supplied XRMPE Map.js reference */
-.xrmpe-winter-map-v2 .hcm-supply-controls{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid rgba(255,255,255,.12)}
-.xrmpe-winter-map-v2 .hcm-supply-wave-buttons,.xrmpe-winter-map-v2 .hcm-supply-variant-buttons{display:flex;flex-wrap:wrap;gap:5px}
-.xrmpe-winter-map-v2 .hcm-supply-choice{display:inline-flex;align-items:center;justify-content:center;min-width:31px;height:29px;padding:0 9px;border:1px solid rgba(255,255,255,.14);border-radius:3px;background:rgba(255,255,255,.035);color:#c7cbc6;font-size:10px;font-weight:750;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
-.xrmpe-winter-map-v2 .hcm-supply-choice:hover{border-color:rgba(214,165,132,.48);background:rgba(189,150,108,.10);color:#fff}
-.xrmpe-winter-map-v2 .hcm-supply-choice.is-active{border-color:rgba(214,165,132,.72);background:linear-gradient(145deg,rgba(189,150,108,.25),rgba(189,150,108,.10));color:#f0d2b2;box-shadow:inset 0 0 0 1px rgba(214,165,132,.16)}
-.xrmpe-winter-map-v2 .hcm-supply-variant-meta{color:#89918c;font-size:9px;line-height:1.4;overflow-wrap:anywhere}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label{color:#AEB3B0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:after{display:none!important;content:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:first-child{margin:2px 0 4px!important;padding:3px 0 4px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:nth-child(3){margin:6px 0 0!important;padding:2px 0 2px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport{margin-top:6px!important}
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-supply-choice{min-width:29px;height:28px;padding:0 8px}}
-\n`;
-}
+function installHybridStyles(){ /* moved to MediaWiki:InterMap.css */ }
 
 function el(tag, cls, text) {
   var n = document.createElement(tag);
@@ -978,16 +492,13 @@ function createStashChanceBadge(value, placement, context, interactive) {
   var badge = el('span', 't2-item-chance', value);
   if (context) badge.setAttribute('data-xrmpe-chance-context', context);
   badge.removeAttribute('title');
-  var anchor = placement === 'bottom-left'
-    ? 'left:6px;right:auto;top:auto;bottom:5px;'
-    : 'top:5px;right:6px;left:auto;bottom:auto;';
-  /* Match the stash item quantity label (.item__label) exactly; only position differs. */
-  badge.style.cssText = 'position:absolute;' + anchor + 'z-index:4;padding:2px 5px;border:0;border-radius:4px;background:rgba(10,12,13,.88);color:#f0d6a0;font-size:10px;line-height:1.2;pointer-events:' + (interactive ? 'auto;cursor:help;' : 'none;');
+  badge.classList.add(placement === 'bottom-left' ? 't2-item-chance--bottom-left' : 't2-item-chance--top-right');
+  if (interactive) badge.classList.add('t2-item-chance--interactive');
   return badge;
 }
 function createArtifactDropChanceBadge(value) {
   var badge = el('span', 't2-item-chance', value);
-  badge.style.cssText = 'position:absolute;left:5px;right:auto;top:auto;bottom:4px;z-index:5;color:#d4a51e;font:700 9px/1 Consolas,monospace;pointer-events:none;';
+  badge.classList.add('t2-item-chance--artifact');
   return badge;
 }
 function fileCandidates(name) {
@@ -1004,383 +515,12 @@ function fileCandidates(name) {
   var encoded = encodeURIComponent(clean).replace(/%2F/gi, '/');
   return [local, server ? server + '/wiki/Special:FilePath/' + encoded : '', '/wiki/Special:FilePath/' + encoded, '/ru/wiki/Special:FilePath/' + encoded].filter(function(v,i,a){return v && a.indexOf(v)===i;});
 
-  style.textContent += '\n/* HCM STASH HOVER PREVIEW + READABLE DESCRIPTION */\n.xrmpe-winter-map-v2 .hcm-description{font-size:15px!important;line-height:1.75!important}\n.xrmpe-winter-map-v2 .hcm-stash-heading{padding:14px 22px 0!important;margin:0 0 8px!important;color:#d6a584;font-size:13px;font-weight:650;letter-spacing:.2px}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:270px;max-width:min(270px,70vw);white-space:normal!important;text-align:left;padding:10px 12px!important;z-index:30}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-label{display:block}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{font-size:12px;font-weight:650;color:#ededeb;line-height:1.35}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-label{margin-top:6px;color:#d6a584;font-size:10px;font-weight:650}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{padding:5px 0 0!important;color:#d2d2ce;font-size:11px!important;line-height:1.45!important}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description p{margin:0 0 4px}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description img{max-width:44px!important;max-height:44px!important;object-fit:contain;vertical-align:middle}\n.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{white-space:normal}\n';
-
-  style.textContent += '\n/* HCM STASH PRESENTATION REFINEMENT */\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body{padding:0 18px 18px;overflow:hidden}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-stash-heading{padding:0!important;margin:0 0 12px!important;color:#d6a584;font-size:13px;font-weight:700;line-height:1.45;letter-spacing:.15px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description{display:block;max-width:100%;min-width:0;padding:0!important;margin:0!important;color:#e1e1dd;font-size:13px;line-height:1.55;overflow:hidden;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description *{box-sizing:border-box;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description img{display:inline-block!important;float:none!important;width:auto!important;height:auto!important;max-width:88px!important;max-height:88px!important;object-fit:contain;vertical-align:middle;margin:3px 8px 3px 0}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description table{width:auto!important;max-width:100%!important;border-collapse:collapse}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description td,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description th{padding:3px 5px!important;vertical-align:middle}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description p{margin:0 0 7px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{display:block;width:286px!important;max-width:min(286px,72vw)!important;max-height:250px;overflow:hidden;white-space:normal!important;padding:11px 13px!important;background:rgba(15,17,19,.97)!important;border:1px solid rgba(189,150,108,.36)!important;border-radius:9px!important;box-shadow:0 12px 30px rgba(0,0,0,.62)!important;color:#e8e8e4!important;text-shadow:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{display:block!important;width:100%;margin:0 0 9px!important;padding:0 0 8px!important;border-bottom:1px solid rgba(255,255,255,.12);color:#f1f0ec!important;font-size:12px!important;font-weight:700!important;line-height:1.4!important;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip-body{display:block;width:100%;max-width:100%;min-width:0;overflow:hidden}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-label{display:block!important;margin:0 0 7px!important;color:#d6a584!important;font-size:10px!important;font-weight:700!important;line-height:1.35!important;letter-spacing:.15px}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{display:block!important;width:100%;max-width:100%;max-height:150px;margin:0!important;padding:0!important;overflow:auto!important;overflow-x:hidden!important;color:#e1e1dd!important;font-size:11px!important;line-height:1.45!important;white-space:normal!important;overflow-wrap:anywhere}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description *{box-sizing:border-box;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description img{display:inline-block!important;float:none!important;width:auto!important;height:auto!important;max-width:42px!important;max-height:42px!important;object-fit:contain;vertical-align:middle;margin:2px 5px 2px 0}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description table{width:auto!important;max-width:100%!important;border-collapse:collapse}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description td,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description th{padding:2px 3px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description p{margin:0 0 4px!important}\n';
-
-
-  style.textContent += '\n/* HCM ACTION ICONS + FOUND STATE + STASH ITEM VISIBILITY */\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-toolbar .hcm-popup-icon-action{width:35px!important;height:35px!important;min-width:35px!important;min-height:35px!important;flex-basis:35px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-toolbar .hcm-popup-icon-action svg{width:18px!important;height:18px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin.is-found{opacity:.46!important;filter:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin.is-found:hover{opacity:.78!important;filter:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-title{color:#e6a323!important;font-size:15px!important;font-weight:650!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;width:100%!important;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{min-width:0!important;min-height:76px!important;padding:3px!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{width:auto!important;height:auto!important;max-width:92px!important;max-height:88px!important;object-fit:contain!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px!important;width:100%!important;max-width:100%!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item{min-width:0!important;min-height:112px!important;padding:6px!important;overflow:hidden!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item img{width:auto!important;height:auto!important;max-width:clamp(90px,20vw,148px)!important;max-height:138px!important;object-fit:contain!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-link{display:none!important}\n';
-
-  style.textContent += '\n/* HCM FINAL STASH LAYOUT — NO SCROLLBARS / CONTENT-FIT */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:330px!important;max-width:min(330px,86vw)!important;min-width:0!important;height:auto!important;max-height:none!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important;padding:11px 12px!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .mw-parser-output{height:auto!important;max-height:none!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px!important;margin-top:8px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{height:82px!important;min-height:82px!important;padding:4px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__main{height:74px!important;min-height:74px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item img{max-width:104px!important;max-height:76px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item .item__superimposed.item__label{left:50%!important;top:1px!important;transform:translateX(-50%)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body{overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash,.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .mw-parser-output{height:auto!important;max-height:none!important;overflow:visible!important;overflow-y:visible!important;overflow-x:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:12px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item{height:142px!important;min-height:142px!important;padding:8px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__main{height:124px!important;min-height:124px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item img{max-width:clamp(100px,22vw,160px)!important;max-height:124px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-stash-body>.hcm-description--stash .hcm-stash-grid-item .item__superimposed.item__label{left:50%!important;top:2px!important;transform:translateX(-50%)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-toolbar .hcm-popup-icon-action{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;flex-basis:44px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-toolbar .hcm-popup-icon-action svg{width:23px!important;height:23px!important;stroke-width:1.9!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-toolbar .hcm-popup-icon-action .hcm-icon{width:23px!important;height:23px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin.is-found,.xrmpe-winter-map-v2 .hcm-pin.is-found:hover,.xrmpe-winter-map-v2 .hcm-pin.is-found:focus{filter:none!important;-webkit-filter:none!important;box-shadow:none!important;text-shadow:none!important;opacity:.48!important}\n';
-  style.textContent += '\n/* HCM FINAL TOOLTIP HEADER ALIGNMENT + CAMP-ONLY FOOTER + IMAGE LIGHTBOX */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:12px!important;min-height:0!important;height:auto!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head .hcm-tooltip-icon,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head .hcm-quest-tooltip-icon{display:block!important;align-self:center!important;flex:0 0 48px!important;width:48px!important;height:48px!important;max-width:48px!important;max-height:48px!important;min-width:48px!important;min-height:48px!important;object-fit:contain!important;object-position:center!important;margin:0!important;padding:0!important;transform:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-titles{display:flex!important;flex:1 1 0!important;align-self:center!important;justify-content:center!important;flex-direction:column!important;min-width:0!important;min-height:48px!important;height:auto!important;margin:0!important;padding:0!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-title{display:block!important;margin:0!important;padding:0!important;line-height:1.28!important;white-space:normal!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content .hcm-marker-header{display:flex!important;align-items:center!important;min-height:78px!important;height:auto!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content .hcm-marker-header-icon{display:block!important;align-self:center!important;flex:0 0 48px!important;width:48px!important;height:48px!important;min-width:48px!important;min-height:48px!important;max-width:48px!important;max-height:48px!important;object-fit:contain!important;object-position:center!important;margin:0!important;transform:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content .hcm-marker-header-titles{display:flex!important;align-self:center!important;justify-content:center!important;flex-direction:column!important;min-width:0!important;min-height:48px!important;margin:0!important;padding:0!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-tech-footer{display:block!important;position:absolute!important;left:0!important;right:auto!important;bottom:0!important;z-index:12!important;width:max-content!important;max-width:calc(100% - 18px)!important;box-sizing:border-box!important;margin:0!important;padding:8px 12px 7px!important;border:1px solid rgba(255,255,255,.2)!important;border-left:0!important;border-bottom:0!important;border-radius:0 3px 0 0!important;background:rgba(8,10,11,.9)!important;color:#f4f3ee!important;font:650 11px/1.35 var(--body-font-family,\'NHGRegular\'),sans-serif!important;letter-spacing:.7px!important;text-transform:uppercase!important;white-space:normal!important;overflow-wrap:anywhere!important;user-select:none!important;-webkit-user-select:none!important;pointer-events:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-tech-footer:before{content:\'ЛАГЕРЬ: \' attr(data-camp)!important;display:block!important;color:#f4f3ee!important;font:inherit!important;letter-spacing:inherit!important;text-transform:uppercase!important;user-select:none!important;-webkit-user-select:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-popup-image{cursor:zoom-in!important;transition:filter .2s ease!important}\n'+
-  '.xrmpe-hcm-image-lightbox[hidden]{display:none!important}\n'+
-  '.xrmpe-hcm-image-lightbox{position:fixed!important;inset:0!important;z-index:2147483000!important;display:grid!important;place-items:center!important;padding:42px!important;background:rgba(5,7,9,.88)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;transition:opacity .24s ease,visibility .24s ease!important;cursor:zoom-out!important}\n'+
-  '.xrmpe-hcm-image-lightbox.is-open{opacity:1!important;visibility:visible!important;pointer-events:auto!important}\n'+
-  '.xrmpe-hcm-image-lightbox img{display:block!important;width:auto!important;height:auto!important;max-width:min(94vw,1800px)!important;max-height:calc(100dvh - 84px)!important;object-fit:contain!important;box-shadow:0 18px 70px rgba(0,0,0,.72)!important;border:1px solid rgba(255,255,255,.22)!important;background:#101214!important;border-radius:3px!important;transform:scale(.94)!important;opacity:0!important;transition:transform .24s cubic-bezier(.2,.75,.25,1),opacity .24s ease!important;cursor:default!important}\n'+
-  '.xrmpe-hcm-image-lightbox.is-open img{transform:scale(1)!important;opacity:1!important}\n'+
-  '.xrmpe-hcm-image-lightbox button{position:absolute!important;top:18px!important;right:20px!important;width:42px!important;height:42px!important;border:1px solid rgba(255,255,255,.28)!important;background:rgba(18,20,22,.86)!important;color:#eee!important;font:26px/1 Arial,sans-serif!important;cursor:pointer!important}\n'+
-  '@media(max-width:600px){.xrmpe-hcm-image-lightbox{padding:18px!important}.xrmpe-hcm-image-lightbox img{max-width:96vw!important;max-height:calc(100dvh - 36px)!important}.xrmpe-hcm-image-lightbox button{top:9px!important;right:9px!important}}';
-
-  /* HCM TACTICAL HUD TOOLTIP SYSTEM — unified fixed grid for every category */
-  style.textContent += '\n/* HCM TACTICAL HUD TOOLTIP SYSTEM */\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite,.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest{box-sizing:border-box!important;width:340px!important;max-width:min(340px,82vw)!important;padding:12px 14px 13px!important;border:1px solid rgba(190,151,108,.34)!important;border-radius:5px!important;background:linear-gradient(145deg,rgba(31,34,35,.97),rgba(19,22,23,.97))!important;box-shadow:0 14px 38px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.045)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;color:#e8e8e2!important;white-space:normal!important;overflow:visible!important;text-align:left!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest:before{content:""!important;display:block!important;height:2px!important;margin:-12px -14px 11px!important;background:linear-gradient(90deg,rgba(190,151,108,.9),rgba(190,151,108,.16) 68%,transparent)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{display:grid!important;grid-template-columns:58px minmax(0,1fr)!important;align-items:center!important;justify-content:initial!important;column-gap:13px!important;row-gap:0!important;width:100%!important;min-width:0!important;min-height:68px!important;height:auto!important;margin:0!important;padding:0 0 10px!important;border-bottom:1px solid rgba(255,255,255,.105)!important;box-sizing:border-box!important;position:relative!important;top:auto!important;transform:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame{display:grid!important;place-items:center!important;align-self:center!important;width:58px!important;height:58px!important;min-width:58px!important;min-height:58px!important;box-sizing:border-box!important;border:1px solid rgba(190,151,108,.27)!important;border-radius:5px!important;background:linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.018))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 4px 12px rgba(0,0,0,.18)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame[hidden]{display:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame img{display:block!important;position:static!important;float:none!important;width:46px!important;height:46px!important;min-width:46px!important;min-height:46px!important;max-width:46px!important;max-height:46px!important;margin:0!important;padding:0!important;object-fit:contain!important;object-position:center!important;align-self:center!important;justify-self:center!important;transform:none!important;filter:drop-shadow(0 2px 4px rgba(0,0,0,.42))!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-titles{display:flex!important;flex:initial!important;flex-direction:column!important;align-self:stretch!important;justify-content:center!important;align-items:flex-start!important;gap:3px!important;min-width:0!important;min-height:58px!important;height:auto!important;margin:0!important;padding:0!important;box-sizing:border-box!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-kicker{display:block!important;max-width:100%!important;margin:0!important;padding:0!important;color:#c99b68!important;font:700 9px/1.25 Inter,Arial,sans-serif!important;letter-spacing:1.35px!important;text-transform:uppercase!important;white-space:normal!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-title{display:block!important;width:100%!important;max-width:100%!important;margin:0!important;padding:0!important;color:#f0f0eb!important;font:700 16px/1.28 Inter,Arial,sans-serif!important;letter-spacing:.05px!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-meta{display:block!important;margin:2px 0 0!important;padding:0!important;color:#9da09d!important;font:400 10px/1.35 Inter,Arial,sans-serif!important;letter-spacing:.15px!important;white-space:normal!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-description{display:block!important;width:100%!important;max-width:100%!important;margin:10px 0 0!important;padding:0!important;border:0!important;color:#d4d5d0!important;font:400 12px/1.5 Inter,Arial,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-body .hcm-description,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-description .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font:inherit!important;background:transparent!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head--no-icon{grid-template-columns:minmax(0,1fr)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body{margin-top:10px!important;padding-top:10px!important;border-top:1px solid rgba(255,255,255,.09)!important;max-height:none!important;overflow:visible!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid{margin-top:0!important;gap:8px!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-stash-grid-item{border:1px solid rgba(255,255,255,.095)!important;border-radius:5px!important;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.035)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-description{margin-top:10px!important;padding-top:10px!important;border-top:1px solid rgba(255,255,255,.09)!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip,.xrmpe-winter-map-v2 .hcm-pin-tooltip *,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip *:after{animation:none!important;animation-play-state:paused!important;transition:none!important}\n'+
-  '.xrmpe-winter-map-v2 .hcm-marker-tech-footer{display:none!important}\n'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite,.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest{width:300px!important;max-width:82vw!important;padding:10px 11px 11px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip--graphite:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip--quest:before{margin:-10px -11px 9px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{grid-template-columns:52px minmax(0,1fr)!important;column-gap:10px!important;min-height:62px!important;padding-bottom:8px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame{width:52px!important;height:52px!important;min-width:52px!important;min-height:52px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame img{width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;max-width:42px!important;max-height:42px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-titles{min-height:52px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-title{font-size:14px!important}}';
-
 
 
 
 }
 
-function installGraphiteHoverStyles(){
-  if(document.getElementById('xrmpe-graphite-hover-tooltip-styles'))return;
-  var s=document.createElement('style');
-  s.id='xrmpe-graphite-hover-tooltip-styles';
-  s.textContent=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip{box-sizing:border-box!important;width:304px!important;max-width:min(304px,78vw)!important;min-width:0!important;padding:11px 13px 12px 14px!important;white-space:normal!important;text-align:left!important;overflow:visible!important;pointer-events:none!important;border:1px solid rgba(173,181,181,.28)!important;border-radius:4px!important;background:linear-gradient(145deg,rgba(24,25,27,.97),rgba(20,21,23,.97))!important;color:#e5e7e4!important;box-shadow:0 10px 28px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.055)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;opacity:0!important;visibility:hidden!important;transform:translateX(-50%) translateY(5px)!important;transition:opacity .16s ease,transform .16s ease,visibility .16s ease!important;z-index:1000!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin:hover .hcm-pin-tooltip{display:block!important;opacity:1!important;visibility:visible!important;transform:translateX(-50%) translateY(0)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:before{content:\"\"!important;position:absolute!important;left:0!important;top:12px!important;bottom:12px!important;width:2px!important;height:auto!important;margin:0!important;background:linear-gradient(180deg,rgba(191,151,108,.88),rgba(191,151,108,.22))!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip:after{content:\"\"!important;position:absolute!important;left:calc(50% - 7px)!important;bottom:-8px!important;width:14px!important;height:14px!important;background:rgba(22,23,25,.98)!important;border-right:1px solid rgba(173,181,181,.32)!important;border-bottom:1px solid rgba(173,181,181,.32)!important;transform:rotate(45deg)!important;box-shadow:3px 3px 6px rgba(0,0,0,.18)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{display:grid!important;grid-template-columns:50px minmax(0,1fr)!important;align-items:center!important;gap:10px!important;width:100%!important;min-width:0!important;min-height:50px!important;padding:0 0 7px!important;border-bottom:1px solid rgba(220,225,224,.09)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head--no-icon{grid-template-columns:minmax(0,1fr)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame{display:flex!important;align-items:center!important;justify-content:center!important;width:48px!important;height:48px!important;min-width:48px!important;min-height:48px!important;border:1px solid rgba(171,181,181,.24)!important;border-radius:4px!important;background:linear-gradient(145deg,rgba(255,255,255,.055),rgba(255,255,255,.012))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.045)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame img{display:block!important;width:39px!important;height:39px!important;max-width:39px!important;max-height:39px!important;object-fit:contain!important;filter:grayscale(.25) drop-shadow(0 2px 3px rgba(0,0,0,.5))!important;animation:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-kicker{display:block!important;margin:0 0 3px!important;color:#b99470!important;font-size:9px!important;font-weight:600!important;letter-spacing:1px!important;line-height:1.2!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-titles{display:flex!important;flex-direction:column!important;justify-content:center!important;gap:2px!important;min-width:0!important;padding:0!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-title{display:block!important;margin:0!important;padding:0!important;color:#e5e7e4!important;font-size:14px!important;font-weight:650!important;line-height:1.3!important;overflow-wrap:anywhere!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-meta{display:block!important;color:#a3aaa8!important;font-size:10px!important;line-height:1.35!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-description{display:block!important;margin:7px 0 0!important;padding:0!important;border:0!important;color:#b8bfbd!important;font-size:11px!important;line-height:1.42!important;overflow-wrap:anywhere!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin:hover{z-index:100!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin:hover>img{filter:drop-shadow(0 0 3px rgba(190,151,108,.82)) drop-shadow(0 0 8px rgba(190,151,108,.38))!important;transition:filter .18s ease!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{max-height:210px!important}'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip{width:270px!important;max-width:78vw!important;padding:9px 10px 10px 11px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-head{grid-template-columns:43px minmax(0,1fr)!important;gap:8px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame{width:41px!important;height:41px!important;min-width:41px!important;min-height:41px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame img{width:34px!important;height:34px!important;max-width:34px!important;max-height:34px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-pin-tooltip-title,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-quest-tooltip-title{font-size:13px!important}}';
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame{border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0!important;width:48px!important;height:48px!important;min-width:48px!important;min-height:48px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-icon-frame img{filter:grayscale(.18) drop-shadow(0 2px 4px rgba(0,0,0,.62))!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:10px 0 0!important;box-sizing:border-box!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile{position:relative!important;display:grid!important;place-items:center!important;min-width:0!important;min-height:66px!important;padding:5px!important;border:1px solid rgba(255,255,255,.09)!important;border-radius:7px!important;background:rgba(255,255,255,.025)!important;box-sizing:border-box!important;overflow:hidden!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-image{display:grid!important;place-items:center!important;width:100%!important;height:56px!important;min-width:0!important;overflow:hidden!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-image img{display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-count{position:absolute!important;top:3px!important;right:4px!important;min-width:17px!important;padding:2px 4px!important;border:1px solid rgba(190,151,108,.4)!important;border-radius:3px!important;background:rgba(15,16,17,.92)!important;color:#e0c18f!important;font:600 9px/1.1 monospace!important;text-align:center!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{width:304px!important;max-height:min(330px,65vh)!important;overflow-y:auto!important;overflow-x:hidden!important;scrollbar-width:thin!important;scrollbar-color:rgba(190,151,108,.4) transparent!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body{width:100%!important;max-width:100%!important;min-width:0!important;overflow:visible!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--signal .hcm-radio-message{display:grid!important;grid-template-columns:24px minmax(0,1fr)!important;gap:9px!important;align-items:start!important;margin-top:9px!important;padding:10px 11px!important;border-left:2px solid rgba(190,151,108,.72)!important;background:rgba(8,10,11,.42)!important;box-sizing:border-box!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--signal .hcm-radio-pulse{position:relative!important;display:grid!important;place-items:center!important;width:22px!important;height:22px!important;color:#c39b70!important;font-size:18px!important;animation:hcmRadioPulse 1.8s ease-out infinite!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--signal .hcm-radio-label{display:block!important;margin:0 0 4px!important;color:#b99470!important;font-size:8px!important;font-weight:700!important;letter-spacing:1.2px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--signal .hcm-description{color:#c2c7c4!important;font-size:11px!important;line-height:1.5!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--character .hcm-pin-tooltip-body{padding-top:2px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--code-lock .hcm-tooltip-lock-code{margin-top:9px!important;padding:9px 10px!important;border:1px solid rgba(190,151,108,.16)!important;border-radius:5px!important;background:rgba(8,10,11,.42)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-label{display:block!important;margin:0 0 7px!important;color:#aeb5b2!important;font-size:8px!important;font-weight:700!important;letter-spacing:1.25px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-digits{display:flex!important;gap:5px!important;flex-wrap:wrap!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-digit{display:grid!important;place-items:center!important;min-width:25px!important;height:30px!important;padding:0 5px!important;border:1px solid rgba(190,151,108,.28)!important;border-radius:3px!important;background:rgba(255,255,255,.035)!important;color:#d9b58b!important;font:600 17px/1 monospace!important}'+
-  '@keyframes hcmRadioPulse{0%,100%{opacity:.65;transform:scale(.92)}50%{opacity:1;transform:scale(1.12);text-shadow:0 0 9px rgba(190,151,108,.55)}}'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{max-width:82vw!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile{min-height:56px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-image{height:46px!important}}';
-
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-radio-signal{position:relative;display:grid;grid-template-columns:74px minmax(0,1fr);gap:12px;align-items:center;margin:8px 0 0;padding:10px 11px;border:1px solid rgba(174,184,184,.15);border-radius:5px;background:linear-gradient(135deg,rgba(37,41,42,.78),rgba(16,19,20,.88));box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 5px 16px rgba(0,0,0,.18);overflow:hidden}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;background:linear-gradient(180deg,#c69a70,rgba(198,154,112,.12))}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal-top{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 -2px;padding-left:3px;color:#bd9874;font-size:8px;font-weight:750;letter-spacing:1.35px}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal-live{display:inline-flex;align-items:center;gap:5px;color:#9ba7a2;font-size:8px;letter-spacing:1px}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal-live:before{content:"";width:5px;height:5px;border-radius:50%;background:#c49a70;box-shadow:0 0 7px rgba(196,154,112,.75);animation:hcmRadioLive 1.8s ease-in-out infinite}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-visual{position:relative;display:grid;place-items:center;min-height:70px;border-right:1px solid rgba(255,255,255,.07)}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-orbit{position:relative;display:grid;place-items:center;width:46px;height:46px;border:1px solid rgba(190,151,108,.42);border-radius:50%;box-shadow:0 0 16px rgba(190,151,108,.09),inset 0 0 12px rgba(190,151,108,.06)}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-orbit:before,.xrmpe-winter-map-v2 .hcm-radio-orbit:after,.xrmpe-winter-map-v2 .hcm-radio-orbit-inner{content:"";position:absolute;inset:-7px;border:1px solid rgba(190,151,108,.35);border-radius:50%;animation:hcmRadioWave 2.8s ease-out infinite}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-orbit:after{animation-delay:.95s}.xrmpe-winter-map-v2 .hcm-radio-orbit-inner{inset:-14px;animation-delay:1.9s}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-core{color:#d2ad86;font-size:17px;text-shadow:0 0 9px rgba(210,173,134,.65);animation:hcmRadioCore 1.7s ease-in-out infinite}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-waveform{position:absolute;left:50%;bottom:1px;display:flex;align-items:center;justify-content:center;gap:3px;height:13px;transform:translateX(-50%)}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-bar{display:block;width:2px;height:4px;border-radius:2px;background:#b99570;opacity:.85;animation:hcmRadioBars .85s ease-in-out infinite alternate}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-bar:nth-child(2n){animation-delay:.12s}.xrmpe-winter-map-v2 .hcm-radio-bar:nth-child(3n){animation-delay:.27s}.xrmpe-winter-map-v2 .hcm-radio-bar:nth-child(4n){animation-delay:.4s}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-message-text{min-width:0;color:#c5cbc8;font-size:12px;line-height:1.55;overflow-wrap:anywhere}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-message-text .hcm-description{margin:0!important;padding:0!important;background:transparent!important;color:inherit!important;font:inherit!important}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-message-text p{margin:0 0 5px}.xrmpe-winter-map-v2 .hcm-radio-message-label{margin:0 0 5px;color:#858f8d;font-size:8px;font-weight:700;letter-spacing:1px}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal--compact{grid-template-columns:58px minmax(0,1fr);gap:9px;margin-top:8px;padding:8px 9px}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal--compact .hcm-radio-signal-top{font-size:7px}.xrmpe-winter-map-v2 .hcm-radio-signal--compact .hcm-radio-visual{min-height:58px}.xrmpe-winter-map-v2 .hcm-radio-signal--compact .hcm-radio-orbit{width:36px;height:36px}.xrmpe-winter-map-v2 .hcm-radio-signal--compact .hcm-radio-core{font-size:14px}.xrmpe-winter-map-v2 .hcm-radio-signal--compact .hcm-radio-message-text{font-size:11px;line-height:1.45}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal--large{grid-template-columns:104px minmax(0,1fr);gap:18px;margin:0;padding:18px 20px;border-left:0;border-right:0;border-radius:0;background:linear-gradient(110deg,rgba(35,39,40,.96),rgba(19,22,23,.98))}'+
-  '.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-signal-top{font-size:9px;margin-bottom:1px}.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-visual{min-height:116px}.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-orbit{width:64px;height:64px}.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-core{font-size:22px}.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-message-text{font-size:14px;line-height:1.7}.xrmpe-winter-map-v2 .hcm-radio-signal--large .hcm-radio-message-label{font-size:9px;margin-bottom:8px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal{background:#17191a!important}.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-marker-header{background:linear-gradient(110deg,rgba(39,41,42,.98),rgba(20,22,23,.98))!important;border-bottom:1px solid rgba(189,150,108,.2)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-hero--empty{display:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-signal,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-signal *,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-signal *:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-signal *:after{animation-duration:inherit!important;animation-play-state:running!important}'+
-  '@keyframes hcmRadioWave{0%{transform:scale(.72);opacity:.7}75%,100%{transform:scale(1.55);opacity:0}}'+
-  '@keyframes hcmRadioCore{0%,100%{opacity:.72;transform:scale(.92)}50%{opacity:1;transform:scale(1.12)}}'+
-  '@keyframes hcmRadioBars{from{height:3px;opacity:.45}to{height:12px;opacity:1}}'+
-  '@keyframes hcmRadioLive{0%,100%{opacity:.45;box-shadow:0 0 2px rgba(196,154,112,.25)}50%{opacity:1;box-shadow:0 0 9px rgba(196,154,112,.9)}}'+
-  '@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .hcm-radio-signal *{animation:none!important}}';
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-orbit:before,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-orbit:after,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-orbit-inner{animation:hcmRadioWave 2.8s ease-out infinite!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-orbit:after{animation-delay:.95s!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-orbit-inner{animation-delay:1.9s!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-core{animation:hcmRadioCore 1.7s ease-in-out infinite!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-bar{animation:hcmRadioBars .85s ease-in-out infinite alternate!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-radio-signal-live:before{animation:hcmRadioLive 1.8s ease-in-out infinite!important}';
-
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-code{position:relative;margin:12px 0 0;padding:9px 10px 10px;border:1px solid rgba(174,181,179,.13);border-left:2px solid rgba(189,150,108,.72);border-radius:3px;background:linear-gradient(110deg,rgba(8,10,11,.62),rgba(25,27,28,.5));box-shadow:inset 0 1px rgba(255,255,255,.025)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-label{display:flex!important;align-items:center;gap:7px;margin:0 0 8px!important;color:#9da5a2!important;font-size:8px!important;font-weight:750!important;letter-spacing:1.45px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-label:before{content:"";width:5px;height:5px;border-radius:50%;background:#bd966c;box-shadow:0 0 7px rgba(189,150,108,.55)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-digits{display:flex!important;gap:5px!important;flex-wrap:wrap!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-lock-digit{display:grid!important;place-items:center!important;min-width:27px!important;height:32px!important;padding:0 5px!important;border:1px solid rgba(189,150,108,.22)!important;border-bottom-color:rgba(189,150,108,.48)!important;border-radius:3px!important;background:linear-gradient(180deg,rgba(45,43,39,.72),rgba(18,19,19,.94))!important;color:#d8b38e!important;font:600 18px/1 "Consolas",monospace!important;text-shadow:0 0 10px rgba(189,150,108,.22)!important;box-shadow:inset 0 1px rgba(255,255,255,.055),0 2px 5px rgba(0,0,0,.2)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note{width:330px!important;max-width:min(330px,80vw)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet{position:relative;margin-top:10px;padding:10px 11px 11px 13px;border-left:2px solid rgba(189,150,108,.7);background:linear-gradient(110deg,rgba(8,10,11,.55),rgba(29,30,29,.48));box-shadow:inset 0 1px rgba(255,255,255,.025)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-stamp{display:block;margin:0 0 7px;color:#a98a6b;font:700 8px/1.3 "Consolas",monospace;letter-spacing:1.25px;text-transform:uppercase}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-rule{height:1px;margin-bottom:8px;background:linear-gradient(90deg,rgba(189,150,108,.38),rgba(255,255,255,.04),transparent)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-description{max-height:150px;overflow:auto;padding:0!important;color:#c1c4c1!important;font-size:12px!important;line-height:1.55!important;scrollbar-width:thin;scrollbar-color:rgba(189,150,108,.35) transparent}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup{position:relative;margin:0;padding:20px 24px 16px;border-top:1px solid rgba(189,150,108,.2);border-bottom:1px solid rgba(189,150,108,.2);background:linear-gradient(145deg,rgba(28,30,30,.98),rgba(16,18,19,.98));color:#d0d2ce;overflow:hidden}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,rgba(189,150,108,.8),rgba(189,150,108,.12))}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.08)}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-kicker{color:#bd966c;font-size:9px;font-weight:750;letter-spacing:1.5px}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-id{color:#747d7a;font:700 8px/1.2 "Consolas",monospace;letter-spacing:1px}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-heading{margin:13px 0 9px;color:#8f9995;font-size:9px;font-weight:750;letter-spacing:1.35px}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text{position:relative;padding:15px 17px;border:1px solid rgba(255,255,255,.07);border-radius:3px;background:linear-gradient(135deg,rgba(8,10,11,.5),rgba(35,36,34,.38));color:#d0d2ce;font-family:Georgia,"Times New Roman",serif;font-size:16px;line-height:1.75;overflow-wrap:anywhere}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text .hcm-description{padding:0!important;color:inherit!important;font:inherit!important;line-height:inherit!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-footer{margin-top:12px;color:#69716e;font:700 8px/1.3 "Consolas",monospace;letter-spacing:1.35px;text-align:right}'+
-  '@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-note-popup{padding:16px 14px 13px}.xrmpe-winter-map-v2 .hcm-note-popup-text{padding:12px;font-size:14px;line-height:1.65}.xrmpe-winter-map-v2 .hcm-pin-tooltip--note{max-width:82vw!important}}';
-
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-tooltip-head{padding-bottom:9px!important;border-bottom:1px solid rgba(189,150,108,.18)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet{margin-top:9px!important;padding:11px 13px 12px 15px!important;border:1px solid rgba(184,167,143,.13)!important;border-left:2px solid rgba(190,151,108,.82)!important;border-radius:2px!important;background:linear-gradient(115deg,rgba(38,39,37,.72),rgba(17,19,19,.82))!important;box-shadow:inset 0 1px rgba(255,255,255,.035),0 4px 12px rgba(0,0,0,.16)!important;overflow:hidden}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet:after{content:\"\";position:absolute;right:0;top:0;width:24px;height:24px;background:linear-gradient(225deg,rgba(189,150,108,.18) 0 49%,transparent 51%);opacity:.75}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-stamp{display:flex!important;align-items:center;gap:7px;margin:0 0 8px!important;color:#bd9b78!important;font:700 8px/1.2 \"Consolas\",monospace!important;letter-spacing:1.55px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-stamp:before{content:\"\";width:5px;height:5px;border:1px solid #bd966c;border-radius:50%;box-shadow:0 0 7px rgba(189,150,108,.32)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-rule{height:1px!important;margin:0 0 9px!important;background:linear-gradient(90deg,rgba(189,150,108,.38),rgba(255,255,255,.08),transparent)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-description{max-height:154px!important;overflow:auto!important;padding:0 2px 0 0!important;color:#d0d0ca!important;font-family:Georgia,\"Times New Roman\",serif!important;font-size:12px!important;line-height:1.62!important;letter-spacing:.04px!important;scrollbar-width:thin;scrollbar-color:rgba(189,150,108,.32) transparent}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup{margin:0!important;padding:19px 23px 16px 25px!important;border:1px solid rgba(174,181,179,.13)!important;border-top:1px solid rgba(189,150,108,.28)!important;border-bottom:1px solid rgba(189,150,108,.2)!important;border-radius:3px!important;background:radial-gradient(ellipse at 12% 0%,rgba(189,150,108,.075),transparent 42%),linear-gradient(145deg,rgba(31,33,33,.99),rgba(17,19,20,.99))!important;box-shadow:0 10px 28px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup:before{width:2px!important;background:linear-gradient(180deg,#bd966c,rgba(189,150,108,.08))!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup:after{content:\"\";position:absolute;right:0;top:0;width:38px;height:38px;background:linear-gradient(225deg,rgba(189,150,108,.13) 0 49%,transparent 51%);pointer-events:none}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-top{position:relative;align-items:center!important;padding-bottom:12px!important;border-bottom:1px solid rgba(255,255,255,.09)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-kicker{display:flex;align-items:center;gap:8px;color:#c29a72!important;font-size:9px!important;letter-spacing:1.7px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-kicker:before{content:\"\";width:6px;height:6px;border-radius:50%;background:#bd966c;box-shadow:0 0 8px rgba(189,150,108,.5)}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-id{padding:4px 6px;border:1px solid rgba(255,255,255,.08);border-radius:2px;background:rgba(0,0,0,.18);color:#87908c!important;font-size:8px!important;letter-spacing:1.1px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-heading{display:flex;align-items:center;gap:9px;margin:14px 0 9px!important;color:#9aa29e!important;font-size:8px!important;letter-spacing:1.8px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-heading:after{content:\"\";height:1px;flex:1;background:linear-gradient(90deg,rgba(189,150,108,.22),transparent)}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text{position:relative!important;padding:17px 19px 18px 21px!important;border:1px solid rgba(189,150,108,.13)!important;border-radius:2px!important;background:repeating-linear-gradient(180deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) 1px,transparent 1px,transparent 29px),linear-gradient(135deg,rgba(10,12,12,.68),rgba(29,31,30,.62))!important;color:#d5d5ce!important;font-family:Georgia,\"Times New Roman\",serif!important;font-size:16px!important;line-height:1.82!important;letter-spacing:.08px!important;overflow-wrap:anywhere!important;box-shadow:inset 0 1px rgba(255,255,255,.025),0 5px 15px rgba(0,0,0,.13)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text:before{content:\"“\";position:absolute;left:7px;top:-9px;color:rgba(189,150,108,.34);font:italic 42px/1 Georgia,serif;pointer-events:none}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text .hcm-description{padding:0!important;color:inherit!important;font:inherit!important;line-height:inherit!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px!important;color:#78817d!important;font:700 8px/1.3 \"Consolas\",monospace!important;letter-spacing:1.45px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-footer:before{content:\"\";width:22px;height:1px;background:rgba(189,150,108,.42)}'+
-  '@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-note-popup{padding:15px 13px 13px 16px!important}.xrmpe-winter-map-v2 .hcm-note-popup-text{padding:14px 13px 15px 16px!important;font-size:14px!important;line-height:1.72!important}}';
-
-  s.textContent +=
-  /* Notes: field archive / recovered document treatment, integrated with graphite HUD. */
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note{width:342px!important;max-width:min(342px,82vw)!important;padding:12px 14px 13px 15px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-tooltip-head{position:relative;padding-bottom:10px!important;border-bottom:1px solid rgba(189,150,108,.2)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet{position:relative;margin-top:10px!important;padding:12px 13px 12px 16px!important;border:1px solid rgba(175,181,177,.12)!important;border-left:2px solid rgba(189,150,108,.78)!important;border-radius:3px!important;background:linear-gradient(135deg,rgba(40,42,41,.78),rgba(17,19,20,.88))!important;box-shadow:inset 0 1px rgba(255,255,255,.035),0 5px 15px rgba(0,0,0,.2)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet:before{content:\"RECOVERED\";position:absolute;right:9px;top:9px;color:rgba(189,150,108,.48);font:700 7px/1 \"Consolas\",monospace;letter-spacing:1.3px}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-stamp{margin:0 75px 9px 0!important;color:#c09a73!important;font:700 8px/1.2 \"Consolas\",monospace!important;letter-spacing:1.55px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-rule{margin-bottom:9px!important;background:linear-gradient(90deg,rgba(189,150,108,.4),rgba(255,255,255,.1),transparent)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-description{max-height:146px!important;padding:0 2px 0 0!important;color:#d0d2ce!important;font:12px/1.62 Georgia,\"Times New Roman\",serif!important;scrollbar-width:thin;scrollbar-color:rgba(189,150,108,.3) transparent}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup{position:relative!important;margin:0!important;padding:0 22px 17px 23px!important;border:1px solid rgba(173,181,181,.13)!important;border-top:2px solid rgba(189,150,108,.52)!important;border-radius:3px!important;background:radial-gradient(ellipse at 15% 0,rgba(189,150,108,.09),transparent 48%),linear-gradient(145deg,rgba(30,32,32,.99),rgba(15,17,18,.99))!important;box-shadow:0 12px 30px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.035)!important;overflow:hidden}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup:before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(180deg,rgba(189,150,108,.75),rgba(189,150,108,.05))!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup:after{content:\"FIELD ARCHIVE\";position:absolute;right:12px;top:13px;color:rgba(157,166,160,.32);font:700 7px/1 \"Consolas\",monospace;letter-spacing:1.3px;pointer-events:none}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-top{padding:15px 94px 12px 0!important;border-bottom:1px solid rgba(255,255,255,.09)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-kicker{color:#c29a72!important;font-size:9px!important;letter-spacing:1.7px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-id{border:1px solid rgba(255,255,255,.08);padding:4px 6px;border-radius:2px;background:rgba(0,0,0,.2);color:#89918d!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-heading{margin:14px 0 9px!important;color:#9ba39f!important;font-size:8px!important;letter-spacing:1.8px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text{position:relative!important;padding:19px 20px 20px 22px!important;border:1px solid rgba(190,174,151,.13)!important;border-radius:2px!important;background:repeating-linear-gradient(180deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) 1px,transparent 1px,transparent 31px),linear-gradient(135deg,rgba(10,12,12,.72),rgba(28,30,29,.65))!important;color:#d7d7d0!important;font:16px/1.86 Georgia,\"Times New Roman\",serif!important;letter-spacing:.08px!important;box-shadow:inset 0 1px rgba(255,255,255,.03),0 6px 18px rgba(0,0,0,.16)!important;overflow-wrap:anywhere!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text:before{content:\"“\";position:absolute;left:8px;top:-7px;color:rgba(189,150,108,.32);font:italic 46px/1 Georgia,serif;pointer-events:none}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-text .hcm-description{padding:0!important;color:inherit!important;font:inherit!important;line-height:inherit!important}'+
-  '.xrmpe-winter-map-v2 .hcm-note-popup-footer{margin-top:13px!important;color:#7c8580!important;font:700 8px/1.3 \"Consolas\",monospace!important;letter-spacing:1.5px!important}'+
-  /* Keep signal action strip visible even when no screenshot is attached. */
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-hero--empty{display:flex!important;min-height:42px!important;align-items:center!important;justify-content:flex-end!important;padding:4px 18px 8px!important;background:linear-gradient(90deg,rgba(29,32,32,.75),rgba(15,17,18,.95))!important;border-bottom:1px solid rgba(189,150,108,.16)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-hero:not(.hcm-popup-hero--empty){display:block!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-marker-actions{position:relative!important;display:flex!important;justify-content:flex-end!important;margin:0!important;padding:0!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-toolbar{display:flex!important;align-items:center!important;gap:12px!important}'+
-  '@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-note-popup{padding:0 13px 13px 15px!important}.xrmpe-winter-map-v2 .hcm-note-popup-text{padding:15px 13px 16px 16px!important;font-size:14px!important;line-height:1.72!important}.xrmpe-winter-map-v2 .hcm-note-popup-top{padding-right:76px!important}}';
-
-  s.textContent +=
-  /* DEAD DROP ARCHIVE — note-only presentation */
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note{width:350px!important;max-width:min(350px,84vw)!important;border:1px solid rgba(189,150,108,.48)!important;border-radius:4px!important;background:linear-gradient(145deg,rgba(25,27,27,.98),rgba(13,15,15,.99))!important;box-shadow:0 12px 30px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.035)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet{position:relative!important;margin-top:9px!important;padding:0!important;border:1px solid rgba(189,150,108,.24)!important;border-radius:3px!important;background:linear-gradient(135deg,rgba(37,37,34,.98),rgba(19,21,21,.98))!important;overflow:hidden!important;box-shadow:inset 0 1px rgba(255,255,255,.035),0 5px 15px rgba(0,0,0,.22)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet:before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#d39a50,rgba(211,154,80,.12))}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-sheet-top{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px 8px 15px;border-bottom:1px solid rgba(255,255,255,.09);background:rgba(0,0,0,.16)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-stamp{color:#d5a15e!important;font:800 8px/1.2 \"Consolas\",monospace!important;letter-spacing:1.45px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-record{color:#737b77;font:700 8px/1.2 \"Consolas\",monospace;letter-spacing:1px}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-excerpt{position:relative;margin:0;padding:12px 14px 13px 17px;background:linear-gradient(90deg,rgba(189,150,108,.045),transparent 35%)}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-excerpt:before{content:\"“\";position:absolute;left:5px;top:3px;color:rgba(210,165,105,.28);font:italic 29px/1 Georgia,serif}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-excerpt .hcm-description{position:relative;max-height:106px;overflow:hidden;padding:0!important;color:#d0d0c9!important;font:12px/1.58 Georgia,\"Times New Roman\",serif!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--note .hcm-note-hover-footer{padding:6px 12px 7px 15px;border-top:1px solid rgba(255,255,255,.06);color:#737b77;font:700 7px/1.2 \"Consolas\",monospace;letter-spacing:1.5px;text-align:right}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note{background:#101211!important;color:#d6d8d3!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-marker-header{background:linear-gradient(110deg,#1c1e1d,#101211)!important;border-bottom:1px solid rgba(189,150,108,.24)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-marker-header-category{color:#d59b50!important;letter-spacing:1.8px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-marker-header-title{color:#f0f0eb!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-hero{height:170px!important;min-height:170px!important;max-height:170px!important;background:#0b0d0c!important;border-bottom:1px solid rgba(189,150,108,.22)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-hero:after{display:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-image{object-fit:cover!important;filter:saturate(.72) sepia(.12) contrast(1.08)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-hero--empty{display:flex!important;align-items:center!important;justify-content:center!important;background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),radial-gradient(ellipse at center,rgba(189,150,108,.08),transparent 55%),#0b0d0c!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-marker-actions{position:relative!important;display:flex!important;justify-content:flex-end!important;min-height:38px!important;padding:2px 13px!important;background:#111312!important;border-bottom:1px solid rgba(255,255,255,.09)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-toolbar{display:flex!important;gap:9px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-icon-action{color:#aeb1aa!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-icon-action:hover,.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-icon-action.is-active{color:#d9a45f!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-popup{display:grid!important;grid-template-columns:148px minmax(0,1fr)!important;gap:0!important;margin:0!important;padding:0!important;border:0!important;background:linear-gradient(135deg,#1a1c1b,#111312)!important;min-height:280px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-rail{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding:19px 15px 17px 20px;border-right:1px solid rgba(255,255,255,.1);background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(0,0,0,.12))}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-label{color:#d7a15e;font:800 9px/1.2 \"Consolas\",monospace;letter-spacing:1.5px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-glyph{display:grid;place-items:center;width:68px;height:76px;margin:16px 0 21px;border:1px solid rgba(189,150,108,.2);background:linear-gradient(145deg,rgba(189,150,108,.08),rgba(0,0,0,.15));color:#b8bcb5}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-glyph svg{width:39px;height:39px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-meta-label{margin-top:5px;color:#777f7a;font:700 8px/1.3 \"Consolas\",monospace;letter-spacing:1.2px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-meta-value{margin-top:3px;color:#c9ccc5;font:12px/1.35 \"Consolas\",monospace;overflow-wrap:anywhere}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-divider{width:100%;height:1px;margin:11px 0 7px;background:rgba(255,255,255,.1)}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-barcode{width:100%;height:22px;margin-top:auto;opacity:.38;background:repeating-linear-gradient(90deg,#a9a99f 0 1px,transparent 1px 3px,#a9a99f 3px 5px,transparent 5px 7px)}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-document{min-width:0;padding:17px 18px 18px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-document-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-document-type{color:#cbd0c9;font:700 8px/1.2 \"Consolas\",monospace;letter-spacing:1.35px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-document-mark{color:#8c765e;font:700 7px/1.2 \"Consolas\",monospace;letter-spacing:1px}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper{position:relative;min-height:220px;padding:18px 19px 15px;background:linear-gradient(135deg,#b5a184,#88775f);color:#211e18;box-shadow:0 8px 18px rgba(0,0,0,.28);transform:rotate(-.35deg);clip-path:polygon(0 1%,2% 0,98% 1%,100% 3%,99.5% 98%,97% 100%,1% 99%,0 96%)}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper:before{content:\"\";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(45,35,24,.035) 0 1px,transparent 1px 4px),linear-gradient(110deg,rgba(255,255,255,.1),transparent 40%,rgba(34,25,16,.08));pointer-events:none}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper-title{position:relative;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid rgba(42,32,22,.34);color:#211e18;font:700 18px/1.2 Georgia,\"Times New Roman\",serif}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-popup-text{position:relative;padding:0!important;border:0!important;background:transparent!important;color:#211e18!important;font:14px/1.65 Georgia,\"Times New Roman\",serif!important;overflow-wrap:anywhere!important;box-shadow:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-popup-text .hcm-description{padding:0!important;color:inherit!important;font:inherit!important;line-height:inherit!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper-signature{position:relative;margin-top:17px;padding-top:8px;border-top:1px solid rgba(42,32,22,.22);color:rgba(42,32,22,.62);font:700 7px/1.2 \"Consolas\",monospace;letter-spacing:1.1px;text-align:right}'+
-  '@media(max-width:560px){.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-popup{grid-template-columns:92px minmax(0,1fr)!important}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-rail{padding:14px 9px 12px 12px}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-archive-glyph{width:54px;height:60px;margin:13px 0}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-document{padding:12px 10px}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper{padding:14px 12px;min-height:180px}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-paper-title{font-size:15px}.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-note-popup-text{font-size:12px!important;line-height:1.55!important}}';
-
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-radio-signal--large{background:linear-gradient(110deg,rgba(39,41,42,.98),rgba(20,22,23,.98))!important}';
-
-  s.textContent +=
-  /* MATCH SIGNAL + QUEST PANELS TO THE EXISTING GRAPHITE CODE-LOCK / STASH SURFACES */
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-radio-signal--large{background:#17191a!important;background-image:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-marker-header{background:#17191a!important;background-image:none!important;border-bottom:1px solid rgba(255,255,255,.09)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-quest-popup-body{background:#17191a!important;background-image:none!important}';
-
-  s.textContent +=
-  /* Unified graphite tone for every full marker-description window. */
-  '.xrmpe-winter-map-v2 .hcm-popup-content .hcm-marker-header{background:#17191a!important;background-image:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-code-lock-panel,.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-radio-signal--large,.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-note-popup,.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-quest-popup-body,.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-stash-body,.xrmpe-winter-map-v2 .hcm-popup-content>.hcm-description{background:#17191a!important;background-image:none!important}';
-
-  s.textContent +=
-  /* Item Database: use the same graphite tone across the full modal surface. */
-  '.xrmpe-winter-map-v2 .hcm-item-modal-card{background:#17191a!important}'+
-  '.xrmpe-winter-map-v2 .hcm-item-modal-body,.xrmpe-winter-map-v2 .hcm-item-modal-heading,.xrmpe-winter-map-v2 .hcm-item-modal-summary,.xrmpe-winter-map-v2 .hcm-item-modal-description,.xrmpe-winter-map-v2 .hcm-item-modal-meta,.xrmpe-winter-map-v2 .hcm-item-modal-attachments,.xrmpe-winter-map-v2 .hcm-item-modal-attachment-list,.xrmpe-winter-map-v2 .hcm-item-modal-specs,.xrmpe-winter-map-v2 .hcm-item-modal-spec-grid,.xrmpe-winter-map-v2 .hcm-item-modal-detail-grid,.xrmpe-winter-map-v2 .hcm-item-modal-stat-list,.xrmpe-winter-map-v2 .hcm-item-modal-no-specs{background-color:#17191a!important}'+
-  /* Signal: keep the image/placeholder hero and its standard action toolbar visible. */
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-hero{display:block!important;visibility:visible!important;position:relative!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-hero--empty{display:block!important;visibility:visible!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-marker-actions{display:flex!important;visibility:visible!important;position:absolute!important;right:12px!important;bottom:7px!important;z-index:8!important;min-height:30px!important;padding:0!important;background:transparent!important;border:0!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-toolbar{display:flex!important;visibility:visible!important;align-items:center!important;gap:10px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-popup-content--signal .hcm-popup-icon-action{display:grid!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important}'+
-  /* v1.0.2 Hover NoScroll: disable vertical scrolling only; preserve all sizing and appearance rules. */
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description{overflow-y:hidden!important;scrollbar-width:none!important;-ms-overflow-style:none!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-pin-tooltip-body::-webkit-scrollbar,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash .hcm-description::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
-  /* Keep the downward pointer visible on inventory hover cards. The card itself must not clip its pseudo-element; inner content remains non-scrollable. */
-  s.textContent += '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash{overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash:after{content:""!important;display:block!important;visibility:visible!important;opacity:1!important;position:absolute!important;left:calc(50% - 7px)!important;bottom:-8px!important;width:14px!important;height:14px!important;z-index:20!important;background:rgba(22,23,25,.98)!important;border-right:1px solid rgba(173,181,181,.32)!important;border-bottom:1px solid rgba(173,181,181,.32)!important;transform:rotate(45deg)!important;pointer-events:none!important}';
-  s.textContent +=
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading{display:block!important;margin:10px 0 8px!important;padding:0 0 8px!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#8f938d!important;font-size:11px!important;font-weight:800!important;line-height:1.2!important;letter-spacing:.25px!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{margin:10px 0 8px!important;padding:10px 0 8px!important;border-top:1px solid rgba(255,255,255,.12)!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#c99a67!important;font-size:11px!important;font-weight:800!important;line-height:1.2!important;letter-spacing:.65px!important;text-transform:uppercase!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;grid-auto-rows:76px!important;gap:4px!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important;align-content:start!important;box-sizing:border-box!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory{position:relative!important;display:grid!important;place-items:center!important;width:100%!important;height:76px!important;min-width:0!important;min-height:0!important;padding:4px!important;overflow:hidden!important;box-sizing:border-box!important;border:1px solid #292c29!important;border-radius:0!important;background:rgba(255,255,255,.018)!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image{display:grid!important;place-items:center!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;overflow:hidden!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image img{display:block!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:58px!important;object-fit:contain!important;margin:0 auto!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-count{position:absolute!important;right:4px!important;bottom:3px!important;top:auto!important;min-width:0!important;padding:1px 3px!important;border:0!important;border-radius:0!important;background:rgba(10,12,13,.82)!important;color:#e4dfd2!important;font:9px/1 Consolas,monospace!important;text-align:center!important}'+
-  '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-chance{position:absolute!important;top:4px!important;left:5px!important;z-index:5!important;padding:1px 2px!important;background:rgba(10,12,13,.78)!important;color:#d4a51e!important;font:700 9px/1 Consolas,monospace!important}'+
-  '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-rows:68px!important}.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory{height:68px!important}}';
-  /* XRMPE 1.4.11 — unified section labels, content-fit inventory hovers and popup corner cut. */
-  s.textContent +=
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:block!important;margin:10px 0 8px!important;padding:0 0 8px!important;border-top:0!important;border-bottom:1px solid rgba(255,255,255,.12)!important;color:#bda17f!important;font-size:11px!important;font-weight:650!important;line-height:1.2!important;letter-spacing:1px!important;text-transform:uppercase!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important;scrollbar-width:none!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-quest-tooltip-description{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-tooltip-item-grid--inventory{height:auto!important;max-height:none!important;overflow:visible!important;grid-auto-rows:76px!important;align-content:start!important}'+
-    /* XRMPE 1.4.12 — compact section labels, content-fit inventory hovers and matching top-right popup cut. */
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:flex!important;align-items:center!important;gap:7px!important;margin:10px 0 8px!important;padding:0 0 8px!important;border:0!important;border-bottom:1px solid rgba(255,255,255,.10)!important;color:#bd966c!important;font-size:10px!important;font-weight:600!important;line-height:1.25!important;letter-spacing:1.15px!important;text-transform:uppercase!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:before{content:"\\25C7";display:inline-block;flex:0 0 auto;color:#bd966c;font-size:12px;line-height:1}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory,.xrmpe-winter-map-v2 .hcm-pin-tooltip--stash.hcm-pin-tooltip--inventory{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important;scrollbar-width:none!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-pin-tooltip-body,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-description,.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-quest-tooltip-description{height:auto!important;max-height:none!important;overflow:visible!important;overflow-x:visible!important;overflow-y:visible!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip--inventory .hcm-tooltip-item-grid--inventory{height:auto!important;max-height:none!important;overflow:visible!important;grid-auto-rows:76px!important;align-content:start!important}'+
-    '.xrmpe-winter-map-v2 .hcm-popup:not(.hcm-popup--stash-inventory):not(.hcm-popup--note-simple) .hcm-popup-card{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)!important}'+
-    '.xrmpe-winter-map-v2 .hcm-popup:not(.hcm-popup--stash-inventory):not(.hcm-popup--note-simple) .hcm-popup-close{right:22px!important}';
-
-
-  /* XRMPE 1.4.13 — Military Stencil section headings; sentence case only. */
-  s.textContent +=
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading,.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading--anomaly{display:flex!important;align-items:center!important;gap:8px!important;margin:12px 0 9px!important;padding:0 0 8px!important;border:0!important;border-bottom:1px solid rgba(189,150,108,.28)!important;color:#c9c4b7!important;font-family:Arial,sans-serif!important;font-size:11px!important;font-weight:700!important;line-height:1.25!important;letter-spacing:.35px!important;text-transform:none!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:before{content:""!important;display:block!important;flex:0 0 3px!important;width:3px!important;height:13px!important;background:#bd966c!important;transform:skewX(-12deg)!important}';
-
-  /* XRMPE 1.4.16 — keep item icons at their native 45px size; do not upscale. */
-  s.textContent +=
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-tile--inventory .hcm-tooltip-item-image img{width:auto!important;height:auto!important;max-width:45px!important;max-height:45px!important;object-fit:contain!important}';
-
-  /* XRMPE 1.4.15 — keep the three right-aligned dots and center hover item grids. */
-  s.textContent +=
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-inventory-heading:after{content:"\\2022\\2022\\2022"!important;display:block!important;flex:0 0 auto!important;margin-left:auto!important;color:#8f8b80!important;font:8px/1 Arial,sans-serif!important;letter-spacing:3px!important;white-space:nowrap!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;align-content:start!important;gap:4px!important;width:100%!important;max-width:100%!important;margin-left:auto!important;margin-right:auto!important}'+
-    '.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory .hcm-tooltip-item-tile--inventory{width:64px!important;max-width:64px!important;flex:0 0 64px!important}'+
-    '@media(max-width:520px){.xrmpe-winter-map-v2 .hcm-pin-tooltip .hcm-tooltip-item-grid--inventory .hcm-tooltip-item-tile--inventory{width:56px!important;max-width:56px!important;flex-basis:56px!important}}';
-
-  (document.head||document.documentElement).appendChild(s);
-}
+function installGraphiteHoverStyles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 
 function readConfig(node) {
   var raw = node.textContent || node.innerText || '';
@@ -1396,12 +536,30 @@ function readConfig(node) {
   } catch(e) {}
   throw new Error('JSON конфигурации карты не удалось прочитать');
 }
+/* Stage 10.7: bounded in-memory LRU caches for reusable map assets and Wiki data. */
+function hcmCacheGet(cache,key){
+  if(!cache||!Object.prototype.hasOwnProperty.call(cache,key))return undefined;
+  var value=cache[key];delete cache[key];cache[key]=value;return value;
+}
+function hcmCacheSet(cache,key,value,maxEntries){
+  if(!cache)return value;
+  if(Object.prototype.hasOwnProperty.call(cache,key))delete cache[key];
+  cache[key]=value;
+  var limit=Math.max(1,Number(maxEntries)||64),keys=Object.keys(cache);
+  while(keys.length>limit){delete cache[keys.shift()];}
+  return value;
+}
+var HCM_CATEGORY_ICON_DATA_CACHE=Object.create(null);
+var HCM_CATEGORY_ICON_DATA_CACHE_MAX=128;
 function normalizeCategoryIcon(img) {
   if (!img || img.dataset.hcmNormalized === '1') return;
   img.addEventListener('load', function normalizeOnce() {
     if (img.dataset.hcmNormalized === '1') return;
     img.dataset.hcmNormalized = '1';
     try {
+      var originalSrc=img.currentSrc||img.src||'';
+      var cachedIcon=hcmCacheGet(HCM_CATEGORY_ICON_DATA_CACHE,originalSrc);
+      if(cachedIcon){img.src=cachedIcon;return;}
       var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
       if (!w || !h) return;
       var source = document.createElement('canvas');
@@ -1428,7 +586,9 @@ function normalizeCategoryIcon(img) {
       var scale=Math.min(25/cropW,25/cropH);
       var drawW=cropW*scale, drawH=cropH*scale;
       ctx.drawImage(img,minX,minY,cropW,cropH,(29-drawW)/2,(29-drawH)/2,drawW,drawH);
-      img.src=output.toDataURL('image/png');
+      var normalizedData=output.toDataURL('image/png');
+      hcmCacheSet(HCM_CATEGORY_ICON_DATA_CACHE,originalSrc,normalizedData,HCM_CATEGORY_ICON_DATA_CACHE_MAX);
+      img.src=normalizedData;
     } catch (e) {
       /* If the image cannot be canvas-processed, retain the original icon. */
     }
@@ -1443,6 +603,40 @@ function setFile(img, name, fallback) {
 /* Photo-only resolver: resolve local Wiki files to their final image URL and preload
    off-DOM before revealing the target. This prevents broken-image flashes while the
    Wiki API / CDN request is pending. Item/category/faction icons still use setFile(). */
+/* Shared Wiki API GET cache. Successful responses are cached briefly in memory;
+   concurrent identical requests share one Promise. Failed requests are never cached. */
+var HCM_API_RESPONSE_CACHE=Object.create(null);
+var HCM_API_RESPONSE_PENDING=Object.create(null);
+var HCM_API_RESPONSE_CACHE_MAX=80;
+function hcmApiStableKey(params){
+  var ordered={};Object.keys(params||{}).sort().forEach(function(key){ordered[key]=params[key];});
+  return JSON.stringify(ordered);
+}
+function hcmApiGetCached(params,ttl){
+  if(!window.mw||!mw.Api)return Promise.reject(new Error('MediaWiki API is unavailable'));
+  var key=hcmApiStableKey(params),now=Date.now(),cached=HCM_API_RESPONSE_CACHE[key];
+  if(cached&&cached.expiresAt>now)return Promise.resolve(cached.value);
+  if(cached)delete HCM_API_RESPONSE_CACHE[key];
+  if(HCM_API_RESPONSE_PENDING[key])return HCM_API_RESPONSE_PENDING[key];
+  var duration=Number(ttl);
+  if(!isFinite(duration)||duration<0){
+    duration=params&&params.action==='parse'?120000:90000;
+  }
+  var request;
+  try{request=new mw.Api().get(params);}catch(error){return Promise.reject(error);}
+  HCM_API_RESPONSE_PENDING[key]=Promise.resolve(request).then(function(value){
+    if(duration>0){
+      HCM_API_RESPONSE_CACHE[key]={value:value,expiresAt:Date.now()+duration};
+      var keys=Object.keys(HCM_API_RESPONSE_CACHE);
+      if(keys.length>HCM_API_RESPONSE_CACHE_MAX){
+        keys.sort(function(a,b){return HCM_API_RESPONSE_CACHE[a].expiresAt-HCM_API_RESPONSE_CACHE[b].expiresAt;});
+        while(keys.length>HCM_API_RESPONSE_CACHE_MAX){delete HCM_API_RESPONSE_CACHE[keys.shift()];}
+      }
+    }
+    return value;
+  }).then(function(value){delete HCM_API_RESPONSE_PENDING[key];return value;},function(error){delete HCM_API_RESPONSE_PENDING[key];throw error;});
+  return HCM_API_RESPONSE_PENDING[key];
+}
 var HCM_PHOTO_URL_CACHE=Object.create(null);
 var HCM_PHOTO_URL_PENDING=Object.create(null);
 function photoFileTitle(raw){return String(raw||'').replace(/^(Файл|File):/i,'').trim().replace(/_/g,' ');}
@@ -1451,18 +645,18 @@ function resolvePhotoUrl(raw){
   if(/^https?:\/\//i.test(raw))return Promise.resolve(raw);
   var title=photoFileTitle(raw);
   if(!title)return Promise.resolve('');
-  if(HCM_PHOTO_URL_CACHE[title])return Promise.resolve(HCM_PHOTO_URL_CACHE[title]);
+  var cachedPhotoUrl=hcmCacheGet(HCM_PHOTO_URL_CACHE,title);if(cachedPhotoUrl)return Promise.resolve(cachedPhotoUrl);
   if(HCM_PHOTO_URL_PENDING[title])return HCM_PHOTO_URL_PENDING[title];
   var request=Promise.resolve('');
   if(window.mw&&mw.Api){
     try{
-      request=new mw.Api().get({
+      request=hcmApiGetCached({
         action:'query',titles:'File:'+title,prop:'imageinfo',iiprop:'url',format:'json',formatversion:2
       }).then(function(result){
         var pages=result&&result.query&&result.query.pages;
         var page=Array.isArray(pages)?pages[0]:(pages&&pages[Object.keys(pages)[0]]);
         var url=page&&page.imageinfo&&page.imageinfo[0]&&page.imageinfo[0].url;
-        if(url)HCM_PHOTO_URL_CACHE[title]=url;
+        if(url)hcmCacheSet(HCM_PHOTO_URL_CACHE,title,url,256);
         return url||'';
       }).catch(function(){return '';});
     }catch(error){request=Promise.resolve('');}
@@ -1541,8 +735,37 @@ function setStashPhotoPlaceholder(node,frame,visible){
   if(frame)frame.classList.toggle('hcm-stash-photo-frame--empty',show);
 }
 
+/* Keep stash tooltip category labels independent from init()'s local helpers.
+   arrangeStashItems() is declared at module scope, so it cannot call the
+   itemCategoryLabel() helper declared inside init(). */
+function stashItemCategoryLabel(value){
+  var key=String(value||'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+  var labels={
+    OTHER:'Прочее',WEAPON:'Оружие',WEAPONS:'Оружие',GUN:'Оружие',
+    AMMO:'Боеприпасы',AMMUNITION:'Боеприпасы',
+    OUTFIT:'Броня',OUTFITS:'Броня',ARMOUR:'Броня',ARMOR:'Броня',
+    HELMET:'Шлемы',HELMETS:'Шлемы',DETECTOR:'Детекторы',DETECTORS:'Детекторы',
+    ARTIFACT:'Артефакты',ARTIFACTS:'Артефакты',ARTEFACT:'Артефакты',ARTEFACTS:'Артефакты',
+    CONSUMABLE:'Расходники',CONSUMABLES:'Расходники',SUPPLY:'Провизия',SUPPLIES:'Провизия',
+    MEDICAL:'Медикаменты',MEDICINE:'Медикаменты',MEDICAMENT:'Медикаменты',
+    ADDON:'Модули',ADDONS:'Модули',MODULE:'Модули',MODULES:'Модули',ATTACHMENT:'Модули',ATTACHMENTS:'Модули',
+    QUEST_ITEM:'Квестовые предметы',QUEST_ITEMS:'Квестовые предметы',
+    GADGET:'Снаряжение',GADGETS:'Снаряжение',TOOL:'Инструменты',TOOLS:'Инструменты',INSTRUMENT:'Инструменты',INSTRUMENTS:'Инструменты'
+  };
+  return labels[key]||String(value||'').trim();
+}
+
 function arrangeStashItems(box,catalog){
   if(!box || box.dataset.hcmStashArranged==='1')return;
+  /* Inventory content may be assembled before mounting. Resolve its hover host lazily. */
+  function getStashHoverHost(){
+    return (box.closest&&(
+      box.closest('.hcm-stash-inventory')||
+      box.closest('.hcm-popup-content--stash-inventory')||
+      box.closest('.hcm-popup-content--anomaly-inventory')||
+      box.closest('.hcm-supply-inventory')
+    ))||box;
+  }
   var content=box.querySelector('.mw-parser-output')||box;
   var items=Array.prototype.slice.call(content.querySelectorAll(':scope > .item'));
   if(!items.length){items=Array.prototype.slice.call(content.querySelectorAll('.item')).filter(function(item){return !item.parentElement.closest('.item');});}
@@ -1587,38 +810,74 @@ function arrangeStashItems(box,catalog){
     }else if(showChancePlaceholder){
       var unknownChance=el('span','t2-item-chance','—');
       unknownChance.title='Шанс выпадения не указан';
-      unknownChance.style.cssText='position:absolute;top:5px;right:6px;z-index:4;padding:1px 4px;border:1px solid rgba(170,175,170,.22);border-radius:3px;background:rgba(10,12,13,.72);color:#969b97;font-size:9px;font-weight:700;line-height:1.2;text-shadow:0 1px 3px #000;pointer-events:none;';
+      unknownChance.classList.add('t2-item-chance--unknown');
       tile.appendChild(unknownChance);
     }
-    var supplyParam=item.getAttribute('data-supply-param');if(supplyParam!==null&&supplyParam!==''){var supplyParamNumber=Number(supplyParam),supplyParamText=(isFinite(supplyParamNumber)&&supplyParamNumber>=0&&supplyParamNumber<=1)?(Math.round(supplyParamNumber*100)+'%'):String(supplyParam);var paramBadge=el('span','t2-item-chance',supplyParamText);paramBadge.setAttribute('data-xrmpe-chance-context','Шанс появления в ящике снабжения');paramBadge.removeAttribute('title');paramBadge.style.cssText='position:absolute;right:6px;bottom:5px;z-index:4;padding:1px 4px;border:1px solid rgba(189,150,108,.35);border-radius:3px;background:rgba(10,12,13,.82);color:#e4bd98;font-size:9px;font-weight:750;line-height:1.2;text-shadow:0 1px 3px #000;pointer-events:auto;cursor:help;';tile.appendChild(paramBadge);}
+    var supplyParam=item.getAttribute('data-supply-param');if(supplyParam!==null&&supplyParam!==''){var supplyParamNumber=Number(supplyParam),supplyParamText=(isFinite(supplyParamNumber)&&supplyParamNumber>=0&&supplyParamNumber<=1)?(Math.round(supplyParamNumber*100)+'%'):String(supplyParam);var paramBadge=el('span','t2-item-chance',supplyParamText);paramBadge.setAttribute('data-xrmpe-chance-context','Шанс появления в ящике снабжения');paramBadge.removeAttribute('title');paramBadge.classList.add('t2-item-chance--supply-param');tile.appendChild(paramBadge);}
     item.parentNode.removeChild(item);tile.appendChild(item);
     tile.appendChild(el('span','t2-item-name',itemName));
     function showStashItemHover(){
-      var shell=box.closest('.hcm-stash-inventory');if(!shell)return;
+      var shell=getStashHoverHost();if(!shell)return;
       /* Re-resolve at hover time: the wiki API catalog may finish loading after
          the popup was opened. Match display names, Module:Item/data aliases and IDs. */
       data=readData(item,itemName);
       if(!data||!Object.keys(data).length){var lookup=String(itemName||'').trim().toLowerCase();if(catalog[lookup])data=catalog[lookup];}
       itemName=String(data.name||data.title||data.displayName||itemName||'Предмет').trim();
-      var shellTip=shell.querySelector('.hcm-stash-hover-tooltip');if(!shellTip){shellTip=el('div','hcm-stash-hover-tooltip t2-tooltip');shellTip.setAttribute('aria-hidden','true');shell.appendChild(shellTip);}var tip=shellTip;tip.innerHTML='';
+      /* Render outside popup/inventory ancestors: several of them use overflow:hidden,
+         which clips absolutely positioned descendants regardless of z-index. */
+      var tip=document.getElementById('xrmpe-stash-item-tooltip');
+      if(!tip){tip=el('div','hcm-stash-hover-tooltip t2-tooltip');tip.id='xrmpe-stash-item-tooltip';tip.setAttribute('aria-hidden','true');(document.body||document.documentElement).appendChild(tip);}
+      tip.innerHTML='';
       var image=item.querySelector('img'),imageSrc=(data.image||data.icon_file||data.iconFile||data.icon||data.img||'');
       var hero=el('div','t2-tooltip-hero');if(image){var clone=el('img','t2-tooltip-image');clone.src=image.currentSrc||image.src;clone.alt='';hero.appendChild(clone);}else if(imageSrc){var clone2=el('img','t2-tooltip-image');clone2.alt='';setFile(clone2,imageSrc);hero.appendChild(clone2);}tip.appendChild(hero);
       var titleRow=el('div','t2-tooltip-title-row');titleRow.appendChild(el('div','t2-tooltip-name',itemName));
       var price=data.base_price!==undefined?data.base_price:(data.basePrice!==undefined?data.basePrice:(data.price!==undefined?data.price:null));
       if(price!==null&&price!==undefined&&price!=='')titleRow.appendChild(el('div','t2-tooltip-price',Number(price).toLocaleString('ru-RU')+' ₽'));tip.appendChild(titleRow);
-      var itemCategory=String(data.category||data.itemCategory||'').toUpperCase(),itemType=String(data.type||data.item_type||'').toUpperCase();
-      var typeLabel=itemCategoryLabel(itemType);if(!typeLabel||typeLabel===itemType)typeLabel=itemCategoryLabel(itemCategory);
+      var categoryRef=data.itemId||data.item_id||data.id||data.section||item.getAttribute('data-item-id')||item.getAttribute('data-id')||itemName;
+      var canonicalCategoryRecord=findCatalogRecord(categoryRef)||{};
+      var itemCategory=String(data.category||data.itemCategory||canonicalCategoryRecord.category||canonicalCategoryRecord.itemCategory||'').toUpperCase();
+      var itemType=String(data.type||data.item_type||canonicalCategoryRecord.type||canonicalCategoryRecord.itemType||'').toUpperCase();
+      var typeLabel=stashItemCategoryLabel(itemCategory);if(!typeLabel||typeLabel===itemCategory)typeLabel=stashItemCategoryLabel(itemType);
+      /* Resolve the category from the canonical item catalog when the wiki item
+         wrapper contains only an ID/name; include the general weapon category. */
       if(typeLabel)tip.appendChild(el('div','t2-tooltip-type',typeLabel));
-      var ammo=data.ammo_caliber||data.ammoCaliber||data.caliber||data.calibre||data.cartridge||'';if(Array.isArray(ammo))ammo=ammo.join(', ');if(ammo)tip.appendChild(el('div','t2-tooltip-type','КАЛИБР: '+String(ammo)));
-      var ammoCompat=data.compatible_ammo||data.compatibleAmmo||data.compatible_ammunition||data.compatibleAmmunition||[];if(typeof ammoCompat==='string')ammoCompat=ammoCompat.split(/[;,]+/).map(function(x){return x.trim();}).filter(Boolean);if(Array.isArray(ammoCompat)&&ammoCompat.length){var ammoSec=el('div','t2-tooltip-section');ammoSec.appendChild(el('div','t2-tooltip-label','Совместимые патроны'));var ammoVals=el('div','t2-tooltip-values');ammoVals.textContent=ammoCompat.map(function(a){return typeof a==='object'?(a.name||a.title||a.id||''):String(a);}).join(' · ');ammoSec.appendChild(ammoVals);tip.appendChild(ammoSec);}
+      function listValues(value){if(value===undefined||value===null||value==='')return [];if(Array.isArray(value))return value;if(typeof value==='string')return value.split(/[;,]+/).map(function(x){return x.trim();}).filter(Boolean);return [value];}
+      function findCatalogRecord(ref){
+        if(ref&&typeof ref==='object')return ref;
+        var key=String(ref||'').trim();if(!key)return null;
+        var direct=catalog[key]||catalog[key.toLowerCase()];if(direct)return direct;
+        var needle=key.toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”"']/g,'').replace(/[\s\u00a0]+/g,' ').trim();
+        var keys=Object.keys(catalog||{});
+        for(var ci=0;ci<keys.length;ci++){
+          var candidate=catalog[keys[ci]]||{};
+          var ids=[keys[ci],candidate.id,candidate.itemId,candidate.item_id,candidate.section,candidate.name,candidate.title,candidate.link].concat(Array.isArray(candidate.aliases)?candidate.aliases:[]);
+          if(ids.some(function(v){return String(v||'').toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”"']/g,'').replace(/[\s\u00a0]+/g,' ').trim()===needle;}))return candidate;
+        }
+        return null;
+      }
       var desc=data.description||data.description_ru||data.descriptionRu||data.desc||data.text||'';if(desc)tip.appendChild(el('div','t2-tooltip-description',String(desc).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()));
+      var ammoRefs=data.compatible_ammo||data.compatibleAmmo||data.compatible_ammunition||data.compatibleAmmunition||data.compatible_ammo_ids||data.compatibleAmmoIds||[];
+      var ammoItems=[];
+      listValues(ammoRefs).forEach(function(ref){var resolved=findCatalogRecord(ref);if(resolved&&(resolved.name||resolved.title))ammoItems.push(resolved);});
+      /* Older records may only expose ammunition.type_and_caliber display names. */
+      var ammunition=data.ammunition||data.ammo||{};
+      var caliberNames=listValues(ammunition.type_and_caliber||ammunition.typeAndCaliber||data.ammo_caliber||data.ammoCaliber||data.caliber||data.calibre||data.cartridge||[]);
+      if(!ammoItems.length&&caliberNames.length){caliberNames.forEach(function(name){var resolved=findCatalogRecord(name);ammoItems.push(resolved||{name:String(name)});});}
+      var ammoSeen={};ammoItems=ammoItems.filter(function(a){var key=String(a.id||a.itemId||a.item_id||a.name||a.title||'').toLowerCase();if(!key||ammoSeen[key])return false;ammoSeen[key]=true;return true;});
+      if(ammoItems.length){
+        var ammoSec=el('div','t2-tooltip-section');
+        ammoSec.appendChild(el('div','t2-tooltip-label','Используемые патроны'));
+        var ammoList=el('div','t2-tooltip-ammo-list');
+        ammoItems.forEach(function(a){var row=el('div','t2-tooltip-ammo');var icon=a.image||a.icon_file||a.iconFile||a.icon||a.img||'';if(icon){var ai=el('img','');ai.alt='';setFile(ai,icon);row.appendChild(ai);}row.appendChild(el('span','',a.name||a.title||'Патроны'));ammoList.appendChild(row);});
+        ammoSec.appendChild(ammoList);tip.appendChild(ammoSec);
+      }
       var meta=[];if(data.weight!==undefined&&data.weight!==null&&data.weight!=='')meta.push('Вес: '+String(data.weight));
-      var caliber=data.ammo_caliber||data.ammoCaliber||data.caliber||data.calibre||'';if(caliber)meta.push('Калибр: '+caliber);
       var addons=data.compatible_attachments||data.compatibleAttachments||data.compatible_addons||data.compatibleAddons||[];
       if(typeof addons==='string')addons=addons.split(/[;,]+/).map(function(x){return x.trim();}).filter(Boolean);
       if(Array.isArray(addons)&&addons.length){
-        var sec=el('div','t2-tooltip-section');
+        var sec=el('div','t2-tooltip-section t2-tooltip-module-section');
         sec.appendChild(el('div','t2-tooltip-label','Совместимые модули'));
+        var moduleList=el('div','t2-tooltip-module-list');
         addons.forEach(function(v){
           var ref=typeof v==='string'?v:(v.id||v.item_id||v.itemId||v.section||v.name||v.title||'');
           var moduleData=(typeof v==='object'&&v)?v:(catalog[ref]||catalog[String(ref).toLowerCase()]||{});
@@ -1630,16 +889,19 @@ function arrangeStashItems(box,catalog){
           var moduleIcon=moduleData.image||moduleData.icon_file||moduleData.iconFile||moduleData.icon||moduleData.img||'';
           if(moduleIcon){var moduleImg=el('img','');moduleImg.alt='';setFile(moduleImg,moduleIcon);row.appendChild(moduleImg);}
           row.appendChild(el('span','',moduleData.name||moduleData.title||(typeof v==='string'?v:ref)));
-          sec.appendChild(row);
+          moduleList.appendChild(row);
         });
-        tip.appendChild(sec);
+        if(moduleList.childNodes.length){sec.appendChild(moduleList);tip.appendChild(sec);}
       }
       if(meta.length){var bottom=el('div','t2-tooltip-bottom');bottom.appendChild(el('span','',meta.join('  ·  ')));tip.appendChild(bottom);}
-      var sr=shell.getBoundingClientRect(),tr=tile.getBoundingClientRect();tip.style.width=Math.max(220,Math.min(366,sr.width-16))+'px';tip.style.left='0px';tip.style.top='0px';tip.classList.add('is-visible');tip.setAttribute('aria-hidden','false');
-      var tw=tip.offsetWidth,th=tip.offsetHeight,left=tr.right-sr.left+12;if(left+tw>sr.width-8)left=tr.left-sr.left-tw-12;left=Math.max(8,Math.min(sr.width-tw-8,left));var top=Math.max(8,Math.min(sr.height-th-8,tr.top-sr.top));tip.style.left=left+'px';tip.style.top=top+'px';
+      var tr=tile.getBoundingClientRect(),vw=Math.max(document.documentElement.clientWidth,window.innerWidth||0),vh=Math.max(document.documentElement.clientHeight,window.innerHeight||0);
+      tip.style.width=Math.max(220,Math.min(366,vw-24))+'px';tip.style.left='8px';tip.style.top='8px';tip.classList.add('is-visible');tip.setAttribute('aria-hidden','false');
+      var tw=tip.offsetWidth,th=tip.offsetHeight,left=tr.right+12;if(left+tw>vw-8)left=tr.left-tw-12;left=Math.max(8,Math.min(vw-tw-8,left));
+      var top=tr.top;if(top+th>vh-8)top=vh-th-8;top=Math.max(8,Math.min(vh-th-8,top));
+      tip.style.left=Math.round(left)+'px';tip.style.top=Math.round(top)+'px';
     }
-    function hideStashItemHover(){var shell=box.closest('.hcm-stash-inventory'),tip=shell&&shell.querySelector('.hcm-stash-hover-tooltip');if(tip){tip.classList.remove('is-visible');tip.setAttribute('aria-hidden','true');}}
-    tile.addEventListener('mouseenter',showStashItemHover);tile.addEventListener('mouseleave',hideStashItemHover);tile.addEventListener('focus',showStashItemHover);tile.addEventListener('blur',hideStashItemHover);
+    function hideStashItemHover(){var tip=document.getElementById('xrmpe-stash-item-tooltip');if(tip){tip.classList.remove('is-visible');tip.setAttribute('aria-hidden','true');}}
+    tile.addEventListener('mouseenter',function(){xrmpePlaySound('hover');showStashItemHover();});tile.addEventListener('mouseleave',hideStashItemHover);tile.addEventListener('focus',showStashItemHover);tile.addEventListener('blur',hideStashItemHover);tile.addEventListener('click',function(){xrmpePlaySound('select');});
     grid.appendChild(tile);
   });
   for(var i=items.length;i<15;i++)grid.appendChild(el('div','hcm-stash-grid-item t2-item hcm-stash-grid-item--empty'));
@@ -1658,14 +920,13 @@ function installXrmpeChanceHover(root){
       node.id='xrmpe-global-chance-hover';
       node.setAttribute('role','tooltip');
       node.setAttribute('aria-hidden','true');
-      node.style.cssText='position:fixed;z-index:2147483647;display:block;width:max-content;max-width:min(290px,calc(100vw - 24px));min-width:190px;padding:10px 12px;border:1px solid rgba(142,151,148,.48);border-radius:5px;background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99));box-shadow:0 12px 34px rgba(0,0,0,.62);color:#d8d3c7;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .12s ease,transform .12s ease,visibility .12s;pointer-events:none;box-sizing:border-box;text-align:left;';
       document.body.appendChild(node);
     }
     return node;
   }
   function hide(){
     var node=document.getElementById('xrmpe-global-chance-hover');
-    if(node){node.style.opacity='0';node.style.visibility='hidden';node.style.transform='translateY(3px)';node.setAttribute('aria-hidden','true');}
+    if(node){node.classList.remove('is-visible');node.setAttribute('aria-hidden','true');}
     activeBadge=null;
   }
   function show(badge){
@@ -1674,11 +935,10 @@ function installXrmpeChanceHover(root){
     var node=tooltip();
     node.textContent='';
     var heading=el('div','',badge.getAttribute('data-xrmpe-chance-context')||'Шанс появления предмета');
-    heading.style.cssText='color:#eee3cf;font-size:12px;font-weight:750;line-height:1.35;letter-spacing:.01em;';
-    var detail=el('div','','Вероятность появления предмета: '+String(badge.textContent||'').trim());
-    detail.style.cssText='margin-top:5px;padding-top:7px;border-top:1px solid rgba(255,255,255,.12);color:#c0c5c2;font-size:10px;line-height:1.4;';
+    heading.className='xrmpe-global-chance-hover__heading';
+    var detail=el('div','xrmpe-global-chance-hover__detail','Вероятность появления предмета: '+String(badge.textContent||'').trim());
     node.appendChild(heading);node.appendChild(detail);
-    node.style.opacity='1';node.style.visibility='visible';node.style.transform='translateY(0)';node.setAttribute('aria-hidden','false');
+    node.classList.add('is-visible');node.setAttribute('aria-hidden','false');
     var rect=badge.getBoundingClientRect(),width=node.offsetWidth,height=node.offsetHeight;
     var left=rect.right+10;if(left+width>window.innerWidth-10)left=rect.left-width-10;
     left=Math.max(10,Math.min(window.innerWidth-width-10,left));
@@ -1701,477 +961,68 @@ function installXrmpeChanceHover(root){
   root.addEventListener('focusout',function(event){var badge=findBadge(event.target);if(badge)hide();});
 }
 
-function ensureStashInventoryStyles(){
-  if(document.getElementById('xrmpe-stash-inventory-styles'))return;
-  var style=document.createElement('style');style.id='xrmpe-stash-inventory-styles';
-  style.textContent=`
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory{width:100%!important;min-width:0!important;padding:0!important;color:#e5e6e2!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{position:relative;display:grid;grid-template-columns:minmax(480px,.92fr) minmax(0,1.08fr);grid-template-rows:minmax(0,1fr) auto;gap:18px;padding:18px;min-height:0;height:100%;box-sizing:border-box;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column{display:flex;flex-direction:column;gap:9px;min-width:0;min-height:0}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:35px;padding:6px 10px;border:0;border-top:1px solid rgba(220,225,220,.16);border-radius:0;background:linear-gradient(90deg,rgba(255,255,255,.035),rgba(255,255,255,.012) 65%,transparent);color:#bfc4bf;font-size:10px;letter-spacing:.6px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code strong{color:#e2c18e;font:600 14px/1.2 Consolas,monospace;letter-spacing:2px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{position:relative;display:flex;align-items:center;justify-content:center;flex:1;min-height:0;height:100%;overflow:hidden;border:1px solid rgba(214,220,216,.16);border-radius:9px;background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(0,0,0,.10));box-shadow:0 10px 28px rgba(0,0,0,.16),inset 0 1px rgba(255,255,255,.045)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(7,10,10,.08),transparent 24%,transparent 72%,rgba(7,10,10,.24));box-shadow:inset 0 0 24px rgba(0,0,0,.16)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{display:block;width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain;object-position:center;border-radius:8px;opacity:.91;filter:saturate(.88) contrast(1.035);cursor:zoom-in;transition:opacity .18s,filter .18s}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:hover .hcm-stash-photo{opacity:1;filter:saturate(1) contrast(1.04)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:focus-within{outline:1px solid rgba(189,150,108,.42);outline-offset:2px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{color:#777f7b;font-size:10px;letter-spacing:1px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-column{display:flex;flex-direction:column;min-width:0;min-height:0}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-head{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center;gap:11px;min-height:72px;padding:0 36px 11px 0;border-bottom:1px solid rgba(255,255,255,.13)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-category-icon{display:grid;place-items:center;width:52px;height:52px;border:1px solid rgba(255,255,255,.14);border-radius:4px;background:rgba(255,255,255,.035)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-category-icon img{display:block;width:42px;height:42px;object-fit:contain}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-category-name{color:#c39b72;font-size:9px;font-weight:750;letter-spacing:1.15px;text-transform:uppercase}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-title-line{display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px;min-width:0;margin-top:4px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-title{min-width:0;color:#f0f0eb;font-size:17px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-title-line .hcm-popup-toolbar{display:inline-flex;align-items:center;gap:2px;margin:0 0 0 3px;flex:0 0 auto}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-popup-icon-action{width:27px!important;height:27px!important;min-width:27px!important;min-height:27px!important;flex-basis:27px!important;color:rgba(232,235,229,.72)!important;background:transparent!important;border:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-popup-icon-action:hover{background:rgba(255,255,255,.09)!important;color:#fff!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-popup-icon-action.is-active{color:#d5c18e!important;opacity:1}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label{margin:12px 0 8px;color:#a9b0ab;font-size:9px;font-weight:750;letter-spacing:1.2px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;padding:2px 2px 9px;scrollbar-width:thin;scrollbar-color:#666 transparent}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-description--stash{display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;margin:0!important;padding:0!important;color:#e5e5df!important;font-size:11px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-description--stash> b:first-child{display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:110px!important;grid-auto-flow:row!important;gap:7px!important;width:100%!important;min-width:0!important;margin:0!important;padding:0!important;align-content:start!important;align-items:stretch!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:110px!important;min-width:0!important;min-height:0!important;padding:7px!important;box-sizing:border-box!important;overflow:hidden!important;border:1px solid #424541!important;border-radius:2px!important;background:rgba(20,25,26,.48)!important;color:#e0d8c8!important;transition:background .18s,border-color .18s,box-shadow .18s!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item--empty{background:rgba(20,25,26,.48)!important;border:1px solid #424541!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;padding:0!important;background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__main{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;min-height:78px!important;margin:0!important;padding:0!important;background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;margin:0!important;padding:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body>a,.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body>span{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item img{display:block!important;position:static!important;float:none!important;width:auto!important;height:auto!important;max-width:calc(100% - 18px)!important;max-height:76px!important;object-fit:contain!important;margin:0 auto!important;filter:drop-shadow(0 3px 4px rgba(0,0,0,.72))!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__superimposed{position:absolute!important;z-index:2!important;left:2px!important;top:2px!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__label{position:absolute!important;top:5px!important;left:6px!important;right:auto!important;bottom:auto!important;z-index:3!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:#e7e1d4!important;font-size:10px!important;font-weight:750!important;line-height:1.15!important;text-shadow:0 1px 3px #000!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__superimposed{position:absolute!important;top:0!important;left:0!important;right:auto!important;bottom:auto!important;width:100%!important;height:100%!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip{position:absolute;z-index:1000012;width:366px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;padding:14px 16px;border:1px solid rgba(142,151,148,.42);border-radius:5px;background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99));box-shadow:0 12px 34px rgba(0,0,0,.62);color:#d8d3c7;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility .12s}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip.is-visible{opacity:1;visibility:visible}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-hero{display:flex;justify-content:center;align-items:center;min-height:94px;padding:2px 0 8px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-hero img{display:block;width:auto;height:auto;max-width:100%;max-height:112px;object-fit:contain;filter:drop-shadow(0 3px 6px #000)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-title{font-size:14px;font-weight:750;color:#eee3cf}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-type{margin-top:5px;color:#b9c0be;font-size:10px;font-weight:700;letter-spacing:.10em;text-transform:uppercase}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-description{padding:10px 0;color:#c0c5c2;font-size:12px;line-height:1.5}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip-meta{padding-top:9px;border-top:1px solid rgba(255,255,255,.12);color:#c1c5c0;font-size:11px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,.12)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit{min-width:112px;height:34px;padding:0 16px;border:1px solid rgba(255,255,255,.18);border-radius:3px;background:rgba(255,255,255,.035);color:#d7d9d4;font-size:10px;font-weight:700;letter-spacing:1px;cursor:pointer}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit:hover{border-color:rgba(205,171,128,.65);background:rgba(255,255,255,.08);color:#fff}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-card{width:min(1400px,calc(100vw - 48px))!important;max-width:calc(100vw - 48px)!important;height:min(850px,calc(100vh - 48px))!important;max-height:calc(100vh - 48px)!important;overflow:hidden!important;border:0!important;border-radius:2px!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-close{top:8px!important;right:8px!important;width:34px!important;height:34px!important;border-radius:2px!important;background:#171a1b!important;border:1px solid rgba(196,157,99,.42)!important;color:#c9b28e!important}
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(220px,40vh) minmax(0,1fr) auto;gap:11px;padding:11px;height:100%;max-height:calc(100dvh - 48px);overflow:auto}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{min-height:220px;max-height:360px}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{min-height:0;max-height:100%;object-fit:contain}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-column{min-height:0}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{min-height:0}.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-card{width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 24px)!important}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:110px!important}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item{width:100%!important;min-width:0!important}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{position:sticky;bottom:0;background:transparent}}
-`;
-  style.textContent += `
-/* STASH V15 — trader card parity, fully transparent shell, clean photo and controls */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory{background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{background:transparent!important;border:0!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code{border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding-left:0!important;padding-right:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{border:0!important;border-radius:9px!important;background:transparent!important;box-shadow:none!important;overflow:hidden!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{border:0!important;border-radius:9px!important;object-fit:contain!important;clip-path:inset(0 round 9px)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-category-icon{border:0!important;background:transparent!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-head{padding-right:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:110px!important;gap:7px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;height:110px!important;min-height:110px!important;padding:7px!important;border:1px solid #424541!important;border-radius:2px!important;background:rgba(20,25,26,.48)!important;color:#e0d8c8!important;overflow:hidden!important;isolation:isolate!important;transition:background .18s,border-color .18s,box-shadow .18s!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:before{content:"";position:absolute;inset:1px;border:1px solid rgba(255,255,255,.035);pointer-events:none;z-index:0}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:hover{z-index:2;background:linear-gradient(145deg,#353535,#242424)!important;border-color:#999!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),0 5px 14px rgba(0,0,0,.32)!important;transform:translateY(-2px)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item{position:static!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0!important;margin:0!important;padding:0!important;background:transparent!important;overflow:visible!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__main{position:static!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;padding:0!important;background:transparent!important;overflow:visible!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body>a,.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__body>span{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item img{position:absolute!important;left:50%!important;top:calc(50% - 8px)!important;display:block!important;width:auto!important;height:auto!important;max-width:calc(100% - 18px)!important;max-height:calc(100% - 34px)!important;object-fit:contain!important;transform:translate(-50%,-50%)!important;margin:0!important;filter:drop-shadow(0 3px 4px rgba(0,0,0,.72))!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__superimposed{position:absolute!important;z-index:3!important;left:6px!important;top:5px!important;right:auto!important;bottom:auto!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .item__label{padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:#e7e1d4!important;font-size:10px!important;font-weight:750!important;line-height:1.15!important;text-shadow:0 1px 3px #000!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item .t2-item-name{position:absolute!important;left:8px!important;right:8px!important;bottom:5px!important;z-index:4!important;overflow:hidden!important;color:#d9d5c9!important;font-size:10px!important;font-weight:650!important;line-height:1.2!important;text-align:center!important;text-overflow:ellipsis!important;white-space:nowrap!important;text-shadow:0 1px 3px #000,0 0 5px #000!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item--empty{background:rgba(20,25,26,.48)!important;border:1px solid #424541!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{border-top:0!important;padding-top:10px!important;background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-close{display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-card{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:110px!important}}
-`;
-  
-style.textContent += `
-/* STASH V17: single photo surface, data-driven trader-style item tooltip and count */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory{background:transparent!important;background-image:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory:before,.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory:after,.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-popup-hero,.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-popup-image{background:none!important;background-image:none!important;content:none!important;display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column{position:relative!important;display:flex!important;flex-direction:column!important;align-self:start!important;background:transparent!important;border:0!important;box-shadow:none!important;gap:5px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column:before,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column:after{content:none!important;display:none!important;background:none!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{flex:0 0 auto!important;min-height:0!important;width:100%!important;height:auto!important;aspect-ratio:16/9!important;background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(0,0,0,.12))!important;border:0!important;border-radius:7px!important;box-shadow:0 14px 30px rgba(0,0,0,.28)!important;overflow:hidden!important;isolation:isolate!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:before{content:none!important;display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:2!important;pointer-events:none!important;border-radius:3px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.42}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{filter:saturate(.96) contrast(1.045) drop-shadow(0 7px 13px rgba(0,0,0,.22))!important}
+function ensureStashInventoryStyles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.05),transparent 22%,transparent 76%,rgba(4,7,8,.20))!important;box-shadow:inset 0 0 22px rgba(0,0,0,.14)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{position:relative!important;z-index:0!important;display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:transparent!important;opacity:.94!important;filter:saturate(.94) contrast(1.035)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code{order:0!important;flex:0 0 auto!important;min-height:27px!important;margin:0!important;padding:0 3px!important;justify-content:flex-start!important;gap:12px!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code strong{font-size:14px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label{position:relative!important;display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;margin:12px 0 8px!important;padding:10px 0 11px!important;border-top:0!important;border-bottom:0!important;color:#aaa393!important;font-size:10px!important;font-weight:750!important;letter-spacing:.12em!important;text-transform:uppercase!important}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:#343631}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-count{color:#aaa393!important;font-size:10px!important;font-weight:750!important;letter-spacing:.12em!important;text-transform:uppercase!important;white-space:nowrap!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;min-height:110px!important;height:110px!important;padding:7px!important;border:1px solid #424541!important;border-radius:2px!important;background:rgba(20,25,26,.48)!important;color:#e0d8c8!important;cursor:default!important;overflow:hidden!important;isolation:isolate!important;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item:before{content:""!important;position:absolute!important;inset:1px!important;border:1px solid rgba(255,255,255,.035)!important;pointer-events:none!important;z-index:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item:hover{z-index:2!important;background:linear-gradient(145deg,#353535,#242424)!important;border-color:#999!important;box-shadow:inset 0 0 0 1px rgba(215,174,112,.18),0 5px 14px rgba(0,0,0,.32)!important;transform:translateY(-2px)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .item{position:static!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-width:0!important;margin:0!important;padding:0!important;background:transparent!important;overflow:visible!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .item__main{position:relative!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;padding:0!important;background:transparent!important;overflow:visible!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .item__body{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item img{position:absolute!important;left:50%!important;top:calc(50% - 8px)!important;display:block!important;width:auto!important;height:auto!important;max-width:calc(100% - 18px)!important;max-height:calc(100% - 34px)!important;object-fit:contain!important;transform:translate(-50%,-50%)!important;margin:0!important;filter:drop-shadow(0 3px 4px rgba(0,0,0,.72))!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .item__label,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .item__superimposed{display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .t2-item-qty{position:absolute!important;top:5px!important;left:6px!important;z-index:4!important;padding:0!important;border:0!important;background:transparent!important;color:#e7e1d4!important;font-size:10px!important;font-weight:750!important;line-height:1.15!important;text-shadow:0 1px 3px #000!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item.t2-item .t2-item-name{position:absolute!important;left:8px!important;right:8px!important;bottom:5px!important;z-index:4!important;overflow:hidden!important;color:#d9d5c9!important;font-size:10px!important;font-weight:650!important;line-height:1.2!important;text-align:center!important;text-overflow:ellipsis!important;white-space:nowrap!important;text-shadow:0 1px 3px #000,0 0 5px #000!important;pointer-events:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item--empty{background:rgba(20,25,26,.48)!important;border:1px solid #424541!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip.t2-tooltip{position:absolute!important;z-index:1000010!important;width:366px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;padding:14px 16px;border:1px solid rgba(142,151,148,.42);border-radius:5px;background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99));box-shadow:0 12px 34px rgba(0,0,0,.62);color:#d8d3c7;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility .12s}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip.t2-tooltip.is-visible{opacity:1!important;visibility:visible!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-hero{display:flex;justify-content:center;align-items:center;min-height:94px;padding:2px 0 8px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-image{display:block;width:auto;height:auto;max-width:100%;max-height:112px;object-fit:contain;align-self:center;filter:drop-shadow(0 3px 6px #000)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-name{font-size:14px;font-weight:750;color:#eee3cf}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-type{margin-top:5px;color:#b9c0be;font-size:10px;font-weight:700;letter-spacing:.10em;text-transform:uppercase}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-description{padding:10px 0;color:#c0c5c2;font-size:12px;line-height:1.5}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-price{flex:0 0 auto;color:#e5d5b8;font-size:13px;font-weight:750;white-space:nowrap}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-section{padding:10px 0;border-top:1px solid rgba(255,255,255,.12)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-label{margin-bottom:7px;color:#b9c2c0;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.12em}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-values{color:#d0ccc1;font-size:10px;line-height:1.45}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-bottom{display:flex;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);color:#c1c5c0;font-size:11px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{grid-template-rows:minmax(0,1fr) auto!important;align-content:stretch!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{position:relative!important;right:auto!important;bottom:auto!important;z-index:8!important;grid-column:1/-1!important;grid-row:2!important;display:flex!important;justify-content:flex-end!important;align-items:center!important;min-height:48px!important;margin:10px 0 0!important;padding:8px 0 0!important;border:0!important;background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit{min-width:112px!important;height:34px!important}
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{grid-template-rows:minmax(220px,40vh) minmax(0,1fr) auto!important}.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{position:relative!important;grid-row:3!important;margin-top:8px!important}}
-`;
-style.textContent += `
-/* STASH TOOLTIP PARITY — module rows match trader hover cards */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-module{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:7px;padding:7px 11px;border:1px solid rgba(190,166,126,.30);border-radius:4px;background:linear-gradient(110deg,rgba(95,83,65,.20),rgba(31,36,35,.62));box-shadow:inset 0 1px rgba(255,255,255,.035);color:#d8d5cc;font-size:11px}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-module img{width:34px;height:34px;flex:0 0 34px;object-fit:contain;padding:3px;border:1px solid rgba(255,255,255,.08);border-radius:3px;background:rgba(0,0,0,.24);filter:drop-shadow(0 2px 3px #000)}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-hover-tooltip .t2-tooltip-module span{font-size:12px;line-height:1.35;color:#e0ddd4}
-/* Keep stash-only exit hover animation in the map's warning-red interaction language. */
-@keyframes hcmStashExitPulse{0%,100%{box-shadow:0 0 0 rgba(191,54,48,0);text-shadow:0 0 0 rgba(255,70,60,0)}50%{box-shadow:0 0 13px rgba(191,54,48,.22);text-shadow:0 0 8px rgba(255,70,60,.35)}}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{bottom:auto!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit{transition:color .18s,border-color .18s,background .18s,box-shadow .18s!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit:hover{border-color:rgba(203,57,50,.85)!important;background:rgba(120,24,22,.20)!important;color:#fff!important;animation:hcmStashExitPulse 1.15s ease-in-out infinite!important;box-shadow:0 0 12px rgba(191,54,48,.18)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column{gap:7px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{flex:0 0 auto!important;aspect-ratio:16/9!important;min-height:0!important;max-height:none!important;background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(0,0,0,.12))!important;border:0!important;border-radius:7px!important;box-shadow:0 14px 30px rgba(0,0,0,.28)!important;overflow:hidden!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{border-radius:9px!important;clip-path:inset(0 round 9px)!important}
+function ensureAnomalyInventoryStyles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 
-/* v1.1.1 — unified inventory exit controls and stash screenshot layout */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit:before,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit:after,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-exit:before,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-exit:after{content:none!important;display:none!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-exit-icon{display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{padding-top:8px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-exit{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:0!important;min-width:112px!important;height:34px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:2!important;pointer-events:none!important;border-radius:3px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.42}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{filter:saturate(.96) contrast(1.045) drop-shadow(0 7px 13px rgba(0,0,0,.22))!important}
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{aspect-ratio:16/9!important;min-height:180px!important;max-height:42vh!important}.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-footer{margin-top:10px!important;min-height:64px!important;padding-top:12px!important}}
-
-@media(max-width:700px){.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{bottom:auto!important}}
-`;
-
-/* v1.1.5 — fixed 3x5 inventory window.
-   The popup card now provides a definite height chain down to the item viewport.
-   The viewport is capped at exactly five 110px rows plus four 7px gaps (578px). */
-style.textContent += `
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-card{
-  display:flex!important;
-  flex-direction:column!important;
-  min-height:0!important;
-  height:min(850px,calc(100vh - 48px))!important;
-  max-height:calc(100vh - 48px)!important;
-  overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-content--stash-inventory{
-  display:block!important;
-  flex:1 1 0%!important;
-  width:100%!important;
-  height:auto!important;
-  min-height:0!important;
-  max-height:100%!important;
-  overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{
-  display:grid!important;
-  grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)!important;
-  grid-template-rows:minmax(0,1fr) auto!important;
-  width:100%!important;
-  height:100%!important;
-  min-height:0!important;
-  max-height:100%!important;
-  overflow:hidden!important;
-  box-sizing:border-box!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-column,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-column{
-  min-height:0!important;
-  max-height:100%!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-column{
-  display:flex!important;
-  flex-direction:column!important;
-  height:100%!important;
-  overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-head,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-label{
-  flex:0 0 auto!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{
-  display:block!important;
-  flex:1 1 578px!important;
-  height:578px!important;
-  min-height:0!important;
-  max-height:578px!important;
-  overflow-x:hidden!important;
-  overflow-y:auto!important;
-  overscroll-behavior:contain!important;
-  scrollbar-width:thin!important;
-  scrollbar-color:rgba(150,155,150,.72) rgba(255,255,255,.025)!important;
-  box-sizing:border-box!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport::-webkit-scrollbar{width:7px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport::-webkit-scrollbar-track{background:rgba(255,255,255,.025)!important;border-radius:5px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport::-webkit-scrollbar-thumb{background:rgba(150,155,150,.55)!important;border:1px solid rgba(10,12,13,.65)!important;border-radius:5px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport .hcm-description--stash{
-  display:block!important;
-  width:100%!important;
-  height:auto!important;
-  min-height:0!important;
-  overflow:visible!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport .hcm-stash-grid{
-  display:grid!important;
-  grid-template-columns:repeat(3,minmax(0,1fr))!important;
-  grid-auto-rows:110px!important;
-  grid-auto-flow:row!important;
-  gap:7px!important;
-  height:auto!important;
-  min-height:0!important;
-  max-height:none!important;
-  overflow:visible!important;
-  align-content:start!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item{
-  height:110px!important;
-  min-height:110px!important;
-  max-height:110px!important;
-}
-@media(max-width:700px){
-  .xrmpe-winter-map-v2 .hcm-popup.hcm-popup--stash-inventory .hcm-popup-card{
-    width:calc(100vw - 20px)!important;
-    max-width:calc(100vw - 20px)!important;
-    height:calc(100dvh - 24px)!important;
-    max-height:calc(100dvh - 24px)!important;
+/* Stage 11: release observers owned by transient popup/pin DOM before it is rebuilt or hidden. */
+function disconnectXrmpeTransientObservers(node){
+  if(!node||node.nodeType!==1)return;
+  var observerProps=['__hcmQuestHeadingObserver','__hcmImageObserver','__hcmStashCountObserver','__hcmAxisObserver'];
+  function disconnect(target){
+    observerProps.forEach(function(prop){
+      var observer=target[prop];
+      if(observer&&typeof observer.disconnect==='function')observer.disconnect();
+      if(observer)target[prop]=null;
+    });
   }
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory{
-    grid-template-columns:minmax(0,1fr)!important;
-    grid-template-rows:minmax(180px,32vh) minmax(0,1fr) auto!important;
-    height:100%!important;
-    min-height:0!important;
-    max-height:100%!important;
-    overflow:hidden!important;
-  }
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-inventory-column{
-    grid-column:1!important;
-    grid-row:2!important;
-    min-height:0!important;
-    height:100%!important;
-  }
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{
-    flex:1 1 578px!important;
-    height:578px!important;
-    min-height:0!important;
-    max-height:578px!important;
-  }
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-footer{
-    grid-column:1!important;
-    grid-row:3!important;
-  }
-}
-`;
-
-/* v1.1.6 — correct tile box sizing and reveal the next row.
-   Each tile's padding and border are included inside its 110px grid track.
-   The viewport shows five complete rows plus a 24px preview of row six. */
-style.textContent += `
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{
-  grid-template-columns:repeat(3,minmax(0,1fr))!important;
-  grid-auto-rows:110px!important;
-  gap:7px!important;
-  align-content:start!important;
-  align-items:stretch!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item{
-  box-sizing:border-box!important;
-  width:100%!important;
-  height:110px!important;
-  min-height:110px!important;
-  max-height:110px!important;
-  margin:0!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{
-  flex:0 0 602px!important;
-  height:602px!important;
-  min-height:602px!important;
-  max-height:602px!important;
-  overflow-x:hidden!important;
-  overflow-y:auto!important;
-  padding:0 0 2px!important;
-  box-sizing:border-box!important;
-  scrollbar-gutter:stable!important;
-}
-@media(max-width:700px){
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{
-    flex:0 0 602px!important;
-    height:602px!important;
-    min-height:602px!important;
-    max-height:602px!important;
-  }
-}
-`;
-
-/* v1.1.7 — trader-like inventory tile interaction without clipping.
-   Preserve the lift animation and selected-card treatment used by the trader UI.
-   A small viewport inset gives the first row room to lift without clipping. */
-style.textContent += `
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-items-viewport{
-  padding:5px 3px 4px!important;
-  overflow-x:hidden!important;
-  overflow-y:auto!important;
-  isolation:isolate!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid{
-  position:relative!important;
-  overflow:visible!important;
-  isolation:isolate!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty){
-  position:relative!important;
-  z-index:1!important;
-  overflow:visible!important;
-  isolation:isolate!important;
-  cursor:pointer!important;
-  transition:background .18s,border-color .18s,box-shadow .18s,transform .18s!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty):hover,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty):focus-visible{
-  z-index:20!important;
-  background:linear-gradient(145deg,#353535,#242424)!important;
-  border-color:#999!important;
-  box-shadow:inset 0 0 0 1px rgba(215,174,112,.18),0 5px 14px rgba(0,0,0,.32)!important;
-  transform:translateY(-2px)!important;
-  outline:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty).is-selected{
-  z-index:3!important;
-  background:linear-gradient(145deg,#414141,#292929)!important;
-  border-color:#b0b0b0!important;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 1px rgba(255,255,255,.08)!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty).is-selected:hover{
-  z-index:20!important;
-  border-color:#b0b0b0!important;
-  background:linear-gradient(145deg,#414141,#292929)!important;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 5px 14px rgba(0,0,0,.32)!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-grid-item:not(.hcm-stash-grid-item--empty) img{
-  pointer-events:none!important;
-}
-/* Supply crate only: its selectors use vertical space, so the item viewport must flex and scroll within the remaining height. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory{
-  grid-template-rows:minmax(0,1fr) auto!important;min-height:0!important;height:100%!important;max-height:100%!important;overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-inventory-column{
-  display:flex!important;flex-direction:column!important;min-height:0!important;height:100%!important;max-height:100%!important;overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-controls{
-  flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-items-viewport{
-  display:block!important;flex:1 1 0%!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;
-  overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;touch-action:pan-y!important;
-  scrollbar-width:thin!important;scrollbar-color:rgba(150,155,150,.72) rgba(255,255,255,.025)!important;box-sizing:border-box!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport::-webkit-scrollbar{width:7px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport::-webkit-scrollbar-thumb{background:rgba(150,155,150,.55)!important;border:1px solid rgba(10,12,13,.65)!important;border-radius:5px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport .hcm-description--stash{height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
-@media(max-width:700px){
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(150px,27vh) minmax(0,1fr) auto!important;}
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-photo-column{grid-column:1!important;grid-row:1!important;min-height:0!important;}
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-inventory-column{grid-column:1!important;grid-row:2!important;min-height:0!important;}
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-stash-footer{grid-column:1!important;grid-row:3!important;}
-  .xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-inventory .hcm-supply-items-viewport{flex:1 1 0%!important;height:auto!important;min-height:0!important;max-height:none!important;}
-}
-`;
-style.textContent += `
-/* XRMPE PHOTO FRAME 1.1.8 — authoritative stash / supply photo clipping */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame{
-  position:relative!important;overflow:hidden!important;isolation:isolate!important;
-  border-radius:9px!important;clip-path:inset(0 round 9px)!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:before{
-  content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:4!important;
-  pointer-events:none!important;border-radius:3px!important;
-  background:
-    linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;
-  opacity:.46;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame:after{
-  content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:3!important;
-  border-radius:inherit!important;pointer-events:none!important;
-  background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.18))!important;
-  box-shadow:inset 0 0 20px rgba(0,0,0,.12)!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{
-  position:relative!important;z-index:0!important;display:block!important;width:100%!important;height:100%!important;
-  max-width:100%!important;max-height:100%!important;object-position:center!important;
-  border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;
-}
-`;
-  style.textContent += `
-/* XRMPE 1.1.9 — authoritative inventory photo frame and container metadata */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important;flex:0 0 auto!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-label{color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory{position:relative!important;flex:0 0 auto!important;width:100%!important;min-height:0!important;aspect-ratio:16/9!important;height:auto!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip{position:absolute!important;inset:0!important;z-index:0!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory .hcm-stash-photo{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;border:0!important;border-radius:0!important;clip-path:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description{flex:0 0 auto!important;max-height:190px!important;overflow:auto!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
-`;
-  (document.head||document.documentElement).appendChild(style);
+  disconnect(node);
+  if(node.querySelectorAll)node.querySelectorAll('*').forEach(disconnect);
 }
 
-function ensureAnomalyInventoryStyles(){
-  if(document.getElementById('xrmpe-anomaly-inventory-styles'))return;
-  var style=document.createElement('style');style.id='xrmpe-anomaly-inventory-styles';
-  style.textContent=`
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory{background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory{grid-template-columns:minmax(420px,.92fr) minmax(0,1.08fr)!important;background:transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-column{gap:10px!important;overflow:hidden!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-photo-label{flex:0 0 auto;color:#aaa99f;font-size:9px;font-weight:750;letter-spacing:1.15px;text-transform:uppercase}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-frame{position:relative!important;min-height:180px!important;border:0!important;border-radius:9px!important;overflow:hidden!important;isolation:isolate!important;clip-path:inset(0 round 9px)!important;background:transparent!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo{object-fit:contain!important;opacity:.94!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description{flex:0 0 auto;max-height:190px;overflow:auto;padding:10px 12px 2px;border-top:1px solid rgba(220,225,220,.13);background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%);scrollbar-width:thin;scrollbar-color:rgba(150,155,150,.45) transparent}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-label{margin-bottom:7px;color:#c39b72;font-size:9px;font-weight:750;letter-spacing:1.15px;text-transform:uppercase}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text{color:#c6c8c1;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text .hcm-description{margin:0!important;padding:0!important;color:inherit!important;font-size:inherit!important;line-height:inherit!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description-text:empty:after{content:'Описание не добавлено.';color:#777f7b}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory-label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-items-viewport{padding-top:2px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-grid-item--empty{opacity:.72}
-.xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-grid-item .t2-item-chance{font-variant-numeric:tabular-nums}
-@media(max-width:700px){
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(240px,1fr) auto!important;gap:12px!important;padding:12px!important;overflow:auto!important}
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-column{grid-column:1!important;grid-row:1!important;min-height:0!important;overflow:visible!important}
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-photo-frame{height:clamp(150px,28vh,245px)!important;min-height:150px!important;max-height:245px!important;flex:0 0 clamp(150px,28vh,245px)!important}
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-anomaly-description{max-height:130px!important}
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-inventory-column{grid-column:1!important;grid-row:2!important;min-height:240px!important}
- .xrmpe-winter-map-v2 .hcm-popup-content--anomaly-inventory .hcm-stash-footer{grid-column:1!important;grid-row:3!important}
-}
-`;
-  (document.head||document.documentElement).appendChild(style);
+function formatCharacterQuestHeadings(descriptionNode){
+  if(!descriptionNode)return;
+  var editSelector='.mw-editsection,.mw-editsection-like,.editsection,a[href*="action=edit"],a[title*="Редактировать"],a[title*="Edit"]';
+  function cleanEditControls(scope){
+    if(!scope||!scope.querySelectorAll)return;
+    scope.querySelectorAll(editSelector).forEach(function(control){control.remove();});
+  }
+  function normalizedText(node){
+    if(!node)return '';
+    var headline=node.querySelector&&node.querySelector('.mw-headline');
+    var text=headline?headline.textContent:node.textContent;
+    return String(text||'').replace(/\[[^\]]*править[^\]]*\]/ig,'').replace(/\s+/g,' ').trim();
+  }
+  function apply(){
+    var candidates=descriptionNode.querySelectorAll('.mw-heading,h1,h2,h3,h4,h5,h6,.mw-headline');
+    candidates.forEach(function(candidate){
+      var label=normalizedText(candidate);
+      if(!/^задания$/i.test(label))return;
+      var wrapper=candidate.closest&&candidate.closest('.mw-heading');
+      var heading=candidate.matches&&candidate.matches('h1,h2,h3,h4,h5,h6')?candidate:(wrapper&&wrapper.querySelector('h1,h2,h3,h4,h5,h6'));
+      if(!heading&&candidate.classList&&candidate.classList.contains('mw-headline'))heading=candidate.closest('h1,h2,h3,h4,h5,h6');
+      if(!heading)return;
+      heading.classList.add('hcm-character-quest-heading');
+      if(wrapper)wrapper.classList.add('hcm-character-quest-heading-wrap');
+      /* MediaWiki may place edit controls inside the heading or beside it in its wrapper. */
+      cleanEditControls(heading);
+      if(wrapper)cleanEditControls(wrapper);
+      /* Older parser skins sometimes put the edit link next to the heading without .mw-heading. */
+      if(!wrapper){
+        [heading.previousElementSibling,heading.nextElementSibling].forEach(function(sibling){
+          if(!sibling)return;
+          if(sibling.matches&&sibling.matches(editSelector)){sibling.remove();return;}
+          if(sibling.querySelectorAll)sibling.querySelectorAll(editSelector).forEach(function(control){control.remove();});
+        });
+      }
+    });
+  }
+  apply();
+  if(window.MutationObserver&&!descriptionNode.__hcmQuestHeadingObserver){
+    var observer=new MutationObserver(apply);
+    observer.observe(descriptionNode,{childList:true,subtree:true});
+    descriptionNode.__hcmQuestHeadingObserver=observer;
+  }
 }
 
 function parseDescription(raw, stashMode, catalog) {
@@ -2201,7 +1052,7 @@ function parseDescription(raw, stashMode, catalog) {
         box.appendChild(localWrap);arrangeStashItems(box,catalog);
       }else box.textContent=fallback;
     }else box.textContent=fallback;
-    var parseRequest=new mw.Api().get({action:'parse',text:text,contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'});
+    var parseRequest=hcmApiGetCached({action:'parse',text:text,contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'});
     parseRequest.then(function(r){
       if(!r||!r.parse||!r.parse.text)return;
       var d=new DOMParser().parseFromString(r.parse.text,'text/html');
@@ -2222,34 +1073,7 @@ function parseDescription(raw, stashMode, catalog) {
 }
 /* XRMPE page-refresh startup loader. Scoped to one uniquely named overlay so it cannot
    collide with marker, popup, inventory or editor styles. */
-function ensureMapStartupLoaderStyles(){
-  if(document.getElementById('xrmpe-map-startup-loader-styles'))return;
-  var style=document.createElement('style');
-  style.id='xrmpe-map-startup-loader-styles';
-  style.textContent=`
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader{
-  position:absolute;inset:0;z-index:2147483000;display:grid;place-items:center;
-  overflow:hidden;background:radial-gradient(ellipse at 50% 42%,rgba(35,42,42,.96),rgba(12,15,16,.985) 58%,#090b0c 100%);
-  color:#e7e5df;opacity:1;visibility:visible;transition:opacity .28s ease,visibility .28s ease;
-}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader.is-leaving{opacity:0;visibility:hidden;pointer-events:none;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__content{width:min(340px,calc(100% - 44px));display:flex;flex-direction:column;align-items:center;text-align:center;gap:15px;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__mark{position:relative;width:58px;height:58px;display:grid;place-items:center;border:1px solid rgba(190,151,108,.34);transform:rotate(45deg);}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__mark:before{content:"";position:absolute;inset:7px;border:1px solid rgba(190,151,108,.20);}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross{width:24px;height:24px;position:relative;transform:rotate(-45deg);}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:before,.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:after{content:"";position:absolute;background:#c49a68;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:before{left:11px;top:0;width:1px;height:24px;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__cross:after{left:0;top:11px;width:24px;height:1px;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__title{font:800 11px/1.3 Inter,Arial,sans-serif;letter-spacing:2.1px;color:#e5e2da;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__subtitle{font:650 8px/1.4 Inter,Arial,sans-serif;letter-spacing:1.55px;color:#8f918d;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track{position:relative;width:min(230px,100%);height:2px;overflow:hidden;background:rgba(255,255,255,.10);}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track:after{content:"";position:absolute;top:0;left:-42%;width:42%;height:100%;background:linear-gradient(90deg,transparent,#c49a68,transparent);animation:xrmpeMapStartupSweep 1.35s ease-in-out infinite;}
-.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__foot{font:650 7px/1.3 Consolas,monospace;letter-spacing:1.35px;color:rgba(196,154,104,.58);}
-@keyframes xrmpeMapStartupSweep{0%{left:-42%}100%{left:100%}}
-@media(prefers-reduced-motion:reduce){.xrmpe-winter-map-v2 .xrmpe-map-startup-loader__track:after{animation-duration:3.5s}.xrmpe-winter-map-v2 .xrmpe-map-startup-loader{transition:none}}
-`;
-  (document.head||document.documentElement).appendChild(style);
-}
+function ensureMapStartupLoaderStyles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 function createMapStartupLoader(root){
   ensureMapStartupLoaderStyles();
   var overlay=document.createElement('div');
@@ -2303,10 +1127,62 @@ function init(root) {
   installXrmpeChanceHover(root);
   var dataNode=root.querySelector('.xw-map-data');if(!dataNode)return;
   var data;try{data=readConfig(dataNode);dataNode.hidden=true;dataNode.setAttribute('aria-hidden','true');}catch(e){root.innerHTML='<div class="hcm-load-error">FIELD ATLAS: не удалось прочитать JSON конфигурацию карты.<br><small>Проверьте содержимое блока .xw-map-data.</small></div>';return;}
+  /* Stage 10.5: keep page-level listeners and observers owned by this map instance. */
+  var lifecycleCleanups=[];
+  var lifecycleDisposed=false;
+  var mapResizeObserver=null;
+  var fitFrame=0;
+  var linkedFocusFrame=0;
+  function trackLifecycleCleanup(cleanup){if(typeof cleanup==='function')lifecycleCleanups.push(cleanup);return cleanup;}
+  function listenLifecycle(target,type,handler,options){
+    target.addEventListener(type,handler,options);
+    trackLifecycleCleanup(function(){target.removeEventListener(type,handler,options);});
+  }
+  function disposeMapLifecycle(){
+    if(lifecycleDisposed)return;
+    lifecycleDisposed=true;
+    if(fitFrame)window.cancelAnimationFrame(fitFrame);
+    if(linkedFocusFrame)window.cancelAnimationFrame(linkedFocusFrame);
+    if(typeof cancelZoomAnimation==='function')cancelZoomAnimation();
+    if(dragFrame){window.cancelAnimationFrame(dragFrame);dragFrame=0;}
+    drag=null;dragPoint=null;
+    if(mapResizeObserver){mapResizeObserver.disconnect();mapResizeObserver=null;}
+    for(var cleanupIndex=lifecycleCleanups.length-1;cleanupIndex>=0;cleanupIndex--){
+      try{lifecycleCleanups[cleanupIndex]();}catch(cleanupError){}
+    }
+    lifecycleCleanups.length=0;
+    if(root.__hcmDispose===disposeMapLifecycle)delete root.__hcmDispose;
+    if(root.__hcmLifecycleObserver){root.__hcmLifecycleObserver.disconnect();delete root.__hcmLifecycleObserver;}
+    if(root.__hcmEditorContext)delete root.__hcmEditorContext;
+  }
+  root.__hcmDispose=disposeMapLifecycle;
+  if(window.MutationObserver&&document.documentElement){
+    var rootLifecycleObserver=new MutationObserver(function(){if(!root.isConnected)disposeMapLifecycle();});
+    root.__hcmLifecycleObserver=rootLifecycleObserver;
+    rootLifecycleObserver.observe(document.documentElement,{childList:true,subtree:true});
+  }
   var hideStartupLoader=createMapStartupLoader(root);
   var itemCatalog={};
   var itemCatalogNode=root.querySelector('#xrmpe-item-database');
   if(itemCatalogNode){try{itemCatalog=JSON.parse(itemCatalogNode.getAttribute('data-json')||'{}')||{};}catch(itemDbError){itemCatalog={};}}
+  /* Shared display labels for canonical item categories and item types.
+     Keep source values (for example OTHER) unchanged in Module:Item/data. */
+  function itemCategoryLabel(value){
+    var key=String(value||'').trim().toUpperCase().replace(/[\s-]+/g,'_');
+    var labels={
+      OTHER:'Прочее',WEAPON:'Оружие',WEAPONS:'Оружие',GUN:'Оружие',
+      AMMO:'Боеприпасы',AMMUNITION:'Боеприпасы',
+      OUTFIT:'Броня',OUTFITS:'Броня',ARMOUR:'Броня',ARMOR:'Броня',
+      HELMET:'Шлемы',HELMETS:'Шлемы',DETECTOR:'Детекторы',DETECTORS:'Детекторы',
+      ARTIFACT:'Артефакты',ARTIFACTS:'Артефакты',ARTEFACT:'Артефакты',ARTEFACTS:'Артефакты',
+      CONSUMABLE:'Расходники',CONSUMABLES:'Расходники',SUPPLY:'Провизия',SUPPLIES:'Провизия',
+      MEDICAL:'Медикаменты',MEDICINE:'Медикаменты',MEDICAMENT:'Медикаменты',
+      ADDON:'Модули',ADDONS:'Модули',MODULE:'Модули',MODULES:'Модули',ATTACHMENT:'Модули',ATTACHMENTS:'Модули',
+      QUEST_ITEM:'Квестовые предметы',QUEST_ITEMS:'Квестовые предметы',
+      GADGET:'Снаряжение',GADGETS:'Снаряжение',TOOL:'Инструменты',TOOLS:'Инструменты',INSTRUMENT:'Инструменты',INSTRUMENTS:'Инструменты'
+    };
+    return labels[key]||String(value||'').trim();
+  }
   /* Load the canonical wiki item database when it is not embedded in the map.
      The catalog object is mutated in place so already-created stash tiles can
      resolve their item records on the next hover without rebuilding the map. */
@@ -2317,6 +1193,7 @@ function init(root) {
     function listField(block,key){var rx=new RegExp('(?:^|\\n)\\s*'+key+'\\s*=\\s*\\{([\\s\\S]*?)\\}','m'),z=rx.exec(block);if(!z)return [];var vals=[],itemRe=/['"]((?:\\.|[^'"\\])*)['"]/g,q;while((q=itemRe.exec(z[1])))vals.push(unquote(q[1]));return vals;}
     while((m=re.exec(source))){var start=re.lastIndex,depth=1,quote='',esc=false,i=start;for(;i<source.length&&depth;i++){var ch=source[i];if(quote){if(esc)esc=false;else if(ch==='\\')esc=true;else if(ch===quote)quote='';continue;}if(ch==="'"||ch==='"'){quote=ch;continue;}if(ch==='{')depth++;else if(ch==='}')depth--;}var b=source.slice(start,i-1),id=m[1];
       var rec={id:id,name:stringField(b,'name'),weight:stringField(b,'weight'),description:stringField(b,'description'),base_price:(/\bbase_price\s*=\s*(\d+(?:\.\d+)?)/.exec(b)||[])[1],icon_file:stringField(b,'icon_file')||stringField(b,'icon'),category:stringField(b,'category'),type:stringField(b,'type'),aliases:listField(b,'aliases'),link:stringField(b,'link'),compatible_attachments:listField(b,'compatible_attachments')};
+      rec.compatible_ammo=listField(b,'compatible_ammo');
       var ammoBlock=/\bammunition\s*=\s*\{([\s\S]*?)\n\s*\}/.exec(b);if(ammoBlock){var calib=/type_and_caliber\s*=\s*\{([\s\S]*?)\}/.exec(ammoBlock[1]);if(calib){rec.ammo_caliber=(calib[1].match(/['"]((?:\\.|[^'"\\])*)['"]/g)||[]).map(function(x){return unquote(x.slice(1,-1));});}}
       if(rec.base_price!==undefined)rec.base_price=Number(rec.base_price);if(rec.ammo_caliber&&rec.ammo_caliber.length===1)rec.ammo_caliber=rec.ammo_caliber[0];
       out[id]=rec;[id,rec.name,rec.link].concat(rec.aliases).forEach(function(alias){if(alias)out[String(alias).trim().toLowerCase()]=rec;});re.lastIndex=i;
@@ -2342,7 +1219,7 @@ function init(root) {
   function loadCanonicalItemCatalog(){
     if(itemCatalogLoadStarted)return itemCatalogLoadPromise||Promise.resolve(itemCatalog);
     if(!window.mw||!mw.Api)return Promise.resolve(itemCatalog);itemCatalogLoadStarted=true;
-    itemCatalogLoadPromise=new mw.Api().get({action:'query',prop:'revisions',titles:'Module:Item/data',rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(r){
+    itemCatalogLoadPromise=hcmApiGetCached({action:'query',prop:'revisions',titles:'Module:Item/data',rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(r){
       var page=r&&r.query&&r.query.pages&&r.query.pages[0],rev=page&&page.revisions&&page.revisions[0],src=rev&&(rev.slots&&rev.slots.main&&(rev.slots.main.content||rev.slots.main['*'])||rev.content||rev['*']);
       if(typeof src!=='string')throw new Error('Module:Item/data content is unavailable');
       var parsed=parseItemDataModule(src);Object.keys(parsed).forEach(function(k){itemCatalog[k]=parsed[k];});
@@ -2353,7 +1230,8 @@ function init(root) {
     }).catch(function(err){root.dataset.hcmItemCatalogError=String(err&&err.message||err);if(window.console&&console.warn)console.warn('[XRMPE] Item database could not be loaded',err);return itemCatalog;});
     return itemCatalogLoadPromise;
   }
-  loadCanonicalItemCatalog();
+  /* Canonical item data is intentionally lazy: ordinary map startup does not need
+     the full Module:Item/data request. Inventory/supply views request it on demand. */
   if(!data||!Array.isArray(data.markers))return;
   /* Old map pages may still contain legacy category ids. Normalize them before rendering. */
   var CATEGORY_ID_ALIASES={item_box:'storage_crate',loot_chest:'storage_crate',storage_crate:'storage_crate'};
@@ -2393,6 +1271,7 @@ function init(root) {
   data.categories=cats;
   window.XRMPE_MAP_CATEGORY_DEFS=cats;
   root.dataset.hcmReady='1';
+  trackLifecycleCleanup(function(){delete root.dataset.hcmReady;});
   /* Move the map root out of Fandom's article/header stacking contexts.
      A high z-index alone cannot escape a transformed/isolated parent. */
   var originalParent=root.parentNode, originalNext=root.nextSibling, placeholder=document.createComment('XRMPE map position');
@@ -2400,6 +1279,13 @@ function init(root) {
   if (root.parentNode !== document.body) document.body.appendChild(root);
   root.classList.add('hcm-map-root-portal');
   var markers=data.markers, mapId=(data.mapImage||'map').replace(/[^\w-]/g,'_');
+  var requestedMarkerId='';try{requestedMarkerId=new URL(window.location.href).searchParams.get('marker')||'';}catch(markerUrlError){}
+  var linkedMarker=null;
+  if(requestedMarkerId){
+    var linkedMatches=markers.filter(function(m){return m&&m.id!==undefined&&m.id!==null&&String(m.id)===String(requestedMarkerId);});
+    if(linkedMatches.length===1)linkedMarker=linkedMatches[0];
+    else if(linkedMatches.length>1&&window.console&&console.warn)console.warn('[XRMPE] Marker link ID is ambiguous:',requestedMarkerId);
+  }
   var storeKey='xrmpe-mapgenie-progress-'+mapId, favKey='xrmpe-mapgenie-favorites-'+mapId;
   function read(k){try{return JSON.parse(localStorage.getItem(k)||'{}')||{};}catch(e){return {};}}
   var found=read(storeKey), favorites=read(favKey), active={}, collapsedGroups={}, query='', scale=0.56, tx=0, ty=0, drag=null, dragFrame=0, dragPoint=null, selected=null, hasInitialFit=false, focusedMarker=null, isExpanded=true, pinNodes=[], zoomFrame=0, zoomTarget=null;
@@ -2409,6 +1295,8 @@ function init(root) {
   function saveView(){try{localStorage.setItem(viewKey,JSON.stringify({scale:scale,tx:tx,ty:ty}));}catch(e){}}
   cats.forEach(function(c){active[String(c.id)]=true;});
   try{var savedActive=JSON.parse(localStorage.getItem('xrmpe-mapgenie-filters-'+mapId)||'null');if(savedActive)cats.forEach(function(c){if(typeof savedActive[c.id]==='boolean')active[c.id]=savedActive[c.id];});}catch(e){}
+  /* A direct marker link must make its own category visible, without hiding other markers. */
+  if(linkedMarker)active[String(linkedMarker.categoryId)]=true;
   function saveFilters(){try{localStorage.setItem('xrmpe-mapgenie-filters-'+mapId,JSON.stringify(active));}catch(e){}}
 
   var app=el('div','hcm-shell');
@@ -2477,7 +1365,7 @@ function init(root) {
   renderMapNav(null);
   if(window.mw&&mw.Api){
     var navTitles=mapAddonItems.concat(mapNavItems).map(function(item){return item.page;});
-    new mw.Api().get({action:'query',titles:navTitles.join('|'),format:'json',formatversion:2}).then(function(result){
+    hcmApiGetCached({action:'query',titles:navTitles.join('|'),format:'json',formatversion:2}).then(function(result){
       var pages=result&&result.query&&result.query.pages||[],pageState={};
       pages.forEach(function(page){var exists=page&&page.missing===undefined;pageState[normMapTitle(page&&page.title)]=exists;});
       mapAddonItems.concat(mapNavItems).forEach(function(item){if(isCurrentMapPage(item))pageState[normMapTitle(item.page)]=true;});
@@ -2487,7 +1375,7 @@ function init(root) {
   mapNav.appendChild(mapNavToggle);mapNav.appendChild(mapNavMenu);topLogoLink.appendChild(mapNav);panel.appendChild(topBrand);
   mapNavToggle.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var open=mapNavMenu.hidden;mapNavMenu.hidden=!open;mapNav.classList.toggle('is-open',open);mapNavToggle.setAttribute('aria-expanded',open?'true':'false');});
   mapNavMenu.addEventListener('click',function(e){var link=e.target.closest('a.hcm-map-nav-card');if(link){mapNavMenu.hidden=true;mapNav.classList.remove('is-open');mapNavToggle.setAttribute('aria-expanded','false');}});
-  document.addEventListener('click',function(e){if(!mapNav.contains(e.target)){mapNavMenu.hidden=true;mapNav.classList.remove('is-open');mapNavToggle.setAttribute('aria-expanded','false');}});
+  listenLifecycle(document,'click',function(e){if(!mapNav.contains(e.target)){mapNavMenu.hidden=true;mapNav.classList.remove('is-open');mapNavToggle.setAttribute('aria-expanded','false');}});
   var tools=el('div','hcm-panel-tools');
   var showAll=el('button','hcm-tool-button','Включить все');showAll.type='button';
   var hideAll=el('button','hcm-tool-button','Отключить все');hideAll.type='button';
@@ -2500,7 +1388,7 @@ function init(root) {
   var research=el('section','hcm-progress');
   var researchHead=el('div','hcm-progress-head');researchHead.appendChild(el('span','','ИССЛЕДОВАНО'));var researchPct=el('strong','hcm-progress-percent','0%');researchHead.appendChild(researchPct);research.appendChild(researchHead);
   var researchTrack=el('div','hcm-progress-track');var researchFill=el('span','hcm-progress-fill');researchTrack.appendChild(researchFill);research.appendChild(researchTrack);
-  var researchStats=el('div','hcm-progress-stats');var researchDone=el('span','','0 найдено');var researchTotal=el('span','',String(markers.length)+' объектов');researchStats.appendChild(researchDone);researchStats.appendChild(researchTotal);research.appendChild(researchStats);panel.appendChild(research);
+  var researchStats=el('div','hcm-progress-stats');var researchDone=el('span','','0 найдено');var researchTotal=el('span','',String(markers.length)+' объектов');researchStats.appendChild(researchDone);researchStats.appendChild(researchTotal);research.appendChild(researchStats);
   var close=el('button','hcm-sidebar-close','‹');close.type='button';close.setAttribute('aria-label','Свернуть навигацию');
   sidebar.appendChild(close);sidebar.appendChild(panel);
 
@@ -2540,14 +1428,12 @@ function init(root) {
   campAreaSvg.setAttribute('viewBox','0 0 '+boundsW+' '+boundsH);
   campAreaSvg.setAttribute('preserveAspectRatio','none');
   campAreaSvg.setAttribute('aria-label','Фоны лагерей');
-  campAreaSvg.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2';
   var campAreaNodes=[],activeCampAreaId='';
   function areaDash(style){return style==='dashed'?'8 5':style==='dotted'?'2 5':style==='dashdot'?'8 4 2 4':'';}
   function renderCampAreas(){
     while(campAreaSvg.firstChild)campAreaSvg.removeChild(campAreaSvg.firstChild);
     campAreaNodes=[];
     var editing=root.classList.contains('hcm-edit-mode');
-    campAreaSvg.style.setProperty('pointer-events','none','important');
     (Array.isArray(data.campAreas)?data.campAreas:[]).forEach(function(area){
       if(!area||!area.id)return;
       var shape=String(area.shape||'circle'),node;
@@ -2591,7 +1477,6 @@ function init(root) {
   areaSvg.setAttribute('viewBox','0 0 '+boundsW+' '+boundsH);
   areaSvg.setAttribute('preserveAspectRatio','none');
   areaSvg.setAttribute('aria-label','Пользовательские области карты');
-  areaSvg.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:3;pointer-events:auto';
   world.appendChild(areaSvg);
   var activeAreaId='',areaDraft=null;
   var signalAreaHint=el('div','hcm-signal-area-hint');signalAreaHint.hidden=true;signalAreaHint.setAttribute('role','tooltip');signalAreaHint.setAttribute('aria-live','polite');
@@ -2669,17 +1554,7 @@ function init(root) {
     var imageWidth=image.naturalWidth||boundsW,imageHeight=image.naturalHeight||boundsH,areaXComp=((imageHeight/boundsH)/(imageWidth/boundsW))||1;areaSvg.querySelectorAll('.hcm-custom-area[data-radius]').forEach(function(circleNode){var circleRadius=Number(circleNode.getAttribute('data-radius'))||0;circleNode.setAttribute('rx',circleRadius*areaXComp);});
     if(areaDraft&&areaDraft.length){var draft=document.createElementNS('http://www.w3.org/2000/svg',areaDraft.length>2?'polygon':'polyline');draft.setAttribute('points',areaDraft.map(function(pt){return Number(pt[0])+','+(boundsH-Number(pt[1]));}).join(' '));draft.setAttribute('class','hcm-area-draft');areaSvg.appendChild(draft);areaDraft.forEach(function(point){var dot=document.createElementNS('http://www.w3.org/2000/svg','circle');dot.setAttribute('cx',Number(point[0]));dot.setAttribute('cy',boundsH-Number(point[1]));dot.setAttribute('r','4');dot.setAttribute('class','hcm-area-draft-point');areaSvg.appendChild(dot);});}
   }
-  var areaStyle=el('style');
-  areaStyle.textContent=
-    '.xrmpe-winter-map-v2 .hcm-custom-area{vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:visiblePainted;transition:stroke-width .16s,filter .16s}'+
-    '.xrmpe-winter-map-v2 .hcm-custom-area:hover,.xrmpe-winter-map-v2 .hcm-custom-area.is-selected{filter:drop-shadow(0 0 3px rgba(214,165,132,.45))}'+
-    '.xrmpe-winter-map-v2 .hcm-area-vertex{fill:#171819;stroke:#f0c39d;stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;pointer-events:all}'+
-    '.xrmpe-winter-map-v2 .hcm-area-draft{fill:rgba(189,150,108,.12);stroke:#e2b58f;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke;pointer-events:none}'+
-    '.xrmpe-winter-map-v2 .hcm-area-draft-point{fill:#e2b58f;stroke:#171819;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}'+
-    '.xrmpe-winter-map-v2 .hcm-signal-area-hint{position:absolute;z-index:80;display:block;max-width:min(360px,calc(100% - 24px));padding:8px 11px;border:1px solid rgba(189,150,108,.62);border-radius:5px;background:rgba(17,19,20,.96);box-shadow:0 9px 26px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.045);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#e5e1d8;font:11px/1.45 var(--body-font-family,Arial,sans-serif);white-space:normal;overflow-wrap:anywhere;opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease,visibility .14s;pointer-events:none}'+
-    '.xrmpe-winter-map-v2 .hcm-signal-area-hint.is-visible{opacity:1;visibility:visible;transform:translateY(0)}'+
-    '.xrmpe-winter-map-v2 .hcm-signal-area-hint[hidden]{display:none!important}';
-  (document.head||document.documentElement).appendChild(areaStyle);
+  /* v1.5.29 — custom-area styles moved to InterMap.css (Stage 9.3). */
   renderAreas();
   /* Keep legacy circular camp backgrounds perfectly round despite map aspect ratio. */
   function syncCampAreaGeometry(){
@@ -2692,21 +1567,15 @@ function init(root) {
   }
   image.addEventListener('load',syncCampAreaGeometry);
   function updateCampAreaSelection(marker){var markerId=marker?String(marker.id):'';campAreaNodes.forEach(function(node){node.classList.toggle('is-active',!!markerId&&node.dataset.markerId===markerId);});}
-  var campAreaStyle=el('style');
-  campAreaStyle.textContent=
-    '.xrmpe-winter-map-v2 .hcm-camp-area{vector-effect:non-scaling-stroke;transition:stroke-width .2s ease,filter .2s ease;cursor:pointer}'+
-    '.xrmpe-winter-map-v2 .hcm-camp-area.is-active{filter:drop-shadow(0 0 3px rgba(235,164,36,.28))}'+
-    '.xrmpe-winter-map-v2 .hcm-camp-area-vertex{fill:#171819;stroke:#f0c39d;stroke-width:2;vector-effect:non-scaling-stroke;cursor:move;pointer-events:all}';
-  (document.head||document.documentElement).appendChild(campAreaStyle);
   renderCampAreas();
-  var pinLayer=el('div','hcm-pin-layer');viewport.appendChild(world);viewport.appendChild(pinLayer);viewport.appendChild(signalAreaHint);
+  var pinLayer=el('div','hcm-pin-layer');var teleportSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');teleportSvg.setAttribute('class','hcm-teleport-routes');teleportSvg.setAttribute('aria-hidden','true');pinLayer.appendChild(teleportSvg);viewport.appendChild(world);viewport.appendChild(pinLayer);viewport.appendChild(signalAreaHint);
   var controls=el('div','hcm-map-controls');[['+','Увеличить'],['−','Уменьшить'],['⌖','Сбросить масштаб']].forEach(function(a,i){var b=el('button','hcm-control',a[0]);b.type='button';b.title=a[1];b.dataset.action=String(i);controls.appendChild(b);});
   var soundToggle=el('button','hcm-control','♪');soundToggle.type='button';soundToggle.setAttribute('aria-label','Звуки интерфейса');soundToggle.title='Звуки интерфейса: включены';
   function readSoundEnabled(){try{return localStorage.getItem('xrmpe.sound.enabled')!=='0';}catch(soundStorageError){return true;}}
   function updateSoundToggle(){var engine=window.XRMPE_SoundEngine,enabled=engine&&typeof engine.isEnabled==='function'?engine.isEnabled():readSoundEnabled();soundToggle.textContent=enabled?'♪':'×';soundToggle.title=enabled?'Звуки интерфейса: включены':'Звуки интерфейса: выключены';soundToggle.setAttribute('aria-pressed',enabled?'true':'false');}
   soundToggle.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();var engine=window.XRMPE_SoundEngine,enabled=engine&&typeof engine.isEnabled==='function'?engine.isEnabled():readSoundEnabled();if(engine&&typeof engine.setEnabled==='function'){engine.setEnabled(!enabled);}else{try{localStorage.setItem('xrmpe.sound.enabled',enabled?'0':'1');}catch(soundStorageError){}}updateSoundToggle();if(!enabled)xrmpePlaySound('click');});
   controls.appendChild(soundToggle);updateSoundToggle();
-  window.addEventListener('xrmpe:sound-engine-ready',updateSoundToggle);
+  listenLifecycle(window,'xrmpe:sound-engine-ready',updateSoundToggle);
   window.setTimeout(updateSoundToggle,250);
   viewport.appendChild(controls);
   controls.appendChild(toggleList);var zoomReadout=el('div','hcm-zoom-readout','100%');zoomReadout.setAttribute('aria-live','polite');viewport.appendChild(zoomReadout);
@@ -2714,7 +1583,7 @@ function init(root) {
   map.appendChild(viewport);
 
   var inspector=el('aside','hcm-inspector');
-  var favoritesBox=el('section','hcm-favorites');var favoritesHead=el('div','hcm-inspector-head hcm-favorites-head');favoritesHead.appendChild(el('span','hcm-inspector-kicker','ИЗБРАННЫЕ МЕТКИ'));var favoritesStats=el('div','hcm-inspector-stats hcm-favorites-stats');var favoritesCount=el('strong','hcm-checklist-count','0');favoritesStats.appendChild(favoritesCount);favoritesStats.appendChild(el('span','','в избранном'));favoritesBox.appendChild(favoritesHead);favoritesBox.appendChild(favoritesStats);var favoritesList=el('div','hcm-favorite-list');favoritesBox.appendChild(favoritesList);inspector.appendChild(favoritesBox);
+  var favoritesBox=el('section','hcm-favorites');var favoritesHead=el('div','hcm-inspector-head hcm-favorites-head');favoritesHead.appendChild(el('span','hcm-inspector-kicker','ПОЛЕВОЙ ЖУРНАЛ'));var favoritesCount=el('strong','hcm-checklist-count hcm-favorites-count','0');favoritesCount.setAttribute('aria-live','polite');favoritesHead.appendChild(favoritesCount);favoritesBox.appendChild(favoritesHead);favoritesBox.appendChild(research);var favoritesListHead=el('div','hcm-favorite-list-head');favoritesListHead.appendChild(el('span','','СОХРАНЁННЫЕ ОБЪЕКТЫ'));favoritesBox.appendChild(favoritesListHead);var favoritesList=el('div','hcm-favorite-list');favoritesBox.appendChild(favoritesList);inspector.appendChild(favoritesBox);
 
   var popup=el('div','hcm-popup');popup.hidden=true;var popupCard=el('div','hcm-popup-card');var popupClose=el('button','hcm-popup-close','×');popupClose.type='button';popupCard.appendChild(popupClose);var popupContent=el('div','hcm-popup-content');popupCard.appendChild(popupContent);popup.appendChild(popupCard);
   var itemModal=el('div','hcm-item-modal');itemModal.hidden=true;
@@ -2788,7 +1657,7 @@ function init(root) {
     handle.addEventListener('lostpointercapture',finish);
   }
   enablePanelDrag(itemModalCard.querySelector('.hcm-item-modal-heading'),itemModalCard,'item-database');
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!itemModal.hidden)closeItemModal();});
+  listenLifecycle(document,'keydown',function(e){if(e.key==='Escape'&&!itemModal.hidden)closeItemModal();});
   function itemPageTitle(anchor){
     var t=anchor.getAttribute('title')||anchor.getAttribute('data-page-title')||'';
     if(!t&&anchor.href){try{var u=new URL(anchor.href,window.location.href);t=u.pathname.split('/').pop();t=decodeURIComponent(t).replace(/_/g,' ');}catch(err){}}
@@ -2920,7 +1789,7 @@ function init(root) {
 
     var api=window.mw&&mw.Api?new mw.Api():null;
     if(!api){description.textContent='Не удалось получить статью через API вики.';return;}
-    api.get({action:'parse',page:pageTitle,prop:'text',format:'json',formatversion:2}).then(function(result){
+    hcmApiGetCached({action:'parse',page:pageTitle,prop:'text',format:'json',formatversion:2}).then(function(result){
       if(request!==itemModalRequest||itemModal.hidden)return;
       if(!result||!result.parse||!result.parse.text){description.textContent='Страница предмета не содержит доступного описания.';return;}
       var doc=new DOMParser().parseFromString(result.parse.text,'text/html');
@@ -2964,6 +1833,8 @@ function init(root) {
     if(soundEngine&&typeof soundEngine.stopFile==='function')soundEngine.stopFile();
     if(!silent&&!popup.hidden)xrmpePlaySound('close');
     if(!itemModal.hidden)closeItemModal();
+    /* The popup is rebuilt on the next marker open; observers on its old content are no longer useful. */
+    disconnectXrmpeTransientObservers(popupContent);
     popup.hidden=true;
     popup.style.removeProperty('display');
     popup.style.removeProperty('left');
@@ -2979,7 +1850,7 @@ function init(root) {
   popupClose.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();closePopup();},true);
   popupCard.addEventListener('click',function(e){e.stopPropagation();});
   popup.addEventListener('click',function(e){if(e.target===popup)closePopup();});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'){if(!imageLightbox.hidden){closeImageLightbox();return;}if(itemModal.hidden&&!popup.hidden)closePopup();}});
+  listenLifecycle(document,'keydown',function(e){if(e.key==='Escape'){if(!imageLightbox.hidden){closeImageLightbox();return;}if(itemModal.hidden&&!popup.hidden)closePopup();}});
 
   app.appendChild(sidebar);app.appendChild(map);app.appendChild(inspector);viewport.appendChild(popup);root.appendChild(app);(document.body||document.documentElement).appendChild(imageLightbox);
 
@@ -3028,61 +1899,13 @@ function init(root) {
     render: render,
     renderCategories: renderCategories
   };
-  /* Notify the separately loaded editor after its map context is fully ready. */
-  try { window.dispatchEvent(new CustomEvent('xrmpe:hcm-editor-context-ready',{detail:{root:root}})); } catch(e) {}
+  /* Editor launcher is lightweight; the editor module itself is loaded on demand. */
+  loadEditorModuleIfRequested(root,viewport,trackLifecycleCleanup);
 
-  if(!document.getElementById('hcm-item-modal-styles')){
-    var itemStyle=document.createElement('style');itemStyle.id='hcm-item-modal-styles';
-    itemStyle.textContent=
-    '.xrmpe-winter-map-v2 .hcm-item-modal{position:absolute;inset:0;z-index:1000010;display:grid;place-items:center;padding:22px;background:rgba(4,5,6,.78);backdrop-filter:blur(7px);box-sizing:border-box}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal[hidden]{display:none!important}'+
-    '.xrmpe-winter-map-v2 .hcm-stash-grid-item a{cursor:pointer!important}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-card{position:relative;width:654px;max-width:calc(50vw - 28px);max-height:88vh;overflow:auto;background:#101110;border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 80px #000c;color:#d7d5cc;padding:28px 30px 24px;box-sizing:border-box;font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-close{position:absolute;right:14px;top:14px;width:30px;height:30px;border:1px solid #ffffff30;background:#111;color:#aaa;font-size:22px;line-height:1;cursor:pointer}'+
-    '.xrmpe-winter-map-v2 .hcm-panel-drag-handle{cursor:grab!important;touch-action:none!important;user-select:none!important;-webkit-user-select:none!important}'+
-    '.xrmpe-winter-map-v2 .is-panel-dragging{cursor:grabbing!important;box-shadow:0 24px 70px rgba(0,0,0,.72)!important}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-heading{padding:0 48px 15px 0;border-bottom:1px solid rgba(255,255,255,.18)}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-eyebrow{font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;font-size:10px;letter-spacing:2.2px;color:#85857b;margin-bottom:6px;text-transform:uppercase}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-title{font-family:"Oswald","Roboto Condensed","Arial Narrow",sans-serif;font-size:32px;line-height:1.08;letter-spacing:-.35px;color:#e3e0d5;margin:0;font-weight:700}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-summary{display:grid;grid-template-columns:86px minmax(0,1fr);gap:18px;padding:18px 0 14px;border-bottom:1px solid rgba(255,255,255,.12);align-items:start}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-image-wrap{width:86px;height:86px;background:#050606;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;overflow:hidden}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-image{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-image-placeholder{font-size:9px;letter-spacing:1px;color:#666}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-description{font-size:12px;line-height:1.48;color:#b9b8ae;min-width:0;padding-top:1px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-meta{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:10px 0 12px;border-bottom:1px solid rgba(255,255,255,.1);font-size:9px;letter-spacing:.65px;color:#aaa99e;text-transform:uppercase}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-meta-separator{color:#55564f}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-specs,.xrmpe-winter-map-v2 .hcm-item-modal-attachments{margin-top:16px;padding:13px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.012)}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-specs h3,.xrmpe-winter-map-v2 .hcm-item-modal-attachments h3{font-family:"Oswald","Roboto Condensed","Arial Narrow",sans-serif;font-size:12px;letter-spacing:1px;color:#85877d;margin:0 0 12px;font-weight:600}'+
-    '.xrmpe-winter-map-v2 .hcm-item-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 15px;width:15px;height:15px;color:#bd966c;margin-right:6px;vertical-align:middle}'+
-    '.xrmpe-winter-map-v2 .hcm-item-icon svg{display:block;width:14px;height:14px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-meta-item{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;font-size:9px;letter-spacing:.55px;color:#aaa99e}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 18px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-name{display:flex;align-items:center;min-width:0;font-size:9px;letter-spacing:.65px;color:#a6a69b}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-value{font-size:13px;font-family:"Roboto Condensed","Arial Narrow",sans-serif;color:#e0ddd2;font-weight:700}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-track{height:4px;background:#292b27;overflow:hidden}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-stat-fill{display:block;height:100%;background:linear-gradient(90deg,#806044,#c49a68);box-shadow:0 0 8px #bd966c35}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin-top:14px;padding-top:12px;border-top:1px solid #ffffff16}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-detail{display:flex;align-items:center;min-width:0;padding:5px 0}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-detail-copy{display:flex;flex:1;align-items:center;justify-content:space-between;gap:8px;min-width:0}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-detail .hcm-item-icon{margin-right:8px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-spec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-spec{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.11);font-size:12px;min-width:0}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-spec-label{color:#888a81}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-spec-value{font-family:"Roboto Condensed","Arial Narrow",Arial,sans-serif;color:#d8d5ca;text-align:right;overflow-wrap:anywhere;font-weight:700}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-no-specs{font-size:12px;color:#777}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-attachment-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-attachment{display:block;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.1);font-size:10px;line-height:1.4;color:#c5c2b7;text-decoration:none}'+
-    '.xrmpe-winter-map-v2 a.hcm-item-modal-attachment:hover{color:#d9a66f}'+
-    '.xrmpe-winter-map-v2 .hcm-marker-header{cursor:grab!important;touch-action:none!important;user-select:none!important;-webkit-user-select:none!important}'+
-    '.xrmpe-winter-map-v2 .hcm-marker-header:active{cursor:grabbing!important}'+
-    '.xrmpe-winter-map-v2 .hcm-item-modal-page-link{display:inline-block;margin-top:18px;color:#bd966c;font-size:10px;letter-spacing:.9px;text-decoration:none;text-transform:uppercase;border-bottom:1px solid #bd966c66;padding-bottom:3px}'+
-    '@media(max-width:1120px){.xrmpe-winter-map-v2 .hcm-item-modal-card{position:relative;left:auto;top:auto;transform:none;width:min(760px,96vw);max-width:96vw;max-height:90vh}}@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-item-modal{padding:8px}.xrmpe-winter-map-v2 .hcm-item-modal-card{width:96vw;max-width:96vw;max-height:92vh;padding:22px 16px 18px}.xrmpe-winter-map-v2 .hcm-item-modal-title{font-size:25px}.xrmpe-winter-map-v2 .hcm-item-modal-summary{grid-template-columns:76px minmax(0,1fr);gap:12px}.xrmpe-winter-map-v2 .hcm-item-modal-image-wrap{width:76px;height:76px}.xrmpe-winter-map-v2 .hcm-item-modal-spec-grid,.xrmpe-winter-map-v2 .hcm-item-modal-attachment-list{grid-template-columns:1fr}}' ;
-    (document.head||document.documentElement).appendChild(itemStyle);
-  }
+
 
   /* Legacy item Database modal is intentionally not mounted; stash cards use inline item-data hover. */
-  document.addEventListener('pointerdown',function(e){
+  listenLifecycle(document,'pointerdown',function(e){
     if(itemModal.hidden)return;
     if(itemModalCard.contains(e.target))return;
     closeItemModal();
@@ -3126,46 +1949,63 @@ function init(root) {
     /* Constant screen-space marker size: independent from map zoom. */
     return 32;
   }
+  var lastMarkerScaleKey='',lastZoomReadout='',lastPinRevealAll=null;
   function updateMarkerScale(){
     if(!pinLayer)return;
     var screenSize=markerSizeForScale(scale);
+    var tier=scale<0.8?'overview':(scale<1.6?'medium':'close');
+    var sizeValue=screenSize.toFixed(2)+'px';
+    var imageSizeValue=Math.max(17,screenSize-4).toFixed(2)+'px';
+    var key=sizeValue+'|'+imageSizeValue+'|'+tier;
+    if(key===lastMarkerScaleKey)return;
     /* Marker layer is outside the transformed map world, so sizes are true CSS pixels. */
-    pinLayer.style.setProperty('--hcm-marker-size',screenSize.toFixed(2)+'px');
-    pinLayer.style.setProperty('--hcm-marker-image-size',Math.max(17,screenSize-4).toFixed(2)+'px');
-    pinLayer.dataset.zoomTier=scale<0.8?'overview':(scale<1.6?'medium':'close');
+    if(pinLayer.style.getPropertyValue('--hcm-marker-size')!==sizeValue)pinLayer.style.setProperty('--hcm-marker-size',sizeValue);
+    if(pinLayer.style.getPropertyValue('--hcm-marker-image-size')!==imageSizeValue)pinLayer.style.setProperty('--hcm-marker-image-size',imageSizeValue);
+    if(pinLayer.dataset.zoomTier!==tier)pinLayer.dataset.zoomTier=tier;
+    lastMarkerScaleKey=key;
+  }
+  function mapPointToViewport(x,y){
+    var vw=viewport.clientWidth||0,vh=viewport.clientHeight||0;
+    var iw=Number(world.style.width.replace('px',''))||image.naturalWidth||Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
+    var ih=Number(world.style.height.replace('px',''))||image.naturalHeight||Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][1])||1;
+    var bw=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
+    var bh=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][1])||1;
+    return [(vw-iw*scale)/2+tx+(Number(x)/bw)*iw*scale,(vh-ih*scale)/2+ty+(1-Number(y)/bh)*ih*scale];
   }
   function updateMarkerPositions(){
     if(!pinLayer||!world||!viewport)return;
-    /*
-      Anchor markers to the actual transformed map rectangle.
-      This deliberately uses the same rendered bounds as the image, so image
-      dimensions, mapBounds, centering and CSS transforms cannot drift apart.
-    */
-    var worldRect=world.getBoundingClientRect();
-    var viewportRect=viewport.getBoundingClientRect();
     var boundsW=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
     var boundsH=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][1])||1;
-    var renderedW=worldRect.width,renderedH=worldRect.height;
-    var originX=worldRect.left-viewportRect.left;
-    var originY=worldRect.top-viewportRect.top;
+    var vw=viewport.clientWidth||0,vh=viewport.clientHeight||0;
+    var iw=Number(world.style.width.replace('px',''))||image.naturalWidth||boundsW;
+    var ih=Number(world.style.height.replace('px',''))||image.naturalHeight||boundsH;
+    var renderedW=iw*scale,renderedH=ih*scale;
+    var originX=(vw-renderedW)/2+tx,originY=(vh-renderedH)/2+ty;
     var editorMode=!!(root.__hcmEditor&&root.__hcmEditor.enabled);
-    var revealCountForScale=function(total){
-      if(editorMode||query||focusedMarker||scale>0.85)return total;
-      return total?1:0;
-    };
+    var revealAll=editorMode||!!query||!!focusedMarker||scale>0.85;
+    var visibilityChanged=revealAll!==lastPinRevealAll;
     for(var i=0;i<pinNodes.length;i++){
-      var pin=pinNodes[i],mapX=Number(pin.dataset.mapX),mapY=Number(pin.dataset.mapY);
-      var total=Math.max(1,Number(pin.dataset.hcmVisibilityTotal)||1);
-      var rank=Math.max(0,Number(pin.dataset.hcmVisibilityRank)||0);
-      pin.style.display=rank<revealCountForScale(total)?'':'none';
-      if(!isFinite(mapX)||!isFinite(mapY))continue;
-      var x=originX+(mapX/boundsW)*renderedW;
-      var y=originY+(1-(mapY/boundsH))*renderedH;
-      pin.style.setProperty('--hcm-pin-x',x.toFixed(2)+'px');
-      pin.style.setProperty('--hcm-pin-y',y.toFixed(2)+'px');
+      var pin=pinNodes[i];
+      /* Visibility only changes when crossing the overview/reveal threshold or
+         when filters/editor focus change. Do not rewrite display on every frame. */
+      if(visibilityChanged){
+        var display=(revealAll||pin.__hcmVisibilityRank<1)?'':'none';
+        if(pin.style.display!==display)pin.style.display=display;
+      }
+      if(!pin.__hcmMapPositionValid)continue;
+      var x=(originX+pin.__hcmMapXRatio*renderedW).toFixed(2)+'px';
+      var y=(originY+(1-pin.__hcmMapYRatio)*renderedH).toFixed(2)+'px';
+      if(pin.style.getPropertyValue('--hcm-pin-x')!==x)pin.style.setProperty('--hcm-pin-x',x);
+      if(pin.style.getPropertyValue('--hcm-pin-y')!==y)pin.style.setProperty('--hcm-pin-y',y);
     }
+    if(visibilityChanged)lastPinRevealAll=revealAll;
+    var hoveredTeleport=pinLayer.querySelector('.hcm-pin.is-hover-active');if(hoveredTeleport&&isTeleportMarker(hoveredTeleport.__hcmMarker))drawTeleportRoutes(hoveredTeleport.__hcmMarker);
   }
-  function applyTransform(skipSave){world.style.transform='translate3d(calc(-50% + '+tx+'px),calc(-50% + '+ty+'px),0) scale('+scale+')';if(zoomReadout)zoomReadout.textContent=Math.round(scale*100)+'%';updateMarkerScale();updateMarkerPositions();if(!skipSave)saveView();}
+  function applyTransform(skipSave){
+    world.style.transform='translate3d(calc(-50% + '+tx+'px),calc(-50% + '+ty+'px),0) scale('+scale+')';
+    if(zoomReadout){var readout=Math.round(scale*100)+'%';if(readout!==lastZoomReadout){zoomReadout.textContent=readout;lastZoomReadout=readout;}}
+    updateMarkerScale();updateMarkerPositions();if(!skipSave)saveView();
+  }
   function zoomAt(nextScale,clientX,clientY){
     cancelZoomAnimation();
     var rect=viewport.getBoundingClientRect();
@@ -3241,14 +2081,13 @@ function init(root) {
     if(drag&&dragPoint){tx=drag.tx+(dragPoint.x-drag.x);ty=drag.ty+(dragPoint.y-drag.y);applyTransform();}
     drag=null;dragPoint=null;viewport.classList.remove('is-dragging');
   }
-  document.addEventListener('pointermove',moveMapDrag,true);
-  document.addEventListener('pointerup',stopDrag,true);
-  document.addEventListener('pointercancel',stopDrag,true);
-  window.addEventListener('blur',function(){stopDrag();});
-  document.addEventListener('visibilitychange',function(){if(document.hidden)stopDrag();});
-  function updateProgress(){var total=markers.length,done=markers.filter(function(m){return !!found[m.id];}).length,pct=total?Math.round(done/total*100):0;researchPct.textContent=pct+'%';researchFill.style.width=pct+'%';researchDone.textContent=done+' найдено';researchTotal.textContent=total+' объектов';}
+  listenLifecycle(document,'pointermove',moveMapDrag,true);
+  listenLifecycle(document,'pointerup',stopDrag,true);
+  listenLifecycle(document,'pointercancel',stopDrag,true);
+  listenLifecycle(window,'blur',function(){stopDrag();});
+  listenLifecycle(document,'visibilitychange',function(){if(document.hidden)stopDrag();});
+  function updateProgress(){var total=markers.length,done=markers.filter(function(m){return !!found[m.id];}).length,pct=total?Math.round(done/total*100):0,key=total+':'+done;if(key===lastProgressRenderKey)return;lastProgressRenderKey=key;researchPct.textContent=pct+'%';researchFill.style.width=pct+'%';researchDone.textContent=done+' найдено';researchTotal.textContent=total+' объектов';}
   function isSupplyCrate(m){var c=category(m);return String(m&&m.categoryId||c&&c.id||'').toLowerCase()==='supply_crate';}
-  function isStorageCrate(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),name=String(c&&c.name||'');return ['storage_crate','item_box','loot_chest'].indexOf(id)!==-1||/ящик|кейс/i.test(name);}
   function isStash(m){var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();return !!(c&&id!=='code_lock'&&id!=='supply_crate'&&(['loot_drop','loot_chest','storage_crate','item_box','safes','gun','gun_unique','weapon_attachments','armour','artifact','blueprints','pda','night_vision'].indexOf(id)!==-1||/тайник|ящик|контейнер|схрон|сейф|кейс/i.test(c.name||'')));}
   function isHoverStashInventory(m){
     var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase();
@@ -3303,11 +2142,21 @@ function init(root) {
       previousEnd=itemRe.lastIndex;
     }
     if(inventoryMode&&marker&&marker.popup){
-      var popup=marker.popup,inventorySources=[popup.inventory,popup.inventoryItems,popup.items],inventory=null;
-      for(var sourceIndex=0;sourceIndex<inventorySources.length;sourceIndex++){
-        if(Array.isArray(inventorySources[sourceIndex])&&inventorySources[sourceIndex].length){inventory=inventorySources[sourceIndex];break;}
+      var popup=marker.popup,inventorySources=[popup.inventory,popup.inventoryItems,popup.items],inventory=[];
+      /* Inventory may be a flat array or a grouped object (weapons, ammunition, armour, etc.).
+         Flatten every supported source instead of stopping at the first non-empty array. */
+      inventorySources.forEach(function(source){
+        if(Array.isArray(source)){inventory=inventory.concat(source);return;}
+        if(source&&typeof source==='object')Object.keys(source).forEach(function(group){
+          if(Array.isArray(source[group]))inventory=inventory.concat(source[group]);
+        });
+      });
+      function normalizeTooltipItemRef(value){return String(value||'').toLowerCase().replace(/[ё]/g,'е').replace(/[«»„“”"']/g,'').replace(/[\s\u00a0]+/g,' ').trim();}
+      function canonicalTooltipItemId(value){
+        var record=findCanonicalItemRecord(value)||{};
+        return normalizeTooltipItemRef(record.id||record.itemId||record.item_id||value);
       }
-      if(inventory){inventory.forEach(function(entry){
+      if(inventory.length){inventory.forEach(function(entry){
         if(entry===null||entry===undefined)return;
         var entryObject=typeof entry==='object'?entry:{name:String(entry)};
         var ref=String(entryObject.itemId||entryObject.item_id||entryObject.id||entryObject.itemName||entryObject.name||entryObject.title||'').trim();
@@ -3319,9 +2168,20 @@ function init(root) {
           var chanceNumber=Number(chance);
           chanceText=isFinite(chanceNumber)?(Math.round((chanceNumber>=0&&chanceNumber<=1?chanceNumber*100:chanceNumber)*100)/100)+'%':String(chance);
         }
-        var existing=items.find(function(item){return String(item.name||'').toLowerCase()===ref.toLowerCase();});
-        if(existing){if(probabilityMode&&!existing.chance)existing.chance=chanceText;return;}
-        if(!items.length||probabilityMode)items.push({name:ref,count:String(qty===undefined||qty===null?'1':qty),chance:probabilityMode?chanceText:'',markup:'{{item|ws|'+ref+'}}'});
+        var refKey=normalizeTooltipItemRef(ref),canonicalId=canonicalTooltipItemId(ref);
+        var existing=items.find(function(item){
+          var itemKey=normalizeTooltipItemRef(item.name);
+          return itemKey===refKey||(canonicalId&&canonicalTooltipItemId(item.name)===canonicalId);
+        });
+        if(existing){
+          /* The JSON inventory is authoritative for quantity; keep the wikitext markup
+             so manually authored {{item}} entries retain their existing icon resolution. */
+          existing.count=String(qty===undefined||qty===null?'1':qty);
+          if(probabilityMode&&!existing.chance)existing.chance=chanceText;
+          return;
+        }
+        /* Always append missing inventory entries, even when description items already exist. */
+        items.push({name:ref,count:String(qty===undefined||qty===null?'1':qty),chance:probabilityMode?chanceText:'',markup:'{{item|ws|'+ref+'}}'});
       });}
     }
     if(!items.length)return null;
@@ -3334,7 +2194,7 @@ function init(root) {
       var cacheKey=item.markup||item.name;
       var cached=hcmTooltipItemImageCache[cacheKey];
       if(!cached){
-        cached=new mw.Api().get({action:'parse',text:item.markup||('{{item|ws|'+item.name.replace(/[{}|]/g,'')+'}}'),contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(result){
+        cached=hcmApiGetCached({action:'parse',text:item.markup||('{{item|ws|'+item.name.replace(/[{}|]/g,'')+'}}'),contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(result){
           if(!result||!result.parse||!result.parse.text)return '';
           var doc=new DOMParser().parseFromString(result.parse.text,'text/html'),source=doc.querySelector('.item img, img');
           return source&&(source.getAttribute('src')||source.getAttribute('data-src'))||'';
@@ -3365,30 +2225,66 @@ function init(root) {
   function appendHoverInventorySection(target,marker,raw){
     var anomaly=isAnomaly(marker),stash=isHoverStashInventory(marker);
     if(!anomaly&&!stash)return false;
-    if(anomaly){
-      var descriptionText=String(raw||'').replace(/\{\{item\|(?:ws\|)?[^}]+\}\}/gi,'').trim();
+    if(anomaly||stash){
+      /* Stash hover description is plain informational text only. Item templates
+         are deliberately excluded here; the JSON inventory is the sole source
+         for the container grid. */
+      var descriptionSource=String(raw||'');
+      if(stash)descriptionSource=descriptionSource.replace(/\{\{\s*item\s*\|[^}]*\}\}/gi,'');
+      else descriptionSource=descriptionSource.replace(/\{\{item\|(?:ws\|)?[^}]+\}\}/gi,'');
+      var descriptionText=stash?plainMarkerDescription(descriptionSource):descriptionSource.trim();
       if(descriptionText){
         var descriptionNode=parseDescription(descriptionText,false,itemCatalog);
         if(descriptionNode&&descriptionNode.textContent.trim())target.appendChild(descriptionNode);
       }
     }
-    var grid=tooltipItemGrid(raw,true,anomaly,marker);
-    if(!grid)return !!(anomaly&&target.childNodes.length);
+    var grid=tooltipItemGrid(stash?'':raw,true,anomaly,marker);
+    /* The description may already have been appended above. Report the section
+       as handled even when there are no inventory items, so the caller does not
+       append the same raw description again as a fallback. */
+    if(!grid)return !!target.childNodes.length;
     target.appendChild(el('div','hcm-tooltip-inventory-heading'+(anomaly?' hcm-tooltip-inventory-heading--anomaly':''),anomaly?'Возможные артефакты':'Содержимое контейнера'));
     target.appendChild(grid);
     return true;
   }
   function isCodeLock(m){var c=category(m),name=String(c&&c.name||''),id=String(c&&c.id||''),type=String(m&&m.popup&&m.popup.type||m&&m.type||''),codeCategoryIds=['code_lock','safes','gun','gun_unique','weapon_attachments','armour','loot_drop','artifact','blueprints'];return codeCategoryIds.indexOf(id)!==-1||/code[-_ ]?lock|код.{0,12}зам|зам.{0,12}код/i.test(name+' '+id+' '+type)||type==='code-lock';}
   function codeLockValue(m){return String(m&&m.popup&&(m.popup.code!==undefined?m.popup.code:m.popup.safeCode)||m&&m.code||'').trim();}
+  /* Resolve every supported marker Wiki-link representation through one path. */
+  function xrmpeWikiLinkValue(link){
+    if(typeof link==='string')return link.trim();
+    if(!link||typeof link!=='object')return '';
+    var keys=['url','href','page','title','wikiPage','wiki_page','pageTitle','page_title'];
+    for(var i=0;i<keys.length;i++){
+      var value=link[keys[i]];
+      if(typeof value==='string'||typeof value==='number'){
+        var candidate=String(value).trim();
+        if(candidate&&candidate!=='[object Object]')return candidate;
+      }
+    }
+    return '';
+  }
+  function xrmpeResolveWikiLink(link){
+    var raw=xrmpeWikiLinkValue(link);
+    if(!raw||raw==='[object Object]')return '';
+    if(/^https?:\/\//i.test(raw))return raw;
+    if(/^\/\//.test(raw))return (window.location.protocol||'https:')+raw;
+    if(/^(?:\/|#)/.test(raw))return raw;
+    if(/^(?:mailto|tel):/i.test(raw))return raw;
+    if(window.mw&&mw.util&&typeof mw.util.getUrl==='function'){
+      try{return mw.util.getUrl(raw);}catch(wikiUrlError){}
+    }
+    return '/ru/wiki/'+encodeURIComponent(raw.replace(/ /g,'_'));
+  }
   function makePlainAccessCodeBadge(code){
     var badge=el('div','hcm-stash-code hcm-stash-code--inline');
-    var label=el('span','','КОД ДОСТУПА');
-    var value=el('strong','',String(code||''));
-    badge.appendChild(label);badge.appendChild(value);
-    /* Keep this text unboxed even if an older Common.css / cached rule has higher priority. */
-    [['display','inline-flex'],['align-items','center'],['justify-content','flex-end'],['gap','12px'],['min-height','0'],['height','auto'],['margin','0 0 0 auto'],['padding','0'],['border','0'],['border-width','0'],['border-style','none'],['border-color','transparent'],['border-radius','0'],['background','transparent'],['background-color','transparent'],['background-image','none'],['box-shadow','none'],['outline','0'],['white-space','nowrap']].forEach(function(rule){badge.style.setProperty(rule[0],rule[1],'important');});
-    label.style.setProperty('color','#aaa99f','important');label.style.setProperty('font-size','8px','important');label.style.setProperty('letter-spacing','.7px','important');
-    value.style.setProperty('color','#e2c18e','important');value.style.setProperty('font-size','12px','important');value.style.setProperty('font-family','Consolas,monospace','important');value.style.setProperty('font-weight','700','important');value.style.setProperty('letter-spacing','1.7px','important');
+    var labelGroup=el('span','hcm-stash-code-label-group');
+    var lockIcon=el('img','hcm-stash-code-lock-icon');
+    lockIcon.alt='';lockIcon.setAttribute('aria-hidden','true');
+    setFile(lockIcon,'Marker 1 3.png');
+    var label=el('span','hcm-stash-code-label','КОД ДОСТУПА');
+    var value=el('strong','hcm-stash-code-value',String(code||''));
+    labelGroup.appendChild(lockIcon);labelGroup.appendChild(label);
+    badge.appendChild(labelGroup);badge.appendChild(value);
     return badge;
   }
   function createInventoryPhotoPlaceholder(){return el('span','hcm-stash-photo-empty is-hidden','ИЗОБРАЖЕНИЕ НЕ ДОСТУПНО');}
@@ -3424,18 +2320,7 @@ function init(root) {
     var c=category(m),id=String(m&&m.categoryId||c&&c.id||'').toLowerCase(),type=String(m&&m.popup&&(m.popup.type||m.popup.entityType)||m&&m.type||'').toLowerCase();
     return id==='code_lock'||type==='code-lock';
   }
-  function ensureRegularMarkerPhotoStyles(){
-    if(document.getElementById('xrmpe-regular-marker-photo-styles'))return;
-    var markerStyle=document.createElement('style');markerStyle.id='xrmpe-regular-marker-photo-styles';
-    markerStyle.textContent=`
-      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 8px!important;min-width:0!important}
-      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-photo-label{min-width:0!important;color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;line-height:1.35!important;text-transform:uppercase!important}
-      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular{margin-top:10px!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important;max-height:190px!important;overflow:auto!important}
-      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
-      .xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}
-    `;
-    (document.head||document.documentElement).appendChild(markerStyle);
-  }
+  function ensureRegularMarkerPhotoStyles(){/* Static styles are loaded from MediaWiki:InterMap.css. */}
   function plainMarkerDescription(raw){
     var text=String(raw||'');
     if(!text.trim())return '';
@@ -3459,7 +2344,34 @@ function init(root) {
     text=text.replace(/\{\{[^{}]*\}\}/g,'');
     text=text.replace(/'{2,3}/g,'').replace(/&nbsp;/gi,' ');
     var decoder=document.createElement('textarea');decoder.innerHTML=text;text=decoder.value;
-    return text.replace(/[\t ]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+    text=text.replace(/[\t ]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+    /* Collapse identical adjacent paragraphs found in legacy marker descriptions. */
+    var paragraphs=text.split(/\n\s*\n/),uniqueParagraphs=[];
+    function normalizeDescription(value){return String(value||'').replace(/[\s\u00a0]+/g,' ').trim().toLowerCase();}
+    paragraphs.forEach(function(paragraph){
+      var value=String(paragraph||'').trim();
+      if(!value)return;
+      var previous=uniqueParagraphs.length?uniqueParagraphs[uniqueParagraphs.length-1]:'';
+      if(!previous||normalizeDescription(previous)!==normalizeDescription(value))uniqueParagraphs.push(value);
+    });
+    text=uniqueParagraphs.join('\n\n');
+    /* Detect a full description block accidentally concatenated with itself,
+       including duplicates separated by single line breaks rather than blank lines. */
+    var tokenMatches=Array.from(text.matchAll(/\S+/g));
+    var tokenCount=tokenMatches.length;
+    for(var period=1;period<=Math.floor(tokenCount/2);period++){
+      if(tokenCount%period!==0)continue;
+      var repeats=true;
+      for(var ti=period;ti<tokenCount;ti++){
+        if(tokenMatches[ti][0]!==tokenMatches[ti%period][0]){repeats=false;break;}
+      }
+      if(repeats){
+        var firstBlockEnd=tokenMatches[period-1].index+tokenMatches[period-1][0].length;
+        text=text.slice(0,firstBlockEnd).trim();
+        break;
+      }
+    }
+    return text;
   }
   function shouldShowFullDescription(m){
     return !!m&&!!m.popup&&!isCharacter(m)&&!(m.popup.npc)&&isInventoryDescriptionCategory(m);
@@ -3469,41 +2381,15 @@ function init(root) {
     if(regular)ensureRegularMarkerPhotoStyles();
     var text=plainMarkerDescription(m.popup.fullDescription||'');
     if(!text)return null;
+    /* Suppress the expanded panel when it repeats the short hover description. */
+    var shortText=plainMarkerDescription(m.popup.description||'');
+    var normalizedShort=String(shortText||'').replace(/[\s\u00a0]+/g,' ').trim().toLowerCase();
+    var normalizedFull=String(text||'').replace(/[\s\u00a0]+/g,' ').trim().toLowerCase();
+    if(normalizedShort&&normalizedShort===normalizedFull)return null;
     var panel=el('section','hcm-container-description'+(regular?' hcm-container-description--regular':''));
     panel.appendChild(el('div','hcm-container-description-label',containerDescriptionCaption(m)));
     var body=el('div','hcm-container-description-text');body.textContent=text;panel.appendChild(body);
     return panel;
-  }
-  function stashTable(raw){
-    var text=String(raw||''),re=/\{\{item\|ws\|([^}|]+)(?:\|([^}]+))?\}\}/gi,items=[],m;
-    while((m=re.exec(text)))items.push({name:m[1].trim(),count:(m[2]||'1').trim()});
-    if(!items.length)return parseDescription(text);
-    var wrap=el('div','hcm-description hcm-stash-content');
-    wrap.appendChild(el('div','hcm-stash-heading','Содержимое тайника:'));
-    var list=el('div','hcm-stash-items');
-    items.forEach(function(item){
-      var itemLink=el('a','hcm-stash-item-icon');
-      itemLink.href=window.mw&&mw.util?mw.util.getUrl(item.name):'/ru/wiki/'+encodeURIComponent(item.name.replace(/ /g,'_'));
-      itemLink.target='_blank';itemLink.rel='noopener';itemLink.title=item.name;
-      itemLink.setAttribute('aria-label','Открыть предмет: '+item.name);
-      var preview=el('span','hcm-item-preview');
-      preview.appendChild(el('strong','',item.name));
-      preview.appendChild(el('small','','Открыть карточку предмета'));
-      itemLink.appendChild(preview);
-      var itemWrap=el('div','hcm-stash-item');
-      itemWrap.appendChild(itemLink);
-      itemWrap.appendChild(el('span','hcm-stash-item-count',item.count));
-      list.appendChild(itemWrap);
-      if(window.mw&&mw.Api){
-        new mw.Api().get({action:'parse',text:'{{item|ws|'+item.name.replace(/[{}|]/g,'')+'}}',contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(r){
-          if(!r||!r.parse||!r.parse.text)return;
-          var d=new DOMParser().parseFromString(r.parse.text,'text/html'),img=d.querySelector('img');
-          if(img){var clone=document.createElement('img');clone.src=img.getAttribute('src')||img.getAttribute('data-src')||'';clone.alt=item.name;itemLink.insertBefore(clone,preview);}
-        }).catch(function(){});
-      }
-    });
-    wrap.appendChild(list);
-    return wrap;
   }
   function positionTraderPopup(){
     if(popup.hidden||!popupContent.classList.contains('xrmpe-trader2'))return;
@@ -3520,9 +2406,6 @@ function init(root) {
     popup.style.setProperty('top','0','important');
     popup.style.setProperty('right','0','important');
     popup.style.setProperty('bottom','0','important');
-    popup.style.setProperty('background','rgba(0,0,0,.82)','important');
-    popup.style.setProperty('backdrop-filter','blur(7px)','important');
-    popup.style.setProperty('-webkit-backdrop-filter','blur(7px)','important');
     popup.style.setProperty('pointer-events','none','important');
     popup.style.setProperty('z-index','1000002','important');
     popupCard.style.setProperty('position','relative','important');
@@ -3584,9 +2467,6 @@ function init(root) {
     popup.style.setProperty('top','0px','important');
     popup.style.setProperty('right',stashPopup?'0':'auto','important');
     popup.style.setProperty('bottom',stashPopup?'0':'auto','important');
-    popup.style.setProperty('background',stashPopup?'rgba(0,0,0,.82)':'transparent','important');
-    popup.style.setProperty('backdrop-filter',stashPopup?'blur(7px)':'none','important');
-    popup.style.setProperty('-webkit-backdrop-filter',stashPopup?'blur(7px)':'none','important');
     popup.style.setProperty('pointer-events','none','important');
     popupCard.style.setProperty('pointer-events','auto','important');
     popup.style.setProperty('z-index','1000002','important');
@@ -3599,39 +2479,16 @@ function init(root) {
     popupCard.style.setProperty('overflow-y',stashPopup?'hidden':'visible','important');
     popupCard.style.setProperty('overflow-x',stashPopup?'hidden':'visible','important');
     popupCard.style.setProperty('box-sizing','border-box','important');
-    popupCard.style.setProperty('border-radius',notePopup?'3px':(stashPopup?'2px':'9px'),'important');
-    popupCard.style.setProperty('background',notePopup?'rgba(23,25,26,.96)':(stashPopup?'transparent':'rgba(25,27,28,.42)'),'important');
-    popupCard.style.setProperty('border',notePopup?'1px solid rgba(171,181,183,.30)':(stashPopup?'0':'1px solid rgba(224,230,225,.2)'),'important');
-    popupCard.style.setProperty('box-shadow',notePopup?'0 18px 55px rgba(0,0,0,.46)':(stashPopup?'none':'0 10px 28px rgba(0,0,0,.52)'),'important');
 
     var hero=popupCard.querySelector('.hcm-popup-hero');
     if(hero){
-      hero.style.setProperty('height','210px','important');
-      hero.style.setProperty('min-height','210px','important');
-      hero.style.setProperty('max-height','210px','important');
-      hero.style.setProperty('overflow','hidden','important');
     }
     var heroTitle=popupCard.querySelector('.hcm-popup-hero-title');
     if(heroTitle){
-      heroTitle.style.setProperty('left','14px','important');
-      heroTitle.style.setProperty('right','12px','important');
-      heroTitle.style.setProperty('bottom','12px','important');
-      heroTitle.style.setProperty('max-width','calc(100% - 24px)','important');
-      heroTitle.style.setProperty('font-size','17px','important');
-      heroTitle.style.setProperty('line-height','1.2','important');
-      heroTitle.style.setProperty('white-space','normal','important');
-      heroTitle.style.setProperty('overflow-wrap','anywhere','important');
     }
     var badge=popupCard.querySelector('.hcm-popup-category-badge');
     if(badge){
-      badge.style.setProperty('left','12px','important');
-      badge.style.setProperty('top','12px','important');
     }
-    popupClose.style.setProperty('top','9px','important');
-    popupClose.style.setProperty('right','9px','important');
-    popupClose.style.setProperty('z-index','30','important');
-    popupClose.style.setProperty('pointer-events','auto','important');
-    popupClose.style.setProperty('cursor','pointer','important');
 
     /* Measure after compact dimensions have been applied; place above the pin. */
     var ch=popupCard.offsetHeight||240;
@@ -3649,17 +2506,6 @@ function init(root) {
     popup.classList.toggle('hcm-popup--below',below);
     popup.style.setProperty('--hcm-arrow-x',Math.max(18,Math.min(cw-18,x-left))+'px');
   }
-  function campNameForMarker(marker){
-    if(!marker||!Array.isArray(marker.position))return 'Нет данных';
-    var px=Number(marker.position[0]),py=Number(marker.position[1]);
-    if(!isFinite(px)||!isFinite(py))return 'Нет данных';
-    var areas=Array.isArray(data.campAreas)?data.campAreas:[];
-    function insidePolygon(points){var inside=false;for(var i=0,j=points.length-1;i<points.length;j=i++){var xi=Number(points[i][0]),yi=Number(points[i][1]),xj=Number(points[j][0]),yj=Number(points[j][1]);if(((yi>py)!==(yj>py))&&(px<(xj-xi)*(py-yi)/((yj-yi)||0.000001)+xi))inside=!inside;}return inside;}
-    function contains(area){var shape=String(area.shape||'circle').toLowerCase(),cx=Number(area.cx)||0,cy=Number(area.cy)||0;if(shape==='polygon'&&Array.isArray(area.points)&&area.points.length>=3)return insidePolygon(area.points);if(shape==='rect'){var w=Math.max(2,Number(area.width)||Number(area.radius)*2||68),h=Math.max(2,Number(area.height)||Number(area.radius)*2||68);return Math.abs(px-cx)<=w/2&&Math.abs(py-cy)<=h/2;}if(shape==='ellipse'){var rx=Math.max(1,Number(area.radiusX)||Number(area.radius)||34),ry=Math.max(1,Number(area.radiusY)||Number(area.radius)||34);return Math.pow((px-cx)/rx,2)+Math.pow((py-cy)/ry,2)<=1;}var r=Math.max(1,Number(area.radius)||34),dx=px-cx,dy=py-cy;return dx*dx+dy*dy<=r*r;}
-    var matches=areas.filter(function(area){return area&&contains(area);});if(!matches.length)return 'Нет данных';
-    matches.sort(function(a,b){var aid=String(a.markerId||''),bid=String(b.markerId||''),mid=String(marker.id);if(aid===mid&&bid!==mid)return -1;if(bid===mid&&aid!==mid)return 1;var ar=Number(a.radius)||Math.max(Number(a.width)||0,Number(a.height)||0)/2||999999,br=Number(b.radius)||Math.max(Number(b.width)||0,Number(b.height)||0)/2||999999;return ar-br;});
-    var area=matches[0],linked=markers.find(function(item){return String(item.id)===String(area.markerId||'');});return String(area.name||(linked&&((linked.popup&&linked.popup.title)||linked.title))||'Нет данных').trim()||'Нет данных';
-  }
   function parseLegacyNpcQuestTemplates(raw){
     var text=String(raw||''),re=/\{\{\s*Выдаваемые_квесты\s*\|\s*([^|{}]+?)\s*\|\s*([^|{}]+?)\s*\|\s*([^{}]+?)\s*\}\}/gi,quests=[],match;
     while((match=re.exec(text))){
@@ -3675,6 +2521,7 @@ function init(root) {
     return parseLegacyNpcQuestTemplates(p&&p.description||'');
   }
   var HCM_QUEST_CARD_CONDITIONS_CACHE=Object.create(null);
+  var HCM_QUEST_CARD_CONDITIONS_CACHE_MAX=128;
   var HCM_QUEST_CARD_CONDITIONS_PENDING=Object.create(null);
   function npcQuestPageTitle(quest){
     return String(quest&&(quest.pageTitle||quest.page||quest.wikiPage||quest.wiki_page||quest.link||quest.title)||'').replace(/_/g,' ').trim();
@@ -3685,17 +2532,166 @@ function init(root) {
     var match=source.match(re);if(!match)return '';
     return String(match[1]||'').replace(/\s*\n\s*$/,'').replace(/^\s+|\s+$/g,'').replace(/<nowiki>([\s\S]*?)<\/nowiki>/gi,'$1');
   }
+  var HCM_NPC_DIALOGUE_CACHE=Object.create(null);
+  var HCM_NPC_DIALOGUE_CACHE_MAX=96;
+  var HCM_NPC_DIALOGUE_PENDING=Object.create(null);
+  var HCM_NPC_DIALOGUE_NAMES_CACHE=Object.create(null);
+  var HCM_NPC_DIALOGUE_NAMES_CACHE_MAX=128;
+  var HCM_NPC_DIALOGUE_NAMES_PENDING=Object.create(null);
+  var HCM_DIALOGUE_EVENT_IMAGE_CACHE=Object.create(null);
+  var HCM_DIALOGUE_EVENT_IMAGE_CACHE_MAX=128;
+  var HCM_DIALOGUE_EVENT_IMAGE_PENDING=Object.create(null);
+  function hcmDialogueEventImage(markup){
+    var source=String(markup||'').trim();if(!source||!window.mw||!mw.Api)return Promise.resolve('');
+    var cachedEventImage=hcmCacheGet(HCM_DIALOGUE_EVENT_IMAGE_CACHE,source);if(cachedEventImage)return Promise.resolve(cachedEventImage);
+    if(HCM_DIALOGUE_EVENT_IMAGE_PENDING[source])return HCM_DIALOGUE_EVENT_IMAGE_PENDING[source];
+    var request=hcmApiGetCached({action:'parse',text:source,contentmodel:'wikitext',prop:'text',format:'json',formatversion:2,title:(mw.config&&mw.config.get('wgPageName'))||'Заглавная_страница'}).then(function(result){
+      var html=result&&result.parse&&result.parse.text;if(!html)return '';
+      var doc=new DOMParser().parseFromString(String(html),'text/html');
+      var image=doc.querySelector('img');if(!image)return '';
+      var url=image.getAttribute('src')||image.getAttribute('data-src')||image.getAttribute('data-original')||'';
+      if(url&&url.indexOf('//')===0)url=(window.location.protocol||'https:')+url;
+      else if(url&&url.charAt(0)==='/')url=(window.location.origin||'')+url;
+      if(url)hcmCacheSet(HCM_DIALOGUE_EVENT_IMAGE_CACHE,source,url,HCM_DIALOGUE_EVENT_IMAGE_CACHE_MAX);
+      return url;
+    }).catch(function(error){if(window.console&&console.warn)console.warn('[XRMPE] Не удалось получить иконку события диалога.',error);return '';});
+    HCM_DIALOGUE_EVENT_IMAGE_PENDING[source]=request.then(function(url){delete HCM_DIALOGUE_EVENT_IMAGE_PENDING[source];return url;});
+    return HCM_DIALOGUE_EVENT_IMAGE_PENDING[source];
+  }
+  function hcmDialoguePageTitle(href){
+    if(!href)return '';
+    try{
+      var url=new URL(href,window.location.href),title=url.searchParams.get('title');
+      if(!title){var match=url.pathname.match(/\/wiki\/([^?#]+)/i);if(match)title=decodeURIComponent(match[1]);}
+      return String(title||'').replace(/_/g,' ').replace(/^:/,'').trim();
+    }catch(error){return '';}
+  }
+  function hcmDialogueApiPage(title){
+    if(!title||!window.mw||!mw.Api)return Promise.resolve('');
+    return hcmApiGetCached({action:'query',prop:'revisions',titles:title,rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(result){
+      var pages=result&&result.query&&result.query.pages,page=Array.isArray(pages)?pages[0]:null;
+      if(!page||page.missing)return '';
+      var revision=page.revisions&&page.revisions[0],slot=revision&&revision.slots&&revision.slots.main;
+      var content=slot&&(slot.content!==undefined?slot.content:slot['*']);
+      if(content===undefined||content===null)content=revision&&(revision.content!==undefined?revision.content:revision['*']);
+      return String(content||'');
+    });
+  }
+  function hcmDialogueTemplateNames(wikitext){
+    var source=String(wikitext||'').replace(/<!--([\s\S]*?)-->/g,' '),section='',heading=/(^|\n)\s*(={2,6})\s*([^=\n]+?)\s*\2\s*(?=\n|$)/g,match,dialogSection=false,last=0;
+    while((match=heading.exec(source))){
+      if(dialogSection&&match[2].length===2){section+=source.slice(last,match.index);break;}
+      if(!dialogSection&&match[2].length===2&&/^диалоги\s*$/i.test(match[3].trim())){dialogSection=true;last=heading.lastIndex;}
+    }
+    if(dialogSection&&!section)section=source.slice(last);
+    if(!dialogSection)return [];
+    var names=[],seen=Object.create(null),re=/\{\{\s*(?:Шаблон\s*:\s*)?(Диалоги\s*\/[^|{}\n]+?)\s*(?:\|[^{}]*?)?\}\}/gi;
+    while((match=re.exec(section))){var name=String(match[1]||'').trim().replace(/_/g,' '),key=name.toLowerCase();if(name&&!seen[key]){seen[key]=true;names.push(name);}}
+    return names;
+  }
+  function hcmDialogueSplitParams(source){
+    var parts=[],current='',depth=0;
+    for(var i=0;i<source.length;i++){
+      var pair=source.slice(i,i+2);
+      if(pair==='{{'){depth++;current+=pair;i++;continue;}
+      if(pair==='}}'){depth=Math.max(0,depth-1);current+=pair;i++;continue;}
+      if(source[i]==='|'&&depth===0){parts.push(current);current='';continue;}
+      current+=source[i];
+    }
+    parts.push(current);return parts;
+  }
+  function hcmDialoguePlain(value){
+    return String(value||'')
+      .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>/gi,'')
+      .replace(/<ref\b[^>]*\s*\/>/gi,'')
+      .replace(/<nowiki>([\s\S]*?)<\/nowiki>/gi,'$1')
+      .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2')
+      .replace(/\[\[([^\]]+)\]\]/g,'$1')
+      .replace(/\[https?:\/\/[^\s\]]+\s+([^\]]+)\]/g,'$1')
+      .replace(/\[https?:\/\/[^\]]+\]/g,'')
+      .replace(/<br\s*\/?\s*>/gi,' ')
+      .replace(/<[^>]+>/g,' ')
+      .replace(/'''|''/g,'')
+      .replace(/&nbsp;/gi,' ')
+      .replace(/&quot;/gi,'"')
+      .replace(/&#39;/g,"'")
+      .replace(/&amp;/gi,'&')
+      .replace(/\s{2,}/g,' ').trim();
+  }
+  function hcmDialogueParseTemplate(wikitext,title){
+    var source=String(wikitext||'').replace(/<!--([\s\S]*?)-->/g,' '),rows=[],section='',current=null,stack=[],lineRe=/^\s*(.*?)\s*$/gm,match;
+    function flush(){if(current){rows.push(current);current=null;}}
+    while((match=lineRe.exec(source))){
+      var line=match[1];if(!line)continue;
+      var heading=line.match(/^(={3,6})\s*(.*?)\s*\1\s*$/);
+      if(heading){flush();section=hcmDialoguePlain(heading[2]);rows.push({kind:'heading',text:section});stack=[];continue;}
+      var list=line.match(/^([*#]+)\s*(.*)$/);
+      if(list){
+        flush();var content=list[2],templates=[],tplRe=/\{\{\s*([^{}|]+?)\s*\|([\s\S]*?)\}\}/g,tpl;
+        while((tpl=tplRe.exec(content))){templates.push({name:tpl[1].trim(),params:hcmDialogueSplitParams(tpl[2])});}
+        var speech=null,events=[];
+        templates.forEach(function(item){var key=item.name.toLowerCase().replace(/_/g,' '),args=item.params.map(function(v){return hcmDialoguePlain(v);});
+          if(key==='диалог'){speech={speaker:args[0]||'Собеседник',text:args.slice(1).join(' | ')};}
+          else if(key==='задания зи диалог'){
+            var type=String(args[0]||'').trim(),value=args.slice(1).join(' | ').trim();
+            if(/^(получен предмет|потерян предмет|новое задание|задание выполнено)$/i.test(type))events.push({type:type,value:value,markup:'{{'+item.name+'|'+item.params.join('|')+'}}'});
+          }
+        });
+        if(speech){current={kind:'speech',speaker:speech.speaker,text:speech.text,depth:list[1].length,section:section};rows.push(current);current=null;}
+        events.forEach(function(event){rows.push({kind:'event',eventType:event.type,value:event.value,markup:event.markup,depth:list[1].length,section:section});});
+        continue;
+      }
+      if(/^<\/?(?:div|hr|br|nowiki)\b/i.test(line)||/^\|\}/.test(line))continue;
+      if(current&&line.trim())current.text+=' '+hcmDialoguePlain(line);
+    }
+    flush();
+    return {title:title,rows:rows};
+  }
+  function hcmLoadNpcDialogueNames(href){
+    var page=hcmDialoguePageTitle(href),key=page.toLowerCase();
+    if(!page||!window.mw||!mw.Api)return Promise.resolve([]);
+    var cachedDialogueNames=hcmCacheGet(HCM_NPC_DIALOGUE_NAMES_CACHE,key);if(cachedDialogueNames)return Promise.resolve(cachedDialogueNames);
+    if(HCM_NPC_DIALOGUE_NAMES_PENDING[key])return HCM_NPC_DIALOGUE_NAMES_PENDING[key];
+    HCM_NPC_DIALOGUE_NAMES_PENDING[key]=hcmDialogueApiPage(page).then(function(raw){
+      var names=hcmDialogueTemplateNames(raw);hcmCacheSet(HCM_NPC_DIALOGUE_NAMES_CACHE,key,names,HCM_NPC_DIALOGUE_NAMES_CACHE_MAX);return names;
+    }).catch(function(error){
+      if(window.console&&console.warn)console.warn('[XRMPE] Не удалось получить счётчик диалогов NPC «'+page+'».',error);
+      return [];
+    }).then(function(names){delete HCM_NPC_DIALOGUE_NAMES_PENDING[key];return names;});
+    return HCM_NPC_DIALOGUE_NAMES_PENDING[key];
+  }
+  function hcmLoadNpcDialogues(href){
+    var page=hcmDialoguePageTitle(href),key=page.toLowerCase();
+    if(!page||!window.mw||!mw.Api)return Promise.resolve({dialogs:[],error:'Страница NPC не найдена.'});
+    var cachedNpcDialogues=hcmCacheGet(HCM_NPC_DIALOGUE_CACHE,key);if(cachedNpcDialogues)return Promise.resolve(cachedNpcDialogues);
+    if(HCM_NPC_DIALOGUE_PENDING[key])return HCM_NPC_DIALOGUE_PENDING[key];
+    var request=hcmLoadNpcDialogueNames(href).then(function(names){
+      if(!names.length)return {dialogs:[],error:''};
+      return Promise.all(names.map(function(name){
+        var templateTitle=/^Шаблон\s*:/i.test(name)?name:'Шаблон:'+name;
+        return hcmDialogueApiPage(templateTitle).then(function(template){
+          if(!template)throw new Error('Пустой ответ Wiki API для шаблона: '+templateTitle);
+          return hcmDialogueParseTemplate(template,name);
+        });
+      })).then(function(dialogs){return {dialogs:dialogs,error:''};});
+    }).catch(function(error){
+      if(window.console&&console.warn)console.warn('[XRMPE] Не удалось загрузить диалоги NPC «'+page+'».',error);
+      return {dialogs:[],error:'Не удалось загрузить диалоги из Wiki. Повторите открытие вкладки позже.'};
+    }).then(function(result){if(!result.error)hcmCacheSet(HCM_NPC_DIALOGUE_CACHE,key,result,HCM_NPC_DIALOGUE_CACHE_MAX);return result;});
+    HCM_NPC_DIALOGUE_PENDING[key]=request.then(function(result){delete HCM_NPC_DIALOGUE_PENDING[key];return result;});
+    return HCM_NPC_DIALOGUE_PENDING[key];
+  }
   function loadQuestCardConditions(quest){
     var page=npcQuestPageTitle(quest);if(!page)return Promise.resolve(null);
-    var key=page.toLowerCase();if(HCM_QUEST_CARD_CONDITIONS_CACHE[key])return Promise.resolve(HCM_QUEST_CARD_CONDITIONS_CACHE[key]);
+    var key=page.toLowerCase(),cachedQuestConditions=hcmCacheGet(HCM_QUEST_CARD_CONDITIONS_CACHE,key);if(cachedQuestConditions)return Promise.resolve(cachedQuestConditions);
     if(HCM_QUEST_CARD_CONDITIONS_PENDING[key])return HCM_QUEST_CARD_CONDITIONS_PENDING[key];
     if(!window.mw||!mw.Api)return Promise.resolve(null);
-    var request=new mw.Api().get({action:'query',prop:'revisions',titles:page,rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(result){
+    var request=hcmApiGetCached({action:'query',prop:'revisions',titles:page,rvprop:'content',rvslots:'main',format:'json',formatversion:2}).then(function(result){
       var pages=result&&result.query&&result.query.pages,pageData=Array.isArray(pages)?pages[0]:null;
       var content=pageData&&pageData.revisions&&pageData.revisions[0]&&pageData.revisions[0].slots&&pageData.revisions[0].slots.main&&pageData.revisions[0].slots.main.content;
       if(!content)return null;
       var data={acquisition:parseQuestCardConditionValue(content,'Условия получения'),completion:parseQuestCardConditionValue(content,'Условия выполнения')};
-      HCM_QUEST_CARD_CONDITIONS_CACHE[key]=data;return data;
+      hcmCacheSet(HCM_QUEST_CARD_CONDITIONS_CACHE,key,data,HCM_QUEST_CARD_CONDITIONS_CACHE_MAX);return data;
     }).catch(function(error){if(window.console&&console.warn)console.warn('[XRMPE] Не удалось загрузить условия задания «'+page+'».',error);return null;});
     HCM_QUEST_CARD_CONDITIONS_PENDING[key]=request.then(function(value){delete HCM_QUEST_CARD_CONDITIONS_PENDING[key];return value;});
     return HCM_QUEST_CARD_CONDITIONS_PENDING[key];
@@ -3734,6 +2730,80 @@ function init(root) {
     }
     return {popup:p,npc:n,roles:roles,inventory:inventory,quests:quests,status:status,inventoryItems:inventoryItems,hasInventory:hasInventory};
   }
+
+  function hcmNpcPreviewPlainText(value){
+    return String(value||'').replace(/\{\{[\s\S]*?\}\}/g,' ').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/<br\s*\/?\s*>/gi,' ').replace(/<\/?(?:div|p|span|small|b|strong|i|em|nowiki)[^>]*>/gi,' ').replace(/<[^>]*>/g,' ').replace(/'''?/g,'').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&#39;/g,"'").replace(/&amp;/gi,'&').replace(/={2,}/g,' ').replace(/\s{2,}/g,' ').trim();
+  }
+  function hcmNpcPreviewQuestState(quest){
+    var raw=quest&&(quest.status||quest.state||quest.availability||quest.availabilityStatus||quest.availability_status);
+    if(raw===undefined||raw===null||raw===''){
+      if(typeof (quest&&quest.available)==='boolean')raw=quest.available?'available':'unavailable';
+      else if(typeof (quest&&quest.isAvailable)==='boolean')raw=quest.isAvailable?'available':'unavailable';
+      else if(typeof (quest&&quest.is_available)==='boolean')raw=quest.is_available?'available':'unavailable';
+    }
+    var value=String(raw===undefined||raw===null?'':raw).trim().toLowerCase();
+    if(/^(available|доступно|доступен|доступна|доступны|open)$/.test(value))return {key:'available',icon:'✓',label:'ДОСТУПНО'};
+    if(/^(unavailable|недоступно|недоступен|недоступна|locked|заблокировано)$/.test(value))return {key:'unavailable',icon:'×',label:'НЕДОСТУПНО'};
+    if(/^(completed|complete|done|выполнено|завершено|пройдено)$/.test(value))return {key:'completed',icon:'✓',label:'ВЫПОЛНЕНО'};
+    if(/^(active|in_progress|started|в процессе|активно|начато)$/.test(value))return {key:'active',icon:'•',label:'АКТИВНО'};
+    return {key:'unknown',icon:'•',label:''};
+  }
+  function hcmBuildNpcHoverPreview(m,tooltip){
+    var d=hcmNpcProfileData(m);if(!d)return false;
+    var c=category(m),p=d.popup||{},n=d.npc||{},quests=Array.isArray(d.quests)?d.quests:[];
+    tooltip.classList.add('hcm-pin-tooltip--npc-preview');tooltip.innerHTML='';
+    var head=el('div','hcm-npc-preview-head');
+    var portraitWrap=el('div','hcm-npc-preview-portrait-wrap');
+    var noImage=el('span','hcm-npc-preview-no-image','NO IMAGE');
+    var portrait=el('img','hcm-npc-preview-portrait');portrait.alt='';portrait.hidden=true;
+    portraitWrap.appendChild(noImage);portraitWrap.appendChild(portrait);
+    setPhotoFile(portrait,p.image,function(){portrait.hidden=true;noImage.hidden=false;},function(){noImage.hidden=true;portrait.hidden=false;});
+    head.appendChild(portraitWrap);
+    var identity=el('div','hcm-npc-preview-identity');
+    identity.appendChild(el('small','hcm-npc-preview-kicker',String(c&&c.name||'ПЕРСОНАЖ').toUpperCase()));
+    identity.appendChild(el('strong','hcm-npc-preview-name',String(p.callsign||n.callsign||title(m)).trim()));
+    var affiliationRaw=String(n.affiliation||n.faction||p.affiliation||p.faction||'').trim();
+    var factionNames={dolg:'Долг',freedom:'Свобода',loner:'Вольные сталкеры',stalker:'Вольные сталкеры',free_stalkers:'Вольные сталкеры','вольные сталкеры':'Вольные сталкеры',bandit:'Бандиты',mercenary:'Наёмники',military:'Военные',ecologist:'Учёные',scientist:'Учёные',clear_sky:'Чистое небо',monolith:'Монолит'};
+    var affiliation=factionNames[affiliationRaw.toLowerCase()]||affiliationRaw;
+    if(affiliation){
+      var factionRow=el('div','hcm-npc-preview-faction');
+      factionRow.appendChild(el('span','hcm-npc-preview-faction-label','Группировка:'));
+      var factionIconRef=xrmpeGetFactionIconRef(n,p);
+      if(factionIconRef){
+        var factionIcon=el('img','hcm-npc-preview-faction-icon');factionIcon.alt='';factionIcon.setAttribute('aria-hidden','true');
+        factionIcon.onerror=function(){if(factionIcon.parentNode)factionIcon.parentNode.removeChild(factionIcon);};
+        if(/^data:image\//i.test(String(factionIconRef))||/^https?:\/\//i.test(String(factionIconRef)))factionIcon.src=factionIconRef;
+        else setFile(factionIcon,factionIconRef,function(){if(factionIcon.parentNode)factionIcon.parentNode.removeChild(factionIcon);});
+        factionRow.appendChild(factionIcon);
+      }
+      factionRow.appendChild(el('span','hcm-npc-preview-faction-value',affiliation));
+      identity.appendChild(factionRow);
+    }
+    if(d.status==='dead')identity.appendChild(el('span','hcm-npc-preview-status','ПОГИБШИЙ'));
+    head.appendChild(identity);tooltip.appendChild(head);
+    var description=hcmNpcPreviewPlainText(p.shortDescription||p.summary||p.description||n.description||m.description||p.text||'');
+    if(description){if(description.length>230)description=description.slice(0,227).replace(/\s+\S*$/,'')+'…';tooltip.appendChild(el('div','hcm-npc-preview-description',description));}
+    if(quests.length){
+      var questSection=el('div','hcm-npc-preview-quests'),questHead=el('div','hcm-npc-preview-quests-head');
+      questHead.appendChild(el('span','','ЗАДАНИЯ'));
+      var questCountMod10=quests.length%10,questCountMod100=quests.length%100;
+      var questWord=questCountMod10===1&&questCountMod100!==11?'задание':(questCountMod10>=2&&questCountMod10<=4&&(questCountMod100<12||questCountMod100>14)?'задания':'заданий');
+      questHead.appendChild(el('span','hcm-npc-preview-quests-count',quests.length+' '+questWord));
+      questSection.appendChild(questHead);
+      quests.slice(0,2).forEach(function(quest){
+        var state=hcmNpcPreviewQuestState(quest),row=el('div','hcm-npc-preview-quest hcm-npc-preview-quest--'+state.key);
+        row.appendChild(el('span','hcm-npc-preview-quest-icon',state.icon));
+        row.appendChild(el('span','hcm-npc-preview-quest-title',String(quest&&quest.title||'Задание')));
+        row.appendChild(el('span','hcm-npc-preview-quest-state',state.label));
+        questSection.appendChild(row);
+      });
+      if(quests.length>2)questSection.appendChild(el('div','hcm-npc-preview-more','Ещё '+(quests.length-2)+' заданий'));
+      tooltip.appendChild(questSection);
+    }
+    tooltip.appendChild(el('div','hcm-npc-preview-footer','НАЖМИТЕ НА МАРКЕР — ПОЛНЫЙ ПРОФИЛЬ'));
+    return true;
+  }
+
   function hcmRenderNpcProfile(m){
     var d=hcmNpcProfileData(m);if(!d)return false;
     var c=category(m),p=d.popup,n=d.npc,inv=d.inventory,roles=d.roles,quests=d.quests,status=d.status,inventoryItems=d.inventoryItems;
@@ -3754,125 +2824,8 @@ function init(root) {
     popupCard.style.setProperty('border-radius','2px','important');
     popupCard.style.setProperty('box-shadow','none','important');
     popupContent.style.cssText='height:100%;width:100%;padding:0!important;background:transparent!important;display:flex!important;flex-direction:column!important;box-sizing:border-box;overflow:hidden!important';
-    var styleId='xrmpe-trader2-interface-styles';
-    if(!document.getElementById(styleId)){
-      var st=document.createElement('style');st.id=styleId;
-      st.textContent=`
-      .xrmpe-trader2{height:100%;min-height:0;font-family:inherit;color:#d8d5ca;background:transparent!important}
-      .xrmpe-trader2 *{box-sizing:border-box}
-      .xrmpe-trader2 .t2-shell{position:relative;display:grid;width:100%;height:100%;min-height:0;grid-template-columns:minmax(250px,30%) minmax(0,70%);grid-template-rows:minmax(0,1fr) auto;overflow:hidden;background:transparent!important;border:0;box-shadow:none}
-      .xrmpe-trader2 .t2-profile{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:16px 16px 14px;background:transparent!important;border-right:0!important;scrollbar-width:thin;scrollbar-color:#666 transparent}
-      .xrmpe-trader2 .t2-profile-head{order:0;display:flex;flex-direction:row-reverse;align-items:center;gap:14px;flex:0 0 130px;min-height:130px;max-height:130px;padding:8px 2px 12px;border-bottom:1px solid rgba(255,255,255,.10)}
-      .xrmpe-trader2 .t2-portrait{display:block;box-sizing:border-box!important;width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;flex:0 0 160px!important;object-fit:contain;object-position:center;background:#090b0b;border:1px solid rgba(190,174,145,.24);border-radius:4px;box-shadow:0 5px 16px rgba(0,0,0,.48),inset 0 0 0 1px rgba(255,255,255,.035)}
-      .xrmpe-trader2 .t2-identity{display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:flex-end;gap:7px;width:100%;min-width:0;max-width:none;align-self:stretch}
-      .xrmpe-trader2 .t2-name{order:0;align-self:flex-end;display:block;width:max-content;max-width:100%;height:24px;min-height:24px;max-height:24px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:right;font-size:20px;font-weight:700;line-height:24px;color:#ffffe1!important;letter-spacing:.015em}
-      .xrmpe-trader2 .t2-status-dead{order:1;align-self:flex-end;display:inline-flex;align-items:center;gap:6px;margin-top:0;color:#c77b70;font-size:9px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.xrmpe-trader2 .t2-status-dead-icon{display:grid;place-items:center;width:14px;height:14px;border:1px solid rgba(199,123,112,.55);border-radius:50%;font-size:9px;line-height:1}
-      .xrmpe-trader2 .t2-meta{order:2;align-self:flex-end;display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;justify-content:center;gap:7px;width:max-content;max-width:100%;min-width:0}
-      .xrmpe-trader2 .t2-role{align-self:flex-end;flex:0 0 auto;width:max-content;max-width:100%;min-width:0;margin:0;color:#c2c2a9;font-size:12px;line-height:1.35;white-space:nowrap;text-align:right;overflow:hidden;text-overflow:clip}
-      .xrmpe-trader2 .t2-faction{align-self:flex-end;display:inline-flex;flex:0 0 auto;align-items:center;gap:7px;width:max-content;max-width:100%;min-width:0;margin:0;color:#a5a195!important;font-size:12px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:clip}
-      .xrmpe-trader2 .t2-faction:before,
-      .xrmpe-trader2 .t2-faction:after{display:none!important;content:none!important}
-      .xrmpe-trader2 .t2-faction span{order:0;min-width:0}
-      .xrmpe-trader2 .t2-faction img{order:1;width:22px;height:22px;margin-left:0;object-fit:contain;flex:0 0 22px}
-      /* v1.4.2: portrait stays right; name and the paired role/faction block share its left alignment edge. */
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head{display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-start;gap:10px;padding:8px 2px 12px;min-width:0}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-portrait-wrap{order:0;flex:0 0 160px;width:160px;min-width:160px;max-width:160px}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-identity{order:1;display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:flex-end;gap:7px;width:auto;min-width:0;max-width:none;align-self:stretch}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-name{order:0;align-self:flex-end;width:max-content;max-width:100%;min-width:0;text-align:right}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-status-dead{order:1;align-self:flex-end}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta{order:2;align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;width:max-content;max-width:100%;min-width:0;gap:7px}
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta .t2-role,
-      .xrmpe-winter-map-v2 .xrmpe-trader2 .t2-profile-head .t2-meta .t2-faction{align-self:flex-end;white-space:nowrap;max-width:100%}
-      .xrmpe-trader2 .t2-description{flex:0 0 auto;padding:16px 2px 18px;color:#d0cec5;font-size:14px;font-weight:400;line-height:1.68;letter-spacing:.008em;text-wrap:pretty;border-bottom:1px solid rgba(255,255,255,.10);max-height:145px;overflow:auto}
-      .xrmpe-trader2 .t2-left-nav{order:1;display:grid;grid-template-columns:1fr;gap:5px;padding:13px 0 12px}
-      .xrmpe-trader2 .t2-nav-button{display:flex;align-items:center;gap:11px;min-width:0;min-height:46px;padding:0 12px;border:1px solid rgba(255,255,255,.075);border-radius:3px;background:linear-gradient(145deg,#222525,#1b1e1f);color:#c9c6bc;text-align:left;font:inherit;font-size:14px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
-      .xrmpe-trader2 .t2-nav-button:hover{background:#292b29;border-color:#746448;color:#eee4d1;transform:translateX(2px)}
-      .xrmpe-trader2 .t2-nav-button.is-active{border-color:#888;background:linear-gradient(110deg,#383838,#242424);box-shadow:inset 3px 0 #aaa;color:#f0f0f0}
-      .xrmpe-trader2 .t2-nav-icon{width:22px;flex:0 0 22px;text-align:center;color:#b8b8b8;font-size:18px}
-      .xrmpe-trader2 .t2-nav-count{margin-left:auto;min-width:30px;padding:5px 8px;border:1px solid #49463d;border-radius:3px;background:#282a28;color:#e0d8c8;text-align:center;font-size:11px}
-      .xrmpe-trader2 .t2-tabs{order:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;flex:0 0 auto;min-height:0;max-height:none;overflow:visible;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.10);background:transparent}
-      .xrmpe-trader2 .t2-tab{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:6px;min-width:0;min-height:38px;padding:5px 7px;border:1px solid rgba(255,255,255,.075);border-radius:3px;background:#222222;color:#c2c2c2;font:inherit;font-size:10px;white-space:nowrap;cursor:pointer;transition:background .16s,border-color .16s,color .16s,box-shadow .16s,transform .16s}
-      .xrmpe-trader2 .t2-tab:hover{background:#30302b;border-color:#888;color:#f0e2c9;box-shadow:inset 0 0 12px rgba(190,145,79,.08);transform:translateY(-1px)}
-      .xrmpe-trader2 .t2-tab.is-active{background:linear-gradient(135deg,#414141,#292929);border-color:#888;color:#f0f0f0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),0 2px 8px rgba(0,0,0,.18)}
-      .xrmpe-trader2 .t2-tab-icon{width:14px;flex:0 0 14px;text-align:center;color:#bdbdbd;font-size:12px}
-      .xrmpe-trader2 .t2-tab-count{margin-left:auto;color:#aaa497;font-size:9px}
-      .xrmpe-trader2 .t2-catalog{grid-column:2;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:transparent!important}
-      .xrmpe-trader2 .t2-catalog-head{display:none}
-      .xrmpe-trader2 .t2-stock-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 38px;min-height:38px;margin:0 15px;padding:14px 2px 12px;border-top:0!important;border-bottom:0;color:#aaa393;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}.xrmpe-trader2 .t2-stock-head:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:#343631}
-      .xrmpe-trader2 .t2-stock-count{color:#aaa393;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
-      .xrmpe-trader2 .t2-grid-wrap{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px 13px;background:transparent!important;scrollbar-width:thin;scrollbar-color:#666 transparent}
-      .xrmpe-trader2 .t2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:110px;gap:7px;align-content:start}
-      .xrmpe-trader2 .t2-item{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;height:110px;padding:7px;border:1px solid #424541;border-radius:2px;background:rgba(20,25,26,.48);color:#e0d8c8;cursor:pointer;overflow:hidden;isolation:isolate;transition:background .18s,border-color .18s,box-shadow .18s}
-      .xrmpe-trader2 .t2-item:before{content:"";position:absolute;inset:1px;border:1px solid rgba(255,255,255,.035);pointer-events:none;z-index:-1}
-      .xrmpe-trader2 .t2-item:hover{z-index:2;background:linear-gradient(145deg,#353535,#242424);border-color:#999;box-shadow:inset 0 0 0 1px rgba(215,174,112,.18),0 5px 14px rgba(0,0,0,.32);transform:translateY(-2px)}
-      .xrmpe-trader2 .t2-item.is-selected{background:linear-gradient(145deg,#414141,#292929);border-color:#b0b0b0;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 1px rgba(255,255,255,.08)}
-      .xrmpe-trader2 .t2-item img{position:absolute;left:50%;top:calc(50% - 8px);display:block;width:auto!important;height:auto!important;max-width:calc(100% - 18px)!important;max-height:calc(100% - 34px)!important;object-fit:contain!important;transform:translate(-50%,-50%);filter:drop-shadow(0 3px 4px rgba(0,0,0,.72));pointer-events:none}
-      .xrmpe-trader2 .t2-item:hover img{transform:translate(-50%,-50%);filter:drop-shadow(0 3px 4px rgba(0,0,0,.72))}
-      .xrmpe-trader2 .t2-item-qty{position:absolute;top:5px;left:6px;z-index:3;padding:0;border:0;background:transparent;color:#e7e1d4;font-size:10px;font-weight:750;line-height:1.15;text-shadow:0 1px 3px #000;pointer-events:none}
-      .xrmpe-trader2 .t2-item-name{position:absolute;left:8px;right:66px;bottom:5px;z-index:2;overflow:hidden;color:#d9d5c9;font-size:10px;font-weight:650;line-height:1.2;text-align:center;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 5px #000;pointer-events:none}
-      .xrmpe-trader2 .t2-item-price{position:absolute;right:6px;bottom:4px;z-index:3;padding:0;background:transparent;color:#f0dfc1;font-size:10px;font-weight:800;line-height:1.15;text-shadow:0 1px 3px #000;pointer-events:none}
-      .xrmpe-trader2 .t2-empty{grid-column:1/-1;padding:42px 10px;text-align:center;color:#918d80;font-size:12px}
-      .xrmpe-trader2 .t2-quest-panel{display:none;flex:1;min-height:0;overflow:auto;background:transparent!important}
-      .xrmpe-trader2 .t2-quest-panel.is-visible{display:flex;flex-direction:column}
-      .xrmpe-trader2 .t2-quests{display:flex;flex-direction:column;gap:7px;padding:14px 18px;overflow:auto;min-height:0;background:transparent!important}
-      .xrmpe-trader2 .t2-section-title{padding:12px 0 9px;color:#aaa393;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase;border-top:1px solid #383a36}
-      .xrmpe-trader2 .t2-section-title--main{position:relative;margin:0 18px;padding:14px 0 12px;border-top:0!important;border-bottom:0;color:#aaa393;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}.xrmpe-trader2 .t2-section-title--main:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:#343631}
-      /* Dead-character inventory heading uses the existing panel divider only. */
-      .xrmpe-trader2 .t2-dead-inventory .t2-section-title--main{border-top:0!important;border-bottom:0!important;padding-top:14px!important;padding-bottom:12px!important;margin-top:0!important}
-      .xrmpe-trader2 .t2-quest{position:relative;display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:center;min-height:62px;padding:7px;background:#202425;border:1px solid #41433e;overflow:visible}
-      .xrmpe-trader2 .t2-quest img,.xrmpe-trader2 .t2-quest-icon{width:54px;height:48px;object-fit:cover;background:#111313;display:grid;place-items:center;color:#b0a98f;font-size:20px}
-      .xrmpe-trader2 .t2-quest-condition-tip{position:absolute;left:0;top:calc(100% + 6px);z-index:1000020;display:none;width:min(420px,calc(100vw - 48px));max-height:230px;overflow:auto;padding:12px 14px;background:rgba(20,23,24,.97);border:1px solid rgba(189,150,108,.38);box-shadow:0 12px 28px rgba(0,0,0,.58);color:#d8d8d1;font-size:11px;line-height:1.5;pointer-events:none}
-      .xrmpe-trader2 .t2-quest:hover .t2-quest-condition-tip,.xrmpe-trader2 .t2-quest:focus-within .t2-quest-condition-tip{display:block}
-      .xrmpe-trader2 .t2-quest-condition-row+.t2-quest-condition-row{margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1)}
-      .xrmpe-trader2 .t2-quest-condition-label{display:block;margin-bottom:3px;color:#c69a64;font-size:9px;font-weight:750;letter-spacing:.7px;text-transform:uppercase}
-      .xrmpe-trader2 .t2-quest-condition-value{color:#d6d7d1;overflow-wrap:anywhere}
-      .xrmpe-trader2 .t2-quest-name{font-size:12px;line-height:1.3;font-weight:650;color:#e0d8c8}
-      .xrmpe-trader2 .t2-quest-desc{margin-top:4px;color:#aaa69a;font-size:10px;line-height:1.35}
-      .xrmpe-trader2 .t2-main-message{display:grid;place-items:center;flex:1;min-height:180px;color:#969184;font-size:13px;text-align:center}
-      .xrmpe-trader2 .t2-no-selection{padding:12px;color:#8e8b80;font-size:11px;line-height:1.5}
-      .xrmpe-trader2 .t2-footer{grid-column:1/-1;grid-row:2;display:flex!important;align-items:center;justify-content:flex-end;gap:12px;min-height:76px;margin-top:14px;padding:18px 18px 16px;border-top:0!important;background:transparent}.xrmpe-trader2 .t2-footer-group,.xrmpe-trader2 .t2-footer-spacer{display:none!important}.xrmpe-trader2 .t2-exit{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px;height:34px;padding:0 16px;border:1px solid rgba(255,255,255,.18);border-radius:3px;background:rgba(255,255,255,.035);color:#d7d9d4;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;cursor:pointer;transition:color .18s,border-color .18s,background .18s,box-shadow .18s}.xrmpe-trader2 .t2-exit:hover{border-color:rgba(203,57,50,.85);background:rgba(120,24,22,.20);color:#fff;animation:hcmStashExitPulse 1.15s ease-in-out infinite;box-shadow:0 0 12px rgba(191,54,48,.18)}
-      .xrmpe-trader2 .t2-tooltip{position:absolute;z-index:1000010;width:366px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;padding:14px 16px;border:1px solid rgba(142,151,148,.42);border-radius:5px;background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99));box-shadow:0 12px 34px rgba(0,0,0,.62);color:#d8d3c7;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility .12s}
-      .xrmpe-trader2 .t2-tooltip.is-visible{opacity:1;visibility:visible}
-      .xrmpe-trader2 .t2-tooltip-hero{display:flex;justify-content:center;align-items:center;min-height:94px;padding:2px 0 8px}\n      .xrmpe-trader2 .t2-tooltip-head{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.13)}
-      .xrmpe-trader2 .t2-tooltip-image{display:block;width:auto;height:auto;max-width:100%;max-height:112px;object-fit:contain;align-self:center;filter:drop-shadow(0 3px 6px #000)}
-      .xrmpe-trader2 .t2-tooltip-name{font-size:14px;font-weight:750;color:#eee3cf}
-      .xrmpe-trader2 .t2-tooltip-type{margin-top:5px;color:#b9c0be;font-size:10px;font-weight:700;letter-spacing:.10em;text-transform:uppercase}
-      .xrmpe-trader2 .t2-tooltip-description{padding:9px 0;color:#b9b6ac;font-size:11px;line-height:1.45}
-      .xrmpe-trader2 .t2-tooltip-meta{padding-top:7px;color:#d7c8ad;font-size:10px;border-top:1px solid rgba(255,255,255,.08)}
-      .xrmpe-trader2 .t2-tooltip-section{padding-top:8px}
-      .xrmpe-trader2 .t2-tooltip-label{margin-bottom:4px;color:#c2c2a9;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
-      .xrmpe-trader2 .t2-tooltip-values{color:#d0ccc1;font-size:10px;line-height:1.45}
-      .xrmpe-trader2 .t2-tooltip-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-      .xrmpe-trader2 .t2-tooltip-price{flex:0 0 auto;color:#e5d5b8;font-size:13px;font-weight:750;white-space:nowrap}
-      .xrmpe-trader2 .t2-tooltip-description{padding:10px 0;color:#c0c5c2;font-size:12px;line-height:1.5}
-      .xrmpe-trader2 .t2-tooltip-section{padding:10px 0;border-top:1px solid rgba(255,255,255,.12)}
-      .xrmpe-trader2 .t2-tooltip-label{margin-bottom:7px;color:#b9c2c0;font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.12em}
-      .xrmpe-trader2 .t2-tooltip-module{display:flex;align-items:center;gap:10px;min-height:42px;margin-top:6px;padding:6px 9px;border:1px solid rgba(160,133,98,.24);border-radius:5px;background:rgba(105,83,59,.13);color:#d8d5cc;font-size:11px}
-      .xrmpe-trader2 .t2-tooltip-module img{width:28px;height:28px;object-fit:contain}
-      .xrmpe-trader2 .t2-tooltip-module{min-height:48px;margin-top:7px;padding:7px 11px;border-color:rgba(190,166,126,.30);border-radius:4px;background:linear-gradient(110deg,rgba(95,83,65,.20),rgba(31,36,35,.62));box-shadow:inset 0 1px rgba(255,255,255,.035)}
-      .xrmpe-trader2 .t2-tooltip-module img{width:34px;height:34px;flex:0 0 34px;padding:3px;border:1px solid rgba(255,255,255,.08);border-radius:3px;background:rgba(0,0,0,.24);filter:drop-shadow(0 2px 3px #000)}
-      .xrmpe-trader2 .t2-tooltip-module span{font-size:12px;line-height:1.35;color:#e0ddd4}
-      .xrmpe-trader2 .t2-tooltip-ammo-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-      .xrmpe-trader2 .t2-tooltip-ammo{display:flex;align-items:center;gap:8px;min-width:0;min-height:46px;padding:6px 8px;border:1px solid rgba(125,143,135,.28);border-radius:4px;background:linear-gradient(120deg,rgba(48,62,56,.34),rgba(20,27,26,.72));color:#d8ded8;font-size:11px;line-height:1.3}
-      .xrmpe-trader2 .t2-tooltip-ammo img{width:30px;height:30px;flex:0 0 30px;object-fit:contain;filter:drop-shadow(0 2px 3px #000)}
-      .xrmpe-trader2 .t2-tooltip-ammo span{min-width:0}
-      @media(max-width:420px){.xrmpe-trader2 .t2-tooltip-ammo-list{grid-template-columns:1fr}}
-
-      .xrmpe-trader2 .t2-tooltip-bottom{display:flex;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);color:#c1c5c0;font-size:11px}
-
-      
-/* Dead NPC inventory: keep Exit close to the inventory instead of the viewport bottom. */
-.xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible){height:auto!important;min-height:0!important;grid-template-rows:auto auto!important;overflow:visible!important;align-content:start!important}
-.xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-profile{height:auto!important;max-height:none!important;overflow:visible!important}
-.xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-center{height:auto!important;min-height:0!important;overflow:visible!important}
-.xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-dead-inventory.is-visible{display:block!important;flex:0 0 auto!important;max-height:none!important;overflow:visible!important}
-.xrmpe-trader2 .t2-shell:has(.t2-dead-inventory.is-visible) .t2-footer{grid-row:auto!important;position:relative!important;min-height:48px!important;margin:8px 0 0!important;padding:8px 18px 12px!important;align-self:stretch!important}
-@media(max-width:900px){.xrmpe-trader2 .t2-identity{display:flex;flex:1 1 0;width:auto;grid-template-columns:none;column-gap:0}.xrmpe-trader2 .t2-item-name{font-size:9px;left:5px;right:58px}.xrmpe-trader2 .t2-item-price{font-size:9px;right:4px}.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(220px,32%) minmax(0,68%)}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.xrmpe-trader2 .t2-tab{font-size:9px;padding:5px 5px}}
-      @media(max-width:640px){.xrmpe-trader2 .t2-identity{display:flex;width:auto;grid-template-columns:none;column-gap:0}.xrmpe-trader2 .t2-shell{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.xrmpe-trader2 .t2-profile{grid-column:1;grid-row:1;max-height:43vh;padding:10px 12px;border-right:0;border-bottom:1px solid rgba(255,255,255,.10)}.xrmpe-trader2 .t2-profile-head{flex-basis:130px;min-height:130px;max-height:130px}.xrmpe-trader2 .t2-portrait{width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;flex:0 0 160px!important}.xrmpe-trader2 .t2-description{padding:8px 0;max-height:80px}.xrmpe-trader2 .t2-left-nav{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 0}.xrmpe-trader2 .t2-nav-button{min-height:36px;font-size:11px}.xrmpe-trader2 .t2-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding-top:8px}.xrmpe-trader2 .t2-tab{min-height:32px}.xrmpe-trader2 .t2-catalog{grid-column:1;grid-row:2}.xrmpe-trader2 .t2-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:110px}}
-      `;
-      (document.head||document.documentElement).appendChild(st);
-    }
-    if(!document.getElementById('xrmpe-pda-inventory-styles')){var pdaStyle=document.createElement('style');pdaStyle.id='xrmpe-pda-inventory-styles';pdaStyle.textContent='.xrmpe-winter-map-v2 .t2-dead-inventory{display:none!important;flex:1 1 auto;min-height:0;overflow:auto;padding:0 16px 16px;background:transparent}.xrmpe-winter-map-v2 .t2-dead-inventory.is-visible{display:block!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-section-title--main{margin:0 2px 10px;padding-top:14px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid-wrap{display:block;overflow:visible;padding:0 2px 12px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,110px)!important;grid-auto-rows:110px}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item{cursor:pointer!important;font:inherit!important;appearance:none!important;-webkit-appearance:none!important;text-align:inherit!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item:hover{transform:translateY(-2px)!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-item.is-selected{background:linear-gradient(145deg,#414141,#292929)!important;border-color:#b0b0b0!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 0 0 1px rgba(255,255,255,.08)!important}.xrmpe-winter-map-v2 .t2-dead-inventory .t2-empty{grid-column:1/-1;padding:30px 10px;text-align:center;color:#918d80;font-size:12px}@media(max-width:640px){.xrmpe-winter-map-v2 .t2-dead-inventory .t2-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-template-rows:repeat(3,92px)!important;grid-auto-rows:92px}}';(document.head||document.documentElement).appendChild(pdaStyle);}
+    /* Trader/NPC interface presentation is supplied by MediaWiki:InterMap.css. */
+    /* Stage 8: static NPC personal-inventory CSS is loaded from MediaWiki:InterMap.css. */
     popupContent.innerHTML='';
     var shell=el('div','t2-shell');shell.setAttribute('aria-label','Инвентарь торговца');
     var left=el('aside','t2-profile');
@@ -3893,6 +2846,51 @@ function init(root) {
     portraitFrame.appendChild(portraitEmpty);
     portraitFrame.appendChild(portrait);
     setPhotoFile(portrait,p.image,function(){setPortraitPlaceholder(true);},function(){setPortraitPlaceholder(false);});
+    var profileActions=el('div','t2-profile-actions');
+    function makeProfileAction(kind,label,active){
+      var button=el('button','t2-profile-action xrmpe-map-action'+(kind==='wiki'?' t2-profile-action--wiki':'')+(active?' is-active':''));
+      button.type='button';xrmpeSetMapActionTooltip(button,label);
+      if(kind==='copy')button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>';
+      else if(kind==='found')button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"></path></svg>';
+      else if(kind==='favorite')button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"></path></svg>';
+      else button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7"></path><path d="M10 14L21 3"></path><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"></path></svg>';
+      return button;
+    }
+    var profileCopy=makeProfileAction('copy','Копировать ссылку на метку',false);
+    profileCopy.addEventListener('click',function(e){
+      e.preventDefault();e.stopPropagation();
+      var url=new URL(window.location.href);url.searchParams.set('marker',m.id);var value=url.toString();
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(value).then(function(){xrmpeSetMapActionCopied(profileCopy);}).catch(function(){window.prompt('Скопируйте ссылку на метку:',value);});
+      }else window.prompt('Скопируйте ссылку на метку:',value);
+    });
+    profileActions.appendChild(profileCopy);
+    var profileDone=makeProfileAction('found',found[m.id]?'Снять отметку «Найдено»':'Объект найден',!!found[m.id]);
+    profileDone.setAttribute('aria-pressed',found[m.id]?'true':'false');
+    profileDone.addEventListener('click',function(e){
+      e.preventDefault();e.stopPropagation();found[m.id]=!found[m.id];
+      try{localStorage.setItem(storeKey,JSON.stringify(found));}catch(err){}
+      profileDone.classList.toggle('is-active',!!found[m.id]);profileDone.setAttribute('aria-pressed',found[m.id]?'true':'false');
+      xrmpeSetMapActionTooltip(profileDone,found[m.id]?'Снять отметку «Найдено»':'Объект найден');renderPins();updateProgress();
+    });
+    profileActions.appendChild(profileDone);
+    var profileFavorite=makeProfileAction('favorite',favorites[m.id]?'Убрать из избранного':'Добавить в избранное',!!favorites[m.id]);
+    profileFavorite.setAttribute('aria-pressed',favorites[m.id]?'true':'false');
+    profileFavorite.addEventListener('click',function(e){
+      e.preventDefault();e.stopPropagation();favorites[m.id]=!favorites[m.id];
+      try{localStorage.setItem(favKey,JSON.stringify(favorites));}catch(err){}
+      profileFavorite.classList.toggle('is-active',!!favorites[m.id]);profileFavorite.setAttribute('aria-pressed',favorites[m.id]?'true':'false');
+      xrmpeSetMapActionTooltip(profileFavorite,favorites[m.id]?'Убрать из избранного':'Добавить в избранное');renderFavorites();
+    });
+    profileActions.appendChild(profileFavorite);
+    var resolvedNpcWikiHref=xrmpeResolveWikiLink(d.popup&&d.popup.link)||xrmpeResolveWikiLink(m.popup&&m.popup.link)||xrmpeResolveWikiLink(n.wikiPage||n.wiki_page||n.pageTitle||n.page_title||n.page||'');
+    if(resolvedNpcWikiHref){
+      var profileWiki=makeProfileAction('wiki','Открыть страницу',false);
+      xrmpeSetMapActionTooltip(profileWiki,'Открыть страницу');
+      profileWiki.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();xrmpeHideMapActionTooltip(profileWiki);window.open(resolvedNpcWikiHref,'_blank','noopener');});
+      profileActions.appendChild(profileWiki);
+    }
+    portraitWrap.appendChild(profileActions);
     portraitWrap.appendChild(portraitFrame);profileHead.appendChild(portraitWrap);
     var identity=el('div','t2-identity');
     var callsign=String(p.callsign||n.callsign||title(m)).trim();identity.appendChild(el('div','t2-name',callsign));if(status==='dead'){var deadBadge=el('div','t2-status-dead');deadBadge.appendChild(el('span','t2-status-dead-icon','✕'));deadBadge.appendChild(el('span','','ПОГИБШИЙ'));identity.appendChild(deadBadge);}
@@ -3906,10 +2904,13 @@ function init(root) {
     identity.appendChild(meta);
     profileHead.appendChild(identity);
     function traderPlainText(value){return String(value||'').replace(/\{\{[\s\S]*?\}\}/g,' ').replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g,'$2').replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/?(?:div|p|span|small|b|strong|i|em)[^>]*>/gi,' ').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&#39;/g,"'").replace(/&amp;/gi,'&').replace(/={2,}[^\n]*={2,}/g,' ').replace(/\s{2,}/g,' ').trim();}
-    var npcDescription=traderPlainText(p.description||n.description||m.description||p.text||'');if(npcDescription)left.appendChild(el('div','t2-description',npcDescription));
+    var npcDescription=traderPlainText(p.description||n.description||m.description||p.text||'');var descriptionBox=el('div','t2-description'+(!npcDescription?' t2-description--empty':''));descriptionBox.appendChild(el('div','t2-description-content',npcDescription));left.appendChild(descriptionBox);
     var leftNav=el('nav','t2-left-nav');
     var navButtons=[];
     var serviceCandidates=[p.services,n.services,p.serviceList,n.serviceList];
+    var npcServices=p.services||n.services||{};
+    var npcRoutes=p.routes||n.routes||npcServices.routes||{};
+    var configuredRouteItems=Array.isArray(npcRoutes)?npcRoutes:(Array.isArray(npcRoutes.items)?npcRoutes.items:[]);
     function serviceFlagAllows(value){
       if(value===undefined||value===null)return true;
       if(typeof value==='boolean')return value;
@@ -3958,19 +2959,51 @@ function init(root) {
     var roleKeys=roles.map(function(r){return String(r).toLowerCase();});
     var isQuestGiverCategory=String(m&&m.categoryId||'').toLowerCase()==='quest_nps';
     var isQuestGiver=isQuestGiverCategory||roleKeys.indexOf('quest_giver')!==-1;
-    var hasTradeRole=isQuestGiver||roleKeys.some(function(r){return ['trader','medic','mechanic','technician'].indexOf(r)!==-1;});
+    var hasTradeRole=roleKeys.some(function(r){return ['trader','medic','mechanic','technician'].indexOf(r)!==-1;});
     var isGuide=String(m&&m.categoryId||'').toLowerCase()==='guide'||roleKeys.indexOf('guide')!==-1;
-    var hasPersonalInventory=status==='dead'||!hasTradeRole;
+    var isMedic=String(m&&m.categoryId||'').toLowerCase()==='medic'||roleKeys.indexOf('medic')!==-1;
+    var isTechnician=['mechanic','technician'].indexOf(String(m&&m.categoryId||'').toLowerCase())!==-1||roleKeys.some(function(role){return ['mechanic','technician'].indexOf(role)!==-1;});
+    if(isMedic&&npcServices.enabled!==false){var medicItems=Array.isArray(npcServices)?npcServices:(Array.isArray(npcServices.items)?npcServices.items:[]);serviceCount=Math.max(serviceCount,medicItems.length||4);}
+    if(isGuide&&npcRoutes.enabled!==false)serviceCount=Math.max(serviceCount,configuredRouteItems.length||2);
+    var hasPersonalInventory=status==='dead'||isQuestGiver||!hasTradeRole;
+    var t2MenuSvgPaths={
+      trade:'<path d="M3 7h18v13H3z"/><path d="M7 7V4h10v3M7 12h10M7 16h6"/>',
+      quests:'<path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z"/><path d="M9.7 9a2.4 2.4 0 1 1 4.1 1.7c-1.1 1-1.8 1.3-1.8 2.8M12 16.8v.1"/>',
+      services:'<path d="M9 4.5 4.5 9l10.5 10.5L19.5 15z"/><path d="m14.5 5 4.5 4.5M4 20l5-5M15 4l5 5"/>',
+      dialog:'<path d="M4 5.5h16v12H9l-5 3z"/><path d="M8 10h8M8 13.5h5"/>',
+      inventory:'<path d="M4 7h16v14H4z"/><path d="M8 7V4h8v3M4 11h16M10 14h4"/>',
+      all:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+      weapons:'<path d="m3 17 10-10 2 2L5 19H3z"/><path d="m13 7 2-2 4 4-2 2M8 12l4 4M16 14l4 4"/>',
+      ammunition:'<path d="M7 4h10v16H7z"/><path d="M9 4V2h6v2M9 9h6M9 13h6M9 17h6"/>',
+      outfits:'<path d="m8 4 4-2 4 2 4 3-2 5-2-1v9H8v-9l-2 1-2-5z"/><path d="M12 2v5M9 11h6"/>',
+      helmets:'<path d="M4 14a8 8 0 0 1 16 0v3H4z"/><path d="M3 17h18M8 14h8"/>',
+      detectors:'<circle cx="12" cy="12" r="8"/><path d="M12 12 16.5 8M12 4v2M20 12h-2M12 20v-2M4 12h2"/>',
+      artifacts:'<path d="m12 3 2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+      medical:'<path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/>',
+      supplies:'<path d="M4 7h16v13H4z"/><path d="M4 10h16M8 4h8v3M8 14h8"/>',
+      equipment:'<path d="M5 5h14v14H5z"/><path d="M9 9h6v6H9z"/>',
+      tools:'<path d="m14 6 4-3 3 3-3 4-3-1-8 8-3-3 8-8z"/><path d="m5 17 2 2"/>',
+      modules:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
+      consumables:'<path d="M7 3h10v3l2 2v12H5V8l2-2z"/><path d="M7 6h10M9 12h6"/>',
+      questitems:'<path d="m12 3 8 5v8l-8 5-8-5V8z"/><path d="m9 12 2 2 4-4"/>',
+      other:'<circle cx="12" cy="12" r="8"/><path d="M8 12h8M12 8v8"/>'
+    };
+    function t2MenuIcon(key,className){
+      var node=el('span','t2-menu-svg'+(className?' '+className:''));
+      node.setAttribute('aria-hidden','true');
+      node.innerHTML='<svg viewBox="0 0 24 24" focusable="false" xmlns="http://www.w3.org/2000/svg">'+(t2MenuSvgPaths[key]||t2MenuSvgPaths.other)+'</svg>';
+      return node;
+    }
     var navEntries;
-    if(isGuide){
+    if(isQuestGiver){
+      navEntries=[{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'inventory',icon:'▣',label:'Снаряжение',count:inventoryItems.length},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
+    }else if(isGuide){
       var guidePrimary=quests.length>=serviceCount?'quests':'services';
       var guideQuestEntry={key:'quests',icon:'ⓘ',label:'Задания',count:quests.length};
       var guideServiceEntry={key:'services',icon:'⚒',label:'Услуги',count:serviceCount};
       navEntries=guidePrimary==='quests'?[guideQuestEntry,guideServiceEntry,{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}]:[guideServiceEntry,guideQuestEntry,{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }else if(hasPersonalInventory){
       navEntries=[{key:'inventory',icon:'▣',label:'Инвентарь',count:inventoryItems.length},{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
-    }else if(isQuestGiver){
-      navEntries=[{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'trade',icon:'▱',label:'Торговля',count:0},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }else{
       navEntries=[{key:'trade',icon:'▱',label:'Торговля',count:0},{key:'quests',icon:'ⓘ',label:'Задания',count:quests.length},{key:'services',icon:'⚒',label:'Услуги',count:serviceCount},{key:'dialog',icon:'▤',label:'Диалог',count:dialogCount}];
     }
@@ -3983,35 +3016,28 @@ function init(root) {
     };
     navEntries.forEach(function(entry,index){
       var b=el('button','t2-nav-button'+(index===0?' is-active':''));b.type='button';b.setAttribute('data-section',entry.key);
-      var iconWrap=el('span','t2-nav-icon'),glyph=el('span','t2-nav-icon-fallback',entry.icon||'');iconWrap.appendChild(glyph);
-      var iconName=npcNavPngFiles[entry.key];
-      if(iconName){
-        var navIcon=el('img','t2-nav-icon-image');navIcon.alt='';navIcon.style.visibility='hidden';
-        navIcon.addEventListener('load',function(){glyph.hidden=true;navIcon.style.removeProperty('visibility');});
-        setPhotoFile(navIcon,iconName,function(){glyph.hidden=false;navIcon.style.visibility='hidden';});
-        iconWrap.appendChild(navIcon);
-      }
+      var iconWrap=t2MenuIcon(entry.key,'t2-nav-icon');
       b.appendChild(iconWrap);b.appendChild(el('span','',entry.label));b.appendChild(el('span','t2-nav-count',String(entry.count)));navButtons.push(b);leftNav.appendChild(b);
     });
     left.appendChild(leftNav);
 
     var center=el('section','t2-catalog');center.appendChild(profileHead);
     var categoryDefs=[
-      {key:'all',label:'Все товары',icon:'▦'},
-      {key:'weapons',label:'Оружие',icon:'⌁'},
-      {key:'ammunition',label:'Боеприпасы',icon:'▤'},
-      {key:'outfits',label:'Броня',icon:'▣'},
-      {key:'helmets',label:'Шлемы',icon:'◉'},
-      {key:'detectors',label:'Детекторы',icon:'⌖'},
-      {key:'artifacts',label:'Артефакты',icon:'✧'},
-      {key:'medical',label:'Медикаменты',icon:'✚'},
-      {key:'supplies',label:'Провизия',icon:'▧'},
-      {key:'equipment',label:'Снаряжение',icon:'▣'},
-      {key:'tools',label:'Инструменты',icon:'⚒'},
-      {key:'modules',label:'Модули',icon:'⌑'},
-      {key:'consumables',label:'Расходники',icon:'◈'},
-      {key:'questitems',label:'Квестовые',icon:'◇'},
-      {key:'other',label:'Разное',icon:'◌'}
+      {key:'all',label:'Все товары',icon:'all'},
+      {key:'weapons',label:'Оружие',icon:'weapons'},
+      {key:'ammunition',label:'Боеприпасы',icon:'ammunition'},
+      {key:'outfits',label:'Броня',icon:'outfits'},
+      {key:'helmets',label:'Шлемы',icon:'helmets'},
+      {key:'detectors',label:'Детекторы',icon:'detectors'},
+      {key:'artifacts',label:'Артефакты',icon:'artifacts'},
+      {key:'medical',label:'Медикаменты',icon:'medical'},
+      {key:'supplies',label:'Провизия',icon:'supplies'},
+      {key:'equipment',label:'Снаряжение',icon:'equipment'},
+      {key:'tools',label:'Инструменты',icon:'tools'},
+      {key:'modules',label:'Модули',icon:'modules'},
+      {key:'consumables',label:'Расходники',icon:'consumables'},
+      {key:'questitems',label:'Квестовые',icon:'questitems'},
+      {key:'other',label:'Разное',icon:'other'}
     ];
     var allTradeItems=[];
     Object.keys(inv).forEach(function(invKey){if(!Array.isArray(inv[invKey]))return;inv[invKey].forEach(function(entry){
@@ -4032,7 +3058,39 @@ function init(root) {
       allTradeItems.push(copy);
     });});
     var tradeNavButton=leftNav.querySelector('.t2-nav-button[data-section="trade"]');if(tradeNavButton){var tradeCount=tradeNavButton.querySelector('.t2-nav-count');if(tradeCount)tradeCount.textContent=String(allTradeItems.length);}
-    var navCountValues={trade:allTradeItems.length,quests:quests.length,services:serviceCount,dialog:dialogCount,inventory:inventoryItems.length};navButtons.forEach(function(button){var key=button.getAttribute('data-section'),countNode=button.querySelector('.t2-nav-count');if(countNode&&Object.prototype.hasOwnProperty.call(navCountValues,key))countNode.textContent=String(navCountValues[key]);});
+    var equipmentItems=isQuestGiver?allTradeItems:inventoryItems;
+    var navCountValues={trade:allTradeItems.length,quests:quests.length,services:serviceCount,dialog:dialogCount,inventory:equipmentItems.length};
+    navButtons.forEach(function(button){var key=button.getAttribute('data-section'),countNode=button.querySelector('.t2-nav-count');if(countNode&&Object.prototype.hasOwnProperty.call(navCountValues,key))countNode.textContent=String(navCountValues[key]);});
+    /* Sort the source entries before the initial section is selected. Stable ties retain the role's original priority. */
+    var navOriginalOrder=new Map();
+    navEntries.forEach(function(entry,index){navOriginalOrder.set(entry.key,index);});
+    navEntries.forEach(function(entry){if(Object.prototype.hasOwnProperty.call(navCountValues,entry.key))entry.count=Number(navCountValues[entry.key])||0;});
+    navEntries.sort(function(a,b){
+      var aCount=Math.max(0,Number(a.count)||0),bCount=Math.max(0,Number(b.count)||0);
+      var aHasContent=aCount>0?1:0,bHasContent=bCount>0?1:0;
+      if(aHasContent!==bHasContent)return bHasContent-aHasContent;
+      if(aCount!==bCount)return bCount-aCount;
+      return navOriginalOrder.get(a.key)-navOriginalOrder.get(b.key);
+    });
+    var navButtonByKey=Object.create(null);
+    navButtons.forEach(function(button){navButtonByKey[button.getAttribute('data-section')]=button;});
+    navButtons=[];
+    var sortedNavButtons=[];
+    navEntries.forEach(function(entry,index){
+      var button=navButtonByKey[entry.key];
+      if(!button)return;
+      button.classList.toggle('is-active',index===0);
+      var countNode=button.querySelector('.t2-nav-count');
+      if(countNode)countNode.textContent=String(Math.max(0,Number(entry.count)||0));
+      button.style.setProperty('order',String(index),'important');
+      sortedNavButtons.push(button);
+    });
+    /* Rebuild the navigation in the computed order; do not rely on CSS order alone. */
+    sortedNavButtons.forEach(function(button){leftNav.appendChild(button);navButtons.push(button);});
+    leftNav.style.setProperty('display','flex','important');
+    leftNav.style.setProperty('flex-direction','column','important');
+    leftNav.style.setProperty('align-items','stretch','important');
+    leftNav.style.setProperty('grid-auto-flow','unset','important');
     function categoryForItem(item){
       var values=[String(item._tradeCategory||'').toUpperCase(),String(item._tradeType||'').toUpperCase()];
       if(values.indexOf('MEDICAL')!==-1||values.indexOf('MEDICINE')!==-1||values.indexOf('MEDICAMENT')!==-1)return 'medical';
@@ -4065,26 +3123,24 @@ function init(root) {
       var price=item._tradePrice!==undefined?item._tradePrice:item.price;
       if(!hidePrice&&price!==undefined&&price!==null)titleRow.appendChild(el('div','t2-tooltip-price',Number(price).toLocaleString('ru-RU')+' RU'));
       hoverTip.appendChild(titleRow);
-      var typeName=(categories.find(function(c){return c.key===categoryForItem(item);})||{}).label||'Предмет';
-      hoverTip.appendChild(el('div','t2-tooltip-type',typeName));
+      /* Dead NPC personal loot shares this tooltip, but its trader category list
+         is built from the NPC's trade inventory and can be empty. Resolve the
+         visible label from the canonical Module:Item category instead. */
+      var canonicalTooltipRecord=findCanonicalItemRecord(item.itemId||item.item_id||item.id||item.section||item.name||item.title||'');
+      var tooltipCategory=item._tradeCategory||item.category||item.itemCategory||
+        canonicalTooltipRecord.category||canonicalTooltipRecord.itemCategory||'';
+      var tooltipType=item._tradeType||item.type||item.itemType||canonicalTooltipRecord.type||canonicalTooltipRecord.itemType||'';
+      var typeName=itemCategoryLabel(tooltipCategory);
+      if(!typeName)typeName=itemCategoryLabel(tooltipType);
+      if(!typeName){
+        var fallbackCategory=categories.find(function(c){return c.key===categoryForItem(item);});
+        typeName=fallbackCategory&&fallbackCategory.label||'';
+      }
+      /* Do not suppress the general weapon category: it is the category label,
+         not a duplicate of the weapon's model/name or ammunition details. */
+      if(typeName)hoverTip.appendChild(el('div','t2-tooltip-type',typeName));
       var desc=traderPlainText(item.description||item.desc||item.text||'');
       if(desc)hoverTip.appendChild(el('div','t2-tooltip-description',desc));
-      var addons=item.compatible_attachments||item.compatibleAttachments||item.compatible_addons||item.compatibleAddons||[];
-      if(typeof addons==='string')addons=[addons];
-      if(Array.isArray(addons)&&addons.length){
-        var sec=el('div','t2-tooltip-section');
-        sec.appendChild(el('div','t2-tooltip-label','Совместимые модули'));
-        addons.forEach(function(v){
-          var ref=typeof v==='string'?v:(v.id||v.item_id||v.name||v.title||'');
-          var data=(typeof v==='object'&&v)?v:(itemCatalog[ref]||itemCatalog[String(ref).toLowerCase()]||{});
-          var row=el('div','t2-tooltip-module');
-          var icon=data.image||data.icon_file||data.iconFile||data.icon||data.img||'';
-          if(icon){var mi=el('img','');mi.alt='';setFile(mi,icon);row.appendChild(mi);}
-          row.appendChild(el('span','',data.name||data.title||(typeof v==='string'?v:'')));
-          sec.appendChild(row);
-        });
-        hoverTip.appendChild(sec);
-      }
       function itemCaliber(x){return String(x&&(x.caliber||x.calibre||x.type_and_caliber||x.typeAndCaliber||x.ammo_type||x.ammoType||x.ammo_caliber||x.ammoCaliber||x.cartridge||x.cartridge_type||x.cartridgeType)||'').toLowerCase().replace(/\s+/g,'').replace(/[^a-zа-я0-9×x.]/gi,'');}
       function listValues(value){if(value===undefined||value===null||value==='')return [];if(Array.isArray(value))return value;if(typeof value==='string')return value.split(/[;,\s]+/).filter(Boolean);return [value];}
       function findCatalogItem(ref){var key=String(ref||'').trim();if(!key)return null;var found=itemCatalog[key]||itemCatalog[key.toLowerCase()];if(found)return found;var needle=key.toLowerCase();for(var ci=0;ci<allTradeItems.length;ci++){var candidate=allTradeItems[ci];var ids=[candidate.id,candidate.itemId,candidate.item_id,candidate.section,candidate.name,candidate.title];if(ids.some(function(v){return String(v||'').toLowerCase()===needle;}))return candidate;}return null;}
@@ -4104,6 +3160,23 @@ function init(root) {
         var ammoList=el('div','t2-tooltip-ammo-list');
         ammoItems.forEach(function(a){if(!a)return;var row=el('div','t2-tooltip-ammo');var icon=a.image||a.icon_file||a.iconFile||a.icon||a.img||'';if(icon){var ai=el('img','');ai.alt='';setFile(ai,icon);row.appendChild(ai);}row.appendChild(el('span','',a.name||a.title||String(a)));ammoList.appendChild(row);});
         if(ammoList.childNodes.length){ammoSec.appendChild(ammoList);hoverTip.appendChild(ammoSec);}
+      }
+      var addons=item.compatible_attachments||item.compatibleAttachments||item.compatible_addons||item.compatibleAddons||[];
+      if(typeof addons==='string')addons=[addons];
+      if(Array.isArray(addons)&&addons.length){
+        var sec=el('div','t2-tooltip-section t2-tooltip-module-section');
+        sec.appendChild(el('div','t2-tooltip-label','Совместимые модули'));
+        var moduleList=el('div','t2-tooltip-module-list');
+        addons.forEach(function(v){
+          var ref=typeof v==='string'?v:(v.id||v.item_id||v.name||v.title||'');
+          var data=(typeof v==='object'&&v)?v:(itemCatalog[ref]||itemCatalog[String(ref).toLowerCase()]||{});
+          var row=el('div','t2-tooltip-module');
+          var moduleIcon=data.image||data.icon_file||data.iconFile||data.icon||data.img||'';
+          if(moduleIcon){var moduleImg=el('img','');moduleImg.alt='';setFile(moduleImg,moduleIcon);row.appendChild(moduleImg);}
+          row.appendChild(el('span','',data.name||data.title||(typeof v==='string'?v:'')));
+          moduleList.appendChild(row);
+        });
+        if(moduleList.childNodes.length){sec.appendChild(moduleList);hoverTip.appendChild(sec);}
       }
       var bottom=el('div','t2-tooltip-bottom');
       var weight=item.weight!==undefined&&item.weight!==null?'Вес: '+String(item.weight).replace(/(?:\s*кг)+\s*$/i,'').trim()+' кг':'';
@@ -4147,19 +3220,125 @@ function init(root) {
       questPanel.appendChild(card);
     });
     if(!quests.length)questPanel.appendChild(el('div','t2-main-message','Активных заданий нет.'));
-    var infoPanel=el('div','t2-main-message');infoPanel.style.display='none';center.appendChild(questPanel);center.appendChild(infoPanel);
+    var servicesPanel=el('section','t2-services'+(isMedic?' t2-services--medic':(isGuide?' t2-services--guide':'')));
+    var servicesHead=el('div','t2-services-head');
+    servicesHead.appendChild(el('div','t2-services-title',isMedic?'МЕДИЦИНСКАЯ ПОМОЩЬ':(isGuide?'НАПРАВЛЕНИЯ':'УСЛУГИ')));
+    function addNpcService(icon,name,description,container,priceRecord,priceFallback){
+      var row=el('div','t2-service-row');
+      row.appendChild(el('span','t2-service-icon',icon||'◇'));
+      var copy=el('div','t2-service-copy');
+      var top=el('div','t2-service-topline');
+      top.appendChild(el('div','t2-service-name',name||'Услуга'));
+      top.appendChild(el('span','t2-service-price',servicePrice(priceRecord,priceFallback)));
+      copy.appendChild(top);
+      if(description)copy.appendChild(el('div','t2-service-description',description));
+      row.appendChild(copy);container.appendChild(row);
+    }
+    function servicePrice(record,fallback){
+      var source=record||{};
+      var hasOwnPrice=source.free!==undefined||source.price!==undefined||source.cost!==undefined;
+      if(!hasOwnPrice&&fallback)source=fallback;
+      if(source.free===true)return 'БЕСПЛАТНО';
+      var raw=source.price!==undefined?source.price:source.cost;
+      if(raw===0||raw==='0')return 'БЕСПЛАТНО';
+      var amount=Number(raw);
+      return isFinite(amount)&&amount>0?amount.toLocaleString('ru-RU')+' RU':'БЕСПЛАТНО';
+    }
+    if(isMedic){
+      var medicItems=Array.isArray(npcServices)?npcServices:(Array.isArray(npcServices.items)?npcServices.items:[]);
+      servicesPanel.appendChild(servicesHead);
+      if(npcServices.enabled===false){servicesPanel.appendChild(el('div','t2-services-empty','Услуги отключены.'));}else{
+      var medicGrid=el('div','t2-service-grid');
+      medicItems.forEach(function(item){if(!item||item.enabled===false||item.active===false)return;addNpcService(item.icon,item.title||item.name,item.description,medicGrid,item,npcServices);});
+      if(!medicItems.length){[['✚','Восстановление здоровья','Восстанавливает здоровье персонажа.'],['ϟ','Восстановление сил','Восстанавливает силы персонажа.'],['☢','Выведение радиации','Устраняет радиоактивное заражение.'],['✣','Остановка кровотечения','Устраняет кровотечение.']].forEach(function(v){addNpcService(v[0],v[1],v[2],medicGrid,{free:true});});}
+      servicesPanel.appendChild(medicGrid);}
+    }else if(isGuide){
+      servicesPanel.appendChild(servicesHead);
+      var routeList=el('div','t2-route-list');
+      if(npcRoutes.enabled!==false)configuredRouteItems.forEach(function(route,index){if(!route||route.enabled===false||route.active===false)return;var row=el('div','t2-route-row'),top=el('div','t2-route-top');top.appendChild(el('div','t2-route-label','МАРШРУТ '+(routeList.children.length+1)));top.appendChild(el('span','t2-route-price',servicePrice(route)));row.appendChild(top);var timeline=el('div','t2-route-timeline');var from=el('div','t2-route-stop');from.appendChild(el('div','t2-route-stop-name',route.start||route.from||'—'));from.appendChild(el('div','t2-route-stop-caption','Отправление'));var track=el('div','t2-route-track');track.appendChild(el('div','t2-route-track-line',''));track.appendChild(el('div','t2-route-track-caption','Переход'));var to=el('div','t2-route-stop');to.appendChild(el('div','t2-route-stop-name',route.end||route.to||'—'));to.appendChild(el('div','t2-route-stop-caption','Прибытие'));timeline.appendChild(from);timeline.appendChild(track);timeline.appendChild(to);row.appendChild(timeline);var condition=String(route.conditionText||route.conditionDescription||'').trim();if(condition)row.appendChild(el('div','t2-route-condition',condition));routeList.appendChild(row);});
+      if(!routeList.children.length)routeList.appendChild(el('div','t2-services-empty','Маршруты пока не настроены.'));
+      servicesPanel.appendChild(routeList);
+    }else{
+      servicesPanel.appendChild(servicesHead);
+      if(isTechnician)servicesPanel.appendChild(el('div','t2-services-empty','Услуги техника пока не указаны.'));
+      else servicesPanel.appendChild(el('div','t2-services-empty','Услуги пока не настроены.'));
+    }
+    var dialoguePanel=el('section','t2-dialogue-panel');
+    var dialogueContent=el('div','t2-dialogue-content');dialoguePanel.appendChild(dialogueContent);
+    var dialogueLoaded=false,dialogueLoading=false;
+    function renderNpcDialogues(){
+      if(dialogueLoaded||dialogueLoading)return;dialogueLoading=true;
+      dialogueContent.innerHTML='';dialogueContent.appendChild(el('div','t2-dialogue-status','Подключение к архиву переговоров…'));
+      hcmLoadNpcDialogues(resolvedNpcWikiHref).then(function(result){
+        if(!dialoguePanel.isConnected)return;dialogueLoading=false;dialogueLoaded=true;dialogueContent.innerHTML='';
+        if(result.error){dialogueContent.appendChild(el('div','t2-dialogue-status',result.error));return;}
+        dialogCount=result.dialogs.length;
+        navButtons.forEach(function(button){if(button.getAttribute('data-section')==='dialog'){var countNode=button.querySelector('.t2-nav-count');if(countNode)countNode.textContent=String(dialogCount);}});
+        if(navButtons.some(function(button){return button.getAttribute('data-section')==='dialog'&&button.classList.contains('is-active');}))stockCount.textContent=String(dialogCount);
+        if(!result.dialogs.length){dialogueContent.appendChild(el('div','t2-dialogue-status','В Wiki для этого персонажа пока нет раздела «Диалоги».'));return;}
+        result.dialogs.forEach(function(dialog,index){
+          var group=el('details','t2-dialogue-group');group.open=index===0;
+          var summary=el('summary','t2-dialogue-summary');summary.appendChild(el('span','t2-dialogue-index',String(index+1)));summary.appendChild(el('span','t2-dialogue-title',dialog.title.replace(/^Диалоги\s*\/\s*/i,'')));summary.appendChild(el('span','t2-dialogue-chevron','⌄'));group.appendChild(summary);
+          var body=el('div','t2-dialogue-body');
+          if(dialog.error)body.appendChild(el('div','t2-dialogue-status','Не удалось загрузить этот шаблон диалога.'));
+          (dialog.rows||[]).forEach(function(row){
+            if(row.kind==='heading'){var section=el('div','t2-dialogue-section');section.appendChild(el('span','',row.text));body.appendChild(section);return;}
+            if(row.kind==='event'){
+              var event=el('div','t2-dialogue-event');
+              event.style.setProperty('--dialogue-depth',String(Math.max(0,Math.min(8,(row.depth||1)-1))));
+              var eventImage=el('img','t2-dialogue-event-image');eventImage.alt='';eventImage.loading='lazy';eventImage.src='';
+              var eventCopy=el('div','t2-dialogue-event-copy');
+              var eventLabel=({ 'Получен предмет':'Получен предмет:','Потерян предмет':'Потерян предмет:','Новое задание':'Новое задание:','Задание выполнено':'Задание выполнено:'})[row.eventType]||row.eventType;
+              eventCopy.appendChild(el('span','t2-dialogue-event-label',eventLabel));eventCopy.appendChild(el('span','t2-dialogue-event-value',row.value));event.appendChild(eventImage);event.appendChild(eventCopy);body.appendChild(event);
+              // Иконка события берётся из исходного шаблона «Задания ЗИ Диалог».
+              // Каталог предметов здесь намеренно не используется: он может подменить
+              // специальную сюжетную иллюстрацию шаблона обычной иконкой предмета.
+              setFile(eventImage,'Файл:No_image.png');
+              hcmDialogueEventImage(row.markup).then(function(url){if(url){eventImage.src=url;}else{setFile(eventImage,'Файл:No_image.png');}});
+              return;
+            }
+            var message=el('article','t2-dialogue-message'+(/^(игрок)$/i.test(row.speaker)?' t2-dialogue-message--player':' t2-dialogue-message--npc'));
+            message.style.setProperty('--dialogue-depth',String(Math.max(0,Math.min(8,(row.depth||1)-1))));
+            message.appendChild(el('div','t2-dialogue-speaker',row.speaker));message.appendChild(el('div','t2-dialogue-text',row.text));body.appendChild(message);
+          });
+          if(!body.children.length)body.appendChild(el('div','t2-dialogue-status','В шаблоне пока нет распознанных реплик.'));
+          group.appendChild(body);dialogueContent.appendChild(group);
+        });
+      });
+    }
+    /* Resolve the Wiki dialogue count as soon as the NPC profile is created.
+       Only the NPC page is requested here; full dialogue templates remain lazy
+       and are loaded when the user opens the Dialogue tab. */
+    if(resolvedNpcWikiHref){
+      hcmLoadNpcDialogueNames(resolvedNpcWikiHref).then(function(names){
+        if(!leftNav.isConnected)return;
+        dialogCount=names.length;
+        navButtons.forEach(function(button){
+          if(button.getAttribute('data-section')!=='dialog')return;
+          var countNode=button.querySelector('.t2-nav-count');if(countNode)countNode.textContent=String(dialogCount);
+        });
+        if(navButtons.some(function(button){return button.getAttribute('data-section')==='dialog'&&button.classList.contains('is-active');}))stockCount.textContent=String(dialogCount);
+      });
+    }
+    var infoPanel=el('div','t2-main-message');infoPanel.style.display='none';center.appendChild(questPanel);center.appendChild(servicesPanel);center.appendChild(dialoguePanel);center.appendChild(infoPanel);
     var deadInventoryPanel=el('section','t2-dead-inventory');
     if(hasPersonalInventory){
-      deadInventoryPanel.appendChild(el('div','t2-section-title t2-section-title--main','ЛИЧНЫЕ ВЕЩИ'));
+      deadInventoryPanel.appendChild(el('div','t2-section-title t2-section-title--main',isQuestGiver?'СНАРЯЖЕНИЕ':'ЛИЧНЫЕ ВЕЩИ'));
       var inventoryGridWrap=el('div','t2-grid-wrap'),inventoryGrid=el('div','t2-grid');inventoryGridWrap.appendChild(inventoryGrid);deadInventoryPanel.appendChild(inventoryGridWrap);
       var validInventoryItems=[];
-      inventoryItems.forEach(function(entry){var itemId=String(entry&& (entry.itemId||entry.id)||'').trim();if(!itemId)return;var master=findCanonicalItemRecord(itemId);var item=Object.assign({},entry,master);item.id=master.id||itemId;item.itemId=itemId;item.name=master.name||master.title||entry.name||itemId;item.image=master.icon_file||master.iconFile||master.icon||master.image||entry.image||'';item.description=master.description||entry.description||'';item._tradeCategory=String(master.category||master.itemCategory||'').toUpperCase();if(master.base_price!==undefined)item._tradePrice=Number(master.base_price);validInventoryItems.push(item);});
+      equipmentItems.forEach(function(entry){var itemId=String(entry&& (entry.itemId||entry.id)||'').trim();if(!itemId)return;var master=findCanonicalItemRecord(itemId);var item=Object.assign({},entry,master);item.id=master.id||itemId;item.itemId=itemId;item.name=master.name||master.title||entry.name||itemId;item.image=master.icon_file||master.iconFile||master.icon||master.image||entry.image||'';item.description=master.description||entry.description||'';item._tradeCategory=String(master.category||master.itemCategory||'').toUpperCase();if(master.base_price!==undefined)item._tradePrice=Number(master.base_price);validInventoryItems.push(item);});
       validInventoryItems.forEach(function(item){
         var cell=el('button','t2-item');cell.type='button';cell.setAttribute('aria-pressed','false');cell.setAttribute('aria-label',String(item.name));
         if(item.image){var im=el('img','');im.alt=String(item.name);setFile(im,item.image);cell.appendChild(im);}else cell.appendChild(el('span','','◇'));
         var qty=item.quantity!==undefined?item.quantity:(item.count!==undefined?item.count:null);if(qty!==null&&Number(qty)>1)cell.appendChild(el('span','t2-item-qty','×'+qty));
         cell.appendChild(el('span','t2-item-name',item.name));
-        cell.addEventListener('mouseenter',function(){xrmpePlaySound('itemHover');showItemTooltip(item,cell,true);});cell.addEventListener('mouseleave',hideItemTooltip);
+        cell.addEventListener('mousedown',function(e){
+          if(typeof cell.focus==='function'){
+            try{cell.focus({preventScroll:true});}catch(focusError){cell.focus();}
+            e.preventDefault();
+          }
+        });
+        cell.addEventListener('mouseenter',function(){xrmpePlaySound('hover');showItemTooltip(item,cell,true);});cell.addEventListener('mouseleave',hideItemTooltip);
         cell.addEventListener('focus',function(){showItemTooltip(item,cell,true);});cell.addEventListener('blur',hideItemTooltip);
         cell.addEventListener('click',function(e){
           e.preventDefault();
@@ -4178,11 +3357,27 @@ function init(root) {
     center.appendChild(deadInventoryPanel);
     function showNavSection(sectionKey){
       navButtons.forEach(function(button){button.classList.toggle('is-active',button.getAttribute('data-section')===sectionKey);});
-      var trading=sectionKey==='trade',deadInventory=sectionKey==='inventory',tasking=sectionKey==='quests';
-      tabs.style.display=trading?'grid':'none';stockHead.style.display=trading?'flex':'none';gridWrap.style.display=trading?'block':'none';
+      var trading=sectionKey==='trade',deadInventory=sectionKey==='inventory',tasking=sectionKey==='quests',servicing=sectionKey==='services';
+      var sectionTitles={services:isMedic?'МЕДИЦИНСКАЯ ПОМОЩЬ':(isGuide?'НАПРАВЛЕНИЯ':'УСЛУГИ'),quests:'ЗАДАНИЯ И СОБЫТИЯ',inventory:isQuestGiver?'СНАРЯЖЕНИЕ':'ЛИЧНЫЕ ВЕЩИ',dialog:'ДИАЛОГ'};
+      var sectionCounts={services:serviceCount,quests:quests.length,inventory:inventoryItems.length,dialog:dialogCount};
+      if(trading){
+        var activeTradeTab=tabs.querySelector('.t2-tab.is-active');
+        var activeTradeKey=activeTradeTab&&activeTradeTab.getAttribute('data-category');
+        var activeTradeCategory=categories.find(function(category){return category.key===activeTradeKey;})||categories[0];
+        stockLabel.textContent=activeTradeCategory?activeTradeCategory.label:'Все товары';
+        stockCount.textContent=activeTradeCategory?activeTradeCategory.items.length+' предметов':allTradeItems.length+' предметов';
+      }else{
+        stockLabel.textContent=sectionTitles[sectionKey]||'ИНФОРМАЦИЯ';
+        stockCount.textContent=String(Math.max(0,Number(sectionCounts[sectionKey])||0));
+      }
+      tabs.style.display=trading?'grid':'none';stockHead.style.display=(trading||window.innerWidth>640)?'flex':'none';stockLabel.style.visibility='visible';stockCount.style.visibility='visible';gridWrap.style.display=trading?'block':'none';
       deadInventoryPanel.classList.toggle('is-visible',deadInventory);
-      questPanel.classList.toggle('is-visible',tasking);infoPanel.style.display=(!trading&&!deadInventory&&!tasking)?'grid':'none';
-      if(!trading&&!deadInventory&&!tasking)infoPanel.textContent=sectionKey==='services'?'Услуги пока не настроены.':'Диалог пока не настроен.';
+      questPanel.classList.toggle('is-visible',tasking);
+      servicesPanel.classList.toggle('is-visible',servicing);
+      var dialoging=sectionKey==='dialog';
+      dialoguePanel.classList.toggle('is-visible',dialoging);
+      if(dialoging)renderNpcDialogues();
+      infoPanel.style.display='none';
     }
     navButtons.forEach(function(button){button.addEventListener('click',function(){var section=button.getAttribute('data-section');xrmpePlaySound(section==='inventory'?'inventory':'tab');showNavSection(section);});});
     function renderCategory(category){
@@ -4192,7 +3387,7 @@ function init(root) {
         cell.addEventListener('click',function(e){e.preventDefault();xrmpePlaySound('select');Array.prototype.forEach.call(grid.children,function(other){other.classList.remove('is-selected');other.setAttribute('aria-pressed','false');});cell.classList.add('is-selected');cell.setAttribute('aria-pressed','true');});grid.appendChild(cell);});
       if(!category.items.length)grid.appendChild(el('div','t2-empty','В этой категории пока нет предметов.'));Array.prototype.forEach.call(tabs.children,function(tab){tab.classList.toggle('is-active',tab.getAttribute('data-category')===category.key);});
     }
-    categories.forEach(function(category){var tab=el('button','t2-tab'+(!category.items.length?' is-empty':''));tab.type='button';tab.setAttribute('data-category',category.key);tab.appendChild(el('span','t2-tab-icon',category.icon));tab.appendChild(el('span','',category.label));tab.appendChild(el('span','t2-tab-count',String(category.items.length)));tab.addEventListener('click',function(){xrmpePlaySound('tab');renderCategory(category);});tabs.appendChild(tab);});
+    categories.forEach(function(category){var tab=el('button','t2-tab'+(!category.items.length?' is-empty':''));tab.type='button';tab.setAttribute('data-category',category.key);tab.appendChild(t2MenuIcon(category.icon,'t2-tab-icon'));tab.appendChild(el('span','',category.label));tab.appendChild(el('span','t2-tab-count',String(category.items.length)));tab.addEventListener('click',function(){xrmpePlaySound('tab');renderCategory(category);});tabs.appendChild(tab);});
     left.appendChild(tabs);shell.appendChild(left);shell.appendChild(center);
     var footer=el('footer','t2-footer');
     var balance=p.balance!==undefined?p.balance:(n.balance!==undefined?n.balance:(p.money!==undefined?p.money:(n.money!==undefined?n.money:null)));
@@ -4204,7 +3399,32 @@ function init(root) {
     var relation=p.relationship!==undefined?p.relationship:(n.relationship!==undefined?n.relationship:(p.reputation!==undefined?p.reputation:(n.reputation!==undefined?n.reputation:null)));
     if(relation!==null){var relationGroup=el('div','t2-footer-group');relationGroup.appendChild(el('span','','Отношение'));relationGroup.appendChild(el('strong','',String(relation)));footer.appendChild(relationGroup);}
     var exit=el('button','t2-exit');exit.type='button';exit.appendChild(el('span','','Выход'));exit.addEventListener('click',function(){closePopup();});footer.appendChild(exit);shell.appendChild(footer);
-    popupContent.appendChild(shell);renderCategory(categories[0]);showNavSection(navEntries[0].key);return true;
+    popupContent.appendChild(shell);renderCategory(categories[0]);showNavSection(navEntries[0].key);
+    /* Measure the real rendered right header and sync the left divider to its bottom edge.
+       This avoids assumptions about popup offsets, font metrics or role-specific content. */
+    (function syncNpcDescriptionDivider(){
+      var description=left.querySelector('.t2-description');
+      if(!description||!profileHead)return;
+      var frame=0;
+      function measure(){
+        frame=0;if(!shell.isConnected||window.innerWidth<=640)return;
+        var descriptionRect=description.getBoundingClientRect();
+        var headerRect=profileHead.getBoundingClientRect();
+        var targetHeight=Math.max(0,headerRect.bottom-descriptionRect.top);
+        description.style.setProperty('height',targetHeight+'px','important');
+        description.style.setProperty('min-height',targetHeight+'px','important');
+        description.style.setProperty('max-height',targetHeight+'px','important');
+        description.style.setProperty('flex-basis',targetHeight+'px','important');
+      }
+      function schedule(){if(frame)return;frame=requestAnimationFrame(measure);}
+      schedule();requestAnimationFrame(schedule);
+      if(typeof ResizeObserver==='function'){
+        var axisObserver=new ResizeObserver(schedule);
+        shell.__hcmAxisObserver=axisObserver;
+        axisObserver.observe(shell);axisObserver.observe(profileHead);axisObserver.observe(description);
+      }
+    })();
+    return true;
   }
 
   /* Notes are stored inside the current map JSON (data.notes), next to markers.
@@ -4216,31 +3436,7 @@ function init(root) {
     for(var i=0;i<notes.length;i++)if(notes[i]&&String(notes[i].id)===noteId)return notes[i];
     return null;
   }
-  function ensureSimpleNoteStyles(){
-    if(document.getElementById('xrmpe-simple-note-styles'))return;
-    var style=document.createElement('style');style.id='xrmpe-simple-note-styles';
-    style.textContent=`
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-card{display:flex!important;flex-direction:column!important;width:min(760px,calc(100vw - 32px))!important;max-width:760px!important;height:auto!important;max-height:calc(100vh - 36px)!important;min-height:0!important;margin:auto!important;overflow:hidden!important;border:1px solid rgba(171,181,183,.30)!important;border-radius:3px!important;background:rgba(23,25,26,.96)!important;box-shadow:0 18px 55px rgba(0,0,0,.46)!important}
-.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-content--note-simple{display:flex!important;flex-direction:column!important;gap:0!important;width:100%!important;min-width:0!important;max-height:calc(100vh - 36px)!important;padding:22px 26px 15px!important;overflow:hidden!important;box-sizing:border-box!important;background:transparent!important;color:#d9ddda!important}
-.xrmpe-winter-map-v2 .xrmpe-note-simple{display:flex;flex-direction:column;gap:13px;min-height:0;max-height:calc(100vh - 82px);font-family:inherit}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-title{margin:0;color:#d6dad8;font-size:18px;font-weight:700;line-height:1.3;text-align:center}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-divider{height:1px;flex:0 0 1px;background:rgba(181,190,192,.18)}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-meta{display:flex;align-items:center;gap:12px;min-width:0;color:#aeb7b7;font-size:11px;line-height:1.45}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-sender-image{display:block;width:54px;height:54px;flex:0 0 54px;object-fit:cover;border:1px solid rgba(171,181,183,.24);background:rgba(0,0,0,.28)}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-lines{display:flex;flex-direction:column;gap:3px;min-width:0}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-line{overflow-wrap:anywhere}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-meta-line strong{color:#d6dad8;font-weight:650}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-attachment{display:flex;align-items:center;justify-content:center;max-height:250px;min-height:0;overflow:hidden;background:rgba(0,0,0,.22)}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-attachment img{display:block;max-width:100%;max-height:250px;object-fit:contain;cursor:zoom-in}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-text{min-height:0;max-height:min(48vh,520px);overflow:auto;padding:2px 1px;color:#d5d9d7;font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:#697274 transparent}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-footer{display:flex;align-items:center;justify-content:center;gap:9px;padding-top:11px;border-top:1px solid rgba(181,190,192,.18)}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-ok{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:74px;padding:5px 12px;border:0;border-radius:2px;background:transparent;color:#d1d6d5;font-family:inherit;font-size:10px;font-weight:700;line-height:1.2;letter-spacing:.7px;cursor:pointer}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-ok kbd{display:inline-grid;place-items:center;min-width:23px;height:21px;padding:0 5px;border:1px solid rgba(171,181,183,.30);border-radius:2px;background:rgba(0,0,0,.28);color:#d1d6d5;font:700 10px/1 Consolas,monospace}
-.xrmpe-winter-map-v2 .xrmpe-note-simple-ok:hover{background:rgba(190,198,199,.08)}
-@media(max-width:640px){.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-card{width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px)!important}.xrmpe-winter-map-v2 .hcm-popup.hcm-popup--note-simple .hcm-popup-content--note-simple{padding:16px 15px 12px!important;max-height:calc(100dvh - 20px)!important}.xrmpe-winter-map-v2 .xrmpe-note-simple-title{font-size:16px}.xrmpe-winter-map-v2 .xrmpe-note-simple-text{max-height:48dvh;font-size:13px}}
-`;
-    (document.head||document.documentElement).appendChild(style);
-  }
+  function ensureSimpleNoteStyles(){/* Static styles are loaded from MediaWiki:InterMap.css. */}
   function openSimpleNotePopup(m){
     ensureStashInventoryStyles();ensureSimpleNoteStyles();
     var token=++xrmpeNotePopupToken;
@@ -4250,10 +3446,6 @@ function init(root) {
     popup.style.setProperty('background','rgba(0,0,0,.82)','important');
     popup.style.setProperty('backdrop-filter','blur(7px)','important');
     popup.style.setProperty('-webkit-backdrop-filter','blur(7px)','important');
-    popupCard.style.setProperty('background','rgba(23,25,26,.96)','important');
-    popupCard.style.setProperty('border','1px solid rgba(171,181,183,.30)','important');
-    popupCard.style.setProperty('border-radius','3px','important');
-    popupCard.style.setProperty('box-shadow','0 18px 55px rgba(0,0,0,.46)','important');
     var shell=el('section','xrmpe-note-simple');
     var heading=el('h2','xrmpe-note-simple-title',title(m));shell.appendChild(heading);
     shell.appendChild(el('div','xrmpe-note-simple-divider'));
@@ -4305,7 +3497,11 @@ function init(root) {
        short synthesized radio UI cue. Direct popup refreshes must stay silent. */
     if(!(isSignal(m)&&signalAudioFile(m)))xrmpePlaySound(isSignal(m)?'radio':(isAnomaly(m)?'scan':(isInventoryPopup(m)||isSupplyCrate(m)?'mechanical':(isNote(m)?'paper':(isCharacter(m)||isQuestTooltip(m)?'pda':'open')))));
     popupClose.style.removeProperty('display');
-    selected=m;updateCampAreaSelection(m);renderPins();popup.classList.remove('hcm-popup--stash-inventory','hcm-popup--anomaly-inventory','hcm-popup--note-simple');popupContent.classList.remove('hcm-popup-content--stash-inventory','hcm-popup-content--anomaly-inventory');popupContent.innerHTML='';
+    selected=m;
+    /* Load the canonical item catalog only when an item-bearing marker is opened.
+       The loader mutates itemCatalog in place and refreshes the active popup when ready. */
+    if(markerHasInventory(m)||isStash(m)||isSupplyCrate(m))loadCanonicalItemCatalog();
+    updateCampAreaSelection(m);pinNodes.forEach(function(pin){pin.classList.toggle('is-selected',String(pin.dataset.markerId)===String(m.id));});popup.classList.remove('hcm-popup--stash-inventory','hcm-popup--anomaly-inventory','hcm-popup--note-simple');popupContent.classList.remove('hcm-popup-content--stash-inventory','hcm-popup-content--anomaly-inventory');disconnectXrmpeTransientObservers(popupContent);popupContent.innerHTML='';
     var npcProfileRendered=false,npcProfileError=null;
     try{npcProfileRendered=hcmRenderNpcProfile(m)===true;}catch(profileError){npcProfileError=profileError;try{console.error('[XRMPE] NPC profile render failed for marker '+String(m&&m.id||''),profileError);}catch(logError){}}
     if(npcProfileRendered){popup.hidden=false;window.requestAnimationFrame(positionTraderPopup);return;}
@@ -4358,24 +3554,24 @@ function init(root) {
       hero.appendChild(im);
     }else hero.classList.add('hcm-popup-hero--empty');
     var toolbar=el('div','hcm-popup-toolbar');
-    var copy=el('button','hcm-copy-icon hcm-popup-icon-action');copy.type='button';copy.title='Копировать ссылку на метку';copy.setAttribute('aria-label','Копировать ссылку на метку');copy.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>';
-    copy.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var u=new URL(window.location.href);u.searchParams.set('marker',m.id);var value=u.toString();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(function(){copy.classList.add('is-copied');copy.title='Ссылка скопирована';}).catch(function(){window.prompt('Скопируйте ссылку на метку:',value);});}else{window.prompt('Скопируйте ссылку на метку:',value);}});
+    var copy=el('button','hcm-copy-icon hcm-popup-icon-action xrmpe-map-action');copy.type='button';xrmpeSetMapActionTooltip(copy,'Копировать ссылку на метку');copy.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></svg>';
+    copy.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var u=new URL(window.location.href);u.searchParams.set('marker',m.id);var value=u.toString();if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(function(){xrmpeSetMapActionCopied(copy);}).catch(function(){window.prompt('Скопируйте ссылку на метку:',value);});}else{window.prompt('Скопируйте ссылку на метку:',value);}});
     toolbar.appendChild(copy);
     function makeIconButton(kind,label,active){
-      var b=el('button','hcm-popup-icon-action'+(active?' is-active':''));
-      b.type='button';b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',active?'true':'false');
+      var b=el('button','hcm-popup-icon-action xrmpe-map-action'+(active?' is-active':''));
+      b.type='button';xrmpeSetMapActionTooltip(b,label);b.setAttribute('aria-pressed',active?'true':'false');
       var paths={found:'<path d="M5 12.5l4.2 4.2L19 7"></path>',favorite:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"></path>'};
       b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+paths[kind]+'</svg>';return b;
     }
     var done=makeIconButton('found',found[m.id]?'Снять отметку «Найдено»':'Объект найден',!!found[m.id]);
-    done.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();found[m.id]=!found[m.id];try{localStorage.setItem(storeKey,JSON.stringify(found));}catch(err){}done.classList.toggle('is-active',!!found[m.id]);done.setAttribute('aria-pressed',found[m.id]?'true':'false');done.title=found[m.id]?'Снять отметку «Найдено»':'Объект найден';renderPins();updateProgress();});
+    done.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();found[m.id]=!found[m.id];try{localStorage.setItem(storeKey,JSON.stringify(found));}catch(err){}done.classList.toggle('is-active',!!found[m.id]);done.setAttribute('aria-pressed',found[m.id]?'true':'false');xrmpeSetMapActionTooltip(done,found[m.id]?'Снять отметку «Найдено»':'Объект найден');renderPins();updateProgress();});
     toolbar.appendChild(done);
     var fav=makeIconButton('favorite',favorites[m.id]?'Убрать из избранного':'Добавить в избранное',!!favorites[m.id]);
-    fav.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();favorites[m.id]=!favorites[m.id];try{localStorage.setItem(favKey,JSON.stringify(favorites));}catch(err){}fav.classList.toggle('is-active',!!favorites[m.id]);fav.setAttribute('aria-pressed',favorites[m.id]?'true':'false');fav.title=favorites[m.id]?'Убрать из избранного':'Добавить в избранное';renderFavorites();});
+    fav.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();favorites[m.id]=!favorites[m.id];try{localStorage.setItem(favKey,JSON.stringify(favorites));}catch(err){}fav.classList.toggle('is-active',!!favorites[m.id]);fav.setAttribute('aria-pressed',favorites[m.id]?'true':'false');xrmpeSetMapActionTooltip(fav,favorites[m.id]?'Убрать из избранного':'Добавить в избранное');renderFavorites();});
     toolbar.appendChild(fav);
-    if(m.popup&&m.popup.link&&m.popup.link.url){
-      var objectUrl=/^https?:/i.test(m.popup.link.url)?m.popup.link.url:(window.mw&&mw.util?mw.util.getUrl(m.popup.link.url):'/ru/wiki/'+encodeURIComponent(m.popup.link.url.replace(/ /g,'_')));
-      var openLink=el('a','hcm-popup-icon-action');openLink.href=objectUrl;openLink.target='_blank';openLink.rel='noopener';openLink.title=m.popup.link.label||'Открыть страницу объекта';openLink.setAttribute('aria-label',openLink.title);
+    var objectUrl=xrmpeResolveWikiLink(m.popup&&m.popup.link)||xrmpeResolveWikiLink(m.wikiPage||m.wiki_page||m.pageTitle||m.page_title||m.page||'');
+    if(objectUrl){
+      var openLink=el('a','hcm-popup-icon-action hcm-popup-icon-action--wiki xrmpe-map-action');openLink.href=objectUrl;openLink.target='_blank';openLink.rel='noopener noreferrer';xrmpeSetMapActionTooltip(openLink,'Открыть страницу');
       openLink.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7"></path><path d="M10 14L21 3"></path><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"></path></svg>';
       toolbar.appendChild(openLink);
     }
@@ -4468,7 +3664,7 @@ function init(root) {
       }
       itemsViewport.appendChild(stashDescription);
       function updateStashCount(){var grid=stashDescription.querySelector('.hcm-stash-grid');if(grid){var count=grid.querySelectorAll('.hcm-stash-grid-item:not(.hcm-stash-grid-item--empty)').length;if(anomalyPopup){var suffix=count%10===1&&count%100!==11?'АРТЕФАКТ':(count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'АРТЕФАКТА':'АРТЕФАКТОВ');stashItemsCount.textContent=count+' '+suffix;}else stashItemsCount.textContent=count+' ПРЕДМЕТОВ';return true;}return false;}
-      if(!updateStashCount()&&window.MutationObserver){var stashCountObserver=new MutationObserver(function(){if(updateStashCount())stashCountObserver.disconnect();});stashCountObserver.observe(stashDescription,{childList:true,subtree:true});}
+      if(!updateStashCount()&&window.MutationObserver){var stashCountObserver=new MutationObserver(function(){if(updateStashCount()){stashCountObserver.disconnect();stashDescription.__hcmStashCountObserver=null;}});stashDescription.__hcmStashCountObserver=stashCountObserver;stashCountObserver.observe(stashDescription,{childList:true,subtree:true});}
       inventoryColumn.appendChild(itemsViewport);
       stashShell.appendChild(photoColumn);stashShell.appendChild(inventoryColumn);
       var stashFooter=el('div','hcm-stash-footer');
@@ -4493,6 +3689,7 @@ function init(root) {
       markerDescriptionBody.appendChild(parseDescription(markerShortDescription,false,itemCatalog));
       popupContent.appendChild(markerDescriptionBody);
     }
+    /* Camp controlling faction is shown in the hover tooltip, not the click popup. */
     var regularFullDescription=buildFullDescriptionPanel(m,true);
     if(regularFullDescription)popupContent.appendChild(regularFullDescription);
     if(isCodeLock(m)&&lockCode){
@@ -4740,11 +3937,36 @@ function init(root) {
     if(['artifact','key','blueprints','pda','notes'].indexOf(id)>=0||/артефакт|ключ|чертеж|схем|флеш|кпк|записк/.test(n))return {group:'ПРЕДМЕТЫ И ИНФОРМАЦИЯ'};
     return {group:'ОРИЕНТИРЫ И ОБЪЕКТЫ'};
   }
+  var lastCategoryRenderKey=null,lastFavoritesRenderKey=null,lastProgressRenderKey=null;
   function renderCategories(){
-    categories.innerHTML='';
     var groups={}, order=['ЗАДАНИЯ И СОБЫТИЯ','ЛАГЕРЯ','ПЕРСОНАЖИ','ТАЙНИКИ И СНАРЯЖЕНИЕ','АНОМАЛИИ И ОПАСНОСТИ','ПРЕДМЕТЫ И ИНФОРМАЦИЯ','ОРИЕНТИРЫ И ОБЪЕКТЫ'];
     var groupDescriptions={'ЗАДАНИЯ И СОБЫТИЯ':'Задания, сигналы и события локации','ЛАГЕРЯ':'Ключевые и второстепенные лагеря','ПЕРСОНАЖИ':'Торговцы, специалисты и другие НПС','ТАЙНИКИ И СНАРЯЖЕНИЕ':'Тайники, контейнеры и экипировка','АНОМАЛИИ И ОПАСНОСТИ':'Аномальные зоны и угрозы Зоны','ПРЕДМЕТЫ И ИНФОРМАЦИЯ':'Предметы, документы и сведения','ОРИЕНТИРЫ И ОБЪЕКТЫ':'Географические и интерактивные объекты'};
-    cats.forEach(function(c){var meta=classifyCategory(c);var mapCount=markers.filter(function(m){return String(m.categoryId)===String(c.id);}).length;if(!mapCount)return;var hasMatches=markers.some(function(m){return String(m.categoryId)===String(c.id)&&(!query||((title(m)+' '+((m.popup&&m.popup.description)||'')).toLowerCase().indexOf(query)>=0));});if(!query||hasMatches||String(c.name||'').toLowerCase().indexOf(query)>=0)(groups[meta.group]||(groups[meta.group]=[])).push({category:c,order:meta.order||0});});
+    /* Build category counts and search-match flags in one marker pass.
+       The previous implementation repeatedly filtered/scanned the full marker
+       list for every category and again while rendering each group. */
+    var categoryStats=Object.create(null),searchQuery=String(query||'').toLowerCase(),markerSearchKey=[];
+    markers.forEach(function(m){
+      var id=String(m.categoryId),stat=categoryStats[id];
+      if(!stat)stat=categoryStats[id]={count:0,hasMatches:false};
+      stat.count++;
+      if(searchQuery){
+        var searchable=(title(m)+' '+((m.popup&&m.popup.description)||'')).toLowerCase();
+        markerSearchKey.push([String(m.id),id,searchable]);
+        if(searchable.indexOf(searchQuery)>=0)stat.hasMatches=true;
+      }
+    });
+    var categoryRenderKey,categoryCountsKey=Object.keys(categoryStats).sort().map(function(id){return [id,categoryStats[id].count,categoryStats[id].hasMatches];});
+    try{categoryRenderKey=JSON.stringify([searchQuery,markerSearchKey,categoryCountsKey,markers.length,cats.map(function(c){var id=String(c.id);return [id,c.name,c.label,c.icon,c.iconSize,c.minZoom,c.maxZoom,c.zoomMin,c.zoomMax,active[id]!==false,!!collapsedGroups[classifyCategory(c).group]];})]);}catch(categoryKeyError){categoryRenderKey=null;}
+    if(categoryRenderKey!==null&&categoryRenderKey===lastCategoryRenderKey)return;
+    lastCategoryRenderKey=categoryRenderKey;
+    categories.innerHTML='';
+    cats.forEach(function(c){
+      var id=String(c.id),stat=categoryStats[id],mapCount=stat?stat.count:0;
+      if(!mapCount)return;
+      var hasMatches=!!(stat&&stat.hasMatches);
+      if(!searchQuery||hasMatches||String(c.name||'').toLowerCase().indexOf(searchQuery)>=0)
+        (groups[classifyCategory(c).group]||(groups[classifyCategory(c).group]=[])).push({category:c,order:0,count:mapCount});
+    });
     Object.keys(groups).forEach(function(g){if(order.indexOf(g)<0)order.push(g);});
     order.forEach(function(groupName){var items=groups[groupName];if(!items||!items.length)return;
       items.sort(function(a,b){
@@ -4763,7 +3985,7 @@ function init(root) {
       var bar=el('div','hcm-category-group-bar');
       var head=el('button','hcm-category-group-head');head.type='button';head.setAttribute('aria-expanded',collapsedGroups[groupName]?'false':'true');
       head.appendChild(el('span','hcm-category-group-name',groupName));
-      var total=items.reduce(function(sum,item){return sum+markers.filter(function(m){return String(m.categoryId)===String(item.category.id);}).length;},0);
+      var total=items.reduce(function(sum,item){return sum+(item.count||0);},0);
       head.appendChild(el('span','hcm-category-group-count',String(total)));
       head.addEventListener('click',function(){collapsedGroups[groupName]=!collapsedGroups[groupName];renderCategories();});
       var groupOn=items.some(function(item){return active[String(item.category.id)]!==false;});
@@ -4772,7 +3994,7 @@ function init(root) {
       bar.appendChild(head);bar.appendChild(groupToggle);section.appendChild(bar);
       if(groupDescriptions[groupName])section.appendChild(el('div','hcm-category-group-description',groupDescriptions[groupName]));
       var grid=el('div','hcm-category-grid');
-      items.forEach(function(item){var c=item.category,count=markers.filter(function(m){return String(m.categoryId)===String(c.id);}).length;
+      items.forEach(function(item){var c=item.category,count=item.count||0;
         var isOn=active[String(c.id)]!==false;
         var row=el('button','hcm-category'+(isOn?' is-on':' is-off'));row.type='button';row.dataset.cat=String(c.id);row.setAttribute('aria-pressed',isOn?'true':'false');
         row.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();var id=String(c.id);active[id]=active[id]===false;saveFilters();renderCategories();render();});
@@ -4787,10 +4009,8 @@ function init(root) {
       });section.appendChild(grid);categories.appendChild(section);
     });
   }
-  var markerRendererStyle=el('style');
-  markerRendererStyle.textContent='.xrmpe-winter-map-v2 .hcm-viewport{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab!important}.xrmpe-winter-map-v2 .hcm-viewport input,.xrmpe-winter-map-v2 .hcm-viewport textarea,.xrmpe-winter-map-v2 .hcm-viewport [contenteditable=\"true\"]{user-select:text!important;-webkit-user-select:text!important;cursor:text!important}.xrmpe-winter-map-v2 .hcm-pin-layer{position:absolute!important;inset:0!important;z-index:5!important;pointer-events:none!important}.xrmpe-winter-map-v2 .hcm-pin-layer .hcm-pin{cursor:inherit!important;pointer-events:auto!important;width:var(--hcm-marker-size,33px)!important;height:var(--hcm-marker-size,33px)!important;padding:2px!important;transform:translate3d(var(--hcm-pin-x,0px),var(--hcm-pin-y,0px),0) translate(-50%,-50%)!important;transition:width .18s ease,height .18s ease!important}.xrmpe-winter-map-v2 .hcm-pin-layer .hcm-pin>img{width:var(--hcm-marker-image-size,29px)!important;height:var(--hcm-marker-image-size,29px)!important;max-width:none!important;max-height:none!important;object-fit:contain!important}.xrmpe-winter-map-v2 .hcm-pin-layer .hcm-pin:hover{transform:translate3d(var(--hcm-pin-x,0px),var(--hcm-pin-y,0px),0) translate(-50%,-50%) scale(1.2)!important;z-index:210!important}.xrmpe-winter-map-v2 .hcm-pin-layer .hcm-pin.is-selected{z-index:220!important}';
-  
-  (document.head||document.documentElement).appendChild(markerRendererStyle);
+  /* v1.5.29 — marker renderer styles moved to InterMap.css (Stage 9.3). */
+
   function markerPriority(m){
     var c=category(m),meta=c?classifyCategory(c):{group:'ДРУГОЕ'};
     var priorities={'ЛАГЕРЯ':90,'ПЕРСОНАЖИ':80,'КВЕСТЫ':70,'ПЕРЕМЕЩЕНИЕ':60,'ЛИЧНЫЕ ОБЪЕКТЫ':50,'ТАЙНИКИ И КОНТЕЙНЕРЫ':40,'ДРУГОЕ':20};
@@ -4881,23 +4101,31 @@ function init(root) {
     return 'CATEGORY:'+id;
   }
   function buildMarkerVisibilityPlan(list){
-    var plan={},editorMode=!!(root.__hcmEditor&&root.__hcmEditor.enabled);
-    /* At zoom above 85%, and in search/editor mode, every filtered marker is visible. */
-    if(editorMode||query||focusedMarker||scale>0.85){list.forEach(function(m){plan[String(m.id)]={rank:0,total:1};});return plan;}
+    var plan={};
+    /* Always calculate the real group ranks. Zoom, search and editor mode only
+       control how many of those ranked markers updateMarkerPositions() reveals.
+       Never replace ranks with total:1 here: renderPins() may run while zoomed in,
+       searching or editing, and that would permanently erase the original grouping. */
     var areas=Array.isArray(data.campAreas)?data.campAreas:[],groups={},outside=[];
+    /* Cache each territory's area once. The previous filter()+sort() allocated and
+       sorted a temporary array for every marker, even when only one area matched. */
+    var areaEntries=areas.map(function(area,index){return {area:area,index:index,size:campAreaSize(area)};});
     list.forEach(function(m,index){
       /* Service NPCs are never suppressed by camp-area representatives. */
       if(markerVisibilityServiceNpc(m)){plan[String(m.id)]={rank:0,total:1};return;}
-      var matching=areas.filter(function(area){return markerInsideCampArea(m,area);});
-      if(!matching.length){outside.push(m);return;}
-      /* If territories overlap, use the smallest containing camp area. A camp marker
-         always belongs to its own territory, preventing neighboring camps from stealing it. */
-      matching.sort(function(a,b){
-        var aid=String(a.markerId||''),bid=String(b.markerId||''),mid=String(m.id);
-        if(aid===mid&&bid!==mid)return -1;if(bid===mid&&aid!==mid)return 1;
-        return campAreaSize(a)-campAreaSize(b);
-      });
-      var area=matching[0],key=String(area.id||area.markerId||'camp')+'|'+markerVisibilityBucket(m);
+      /* Select the same winner as the former stable sort: own territory first,
+         otherwise the smallest containing territory; original order breaks ties. */
+      var mid=String(m.id),chosen=null,chosenOwn=false,chosenSize=Infinity;
+      for(var ai=0;ai<areaEntries.length;ai++){
+        var entry=areaEntries[ai],area=entry.area;
+        if(!markerInsideCampArea(m,area))continue;
+        var own=String(area.markerId||'')===mid;
+        if(!chosen||(own&&!chosenOwn)||((own===chosenOwn)&&entry.size<chosenSize)){
+          chosen=area;chosenOwn=own;chosenSize=entry.size;
+        }
+      }
+      if(!chosen){outside.push(m);return;}
+      var key=String(chosen.id||chosen.markerId||'camp')+'|'+markerVisibilityBucket(m);
       (groups[key]||(groups[key]=[])).push({marker:m,index:index});
     });
     /* Objects outside every camp territory are independent points and are never hidden. */
@@ -4917,25 +4145,90 @@ function init(root) {
     });
     return plan;
   }
+  function isTeleportMarker(m){return !!m&&String(m.type||'')==='teleport';}
+  function clearTeleportRoutes(){if(teleportSvg)teleportSvg.innerHTML='';pinNodes.forEach(function(n){n.classList.remove('is-teleport-route-source','is-teleport-route-target');});}
+  function drawTeleportRoutes(active){
+    if(!teleportSvg||!active||!isTeleportMarker(active))return;
+    teleportSvg.innerHTML='';pinNodes.forEach(function(n){n.classList.remove('is-teleport-route-source','is-teleport-route-target');});
+    var destinations=Array.isArray(active.teleport&&active.teleport.destinations)?active.teleport.destinations:[];
+    var incoming=[];markers.forEach(function(m){if(!isTeleportMarker(m)||!Array.isArray(m.teleport&&m.teleport.destinations))return;m.teleport.destinations.forEach(function(d){if(d&&typeof d==='object'&&String(d.markerId||'')===String(active.id))incoming.push({from:m,to:{x:Number(d.x),y:Number(d.y),markerId:String(active.id)}});});});
+    var routes=[];destinations.forEach(function(d){if(typeof d==='string'){var legacy=markers.find(function(m){return String(m.id)===d;});if(legacy)routes.push({from:active,to:{x:Number(legacy.position[0]),y:Number(legacy.position[1]),markerId:String(legacy.id)}});}else if(d&&typeof d==='object'&&isFinite(Number(d.x))&&isFinite(Number(d.y)))routes.push({from:active,to:d});});
+    incoming.forEach(function(r){routes.push(r);});
+    var sourcePin=pinLayer.querySelector('.hcm-pin[data-marker-id="'+String(active.id).replace(/"/g,'\\"')+'"]');if(sourcePin)sourcePin.classList.add('is-teleport-route-source');
+    if(!routes.length)return;
+    var xy=function(m){var point=mapPointToViewport(m.position?m.position[0]:m.x,m.position?m.position[1]:m.y);return point;};
+    routes.forEach(function(route,index){var a=xy(route.from),b=xy(route.to),dx=b[0]-a[0],dy=b[1]-a[1],len=Math.max(1,Math.sqrt(dx*dx+dy*dy)),bend=(index%2?1:-1)*(24+Math.floor(index/2)*13),nx=-dy/len,ny=dx/len,cx=(a[0]+b[0])/2+nx*bend,cy=(a[1]+b[1])/2+ny*bend;
+      var routeD='M '+a[0]+' '+a[1]+' Q '+cx+' '+cy+' '+b[0]+' '+b[1];
+      function appendRoutePath(className){var path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('class',className);path.setAttribute('d',routeD);teleportSvg.appendChild(path);return path;}
+      appendRoutePath('hcm-teleport-route hcm-teleport-route-glow');
+      appendRoutePath('hcm-teleport-route hcm-teleport-route-shadow');
+      appendRoutePath('hcm-teleport-route hcm-teleport-route-core');
+      appendRoutePath('hcm-teleport-route hcm-teleport-route-flow');
+      var targetPin=route.to.markerId?pinLayer.querySelector('.hcm-pin[data-marker-id="'+String(route.to.markerId).replace(/"/g,'\\"')+'"]'):null;
+      var angle=Math.atan2(b[1]-cy,b[0]-cx),size=8,arrowOffset=targetPin?24:0,arrowTip=[b[0]-arrowOffset*Math.cos(angle),b[1]-arrowOffset*Math.sin(angle)],p1=[arrowTip[0]-size*Math.cos(angle-.48),arrowTip[1]-size*Math.sin(angle-.48)],p2=[arrowTip[0]-size*Math.cos(angle+.48),arrowTip[1]-size*Math.sin(angle+.48)],arrow=document.createElementNS('http://www.w3.org/2000/svg','path');arrow.setAttribute('class','hcm-teleport-route-arrow');arrow.setAttribute('d','M '+arrowTip[0]+' '+arrowTip[1]+' L '+p1[0]+' '+p1[1]+' L '+p2[0]+' '+p2[1]+' Z');teleportSvg.appendChild(arrow);
+      var sourceNode=document.createElementNS('http://www.w3.org/2000/svg','circle');sourceNode.setAttribute('class','hcm-teleport-route-source-node');sourceNode.setAttribute('cx',a[0]);sourceNode.setAttribute('cy',a[1]);sourceNode.setAttribute('r','19.5');teleportSvg.appendChild(sourceNode);
+      var node=document.createElementNS('http://www.w3.org/2000/svg','circle');node.setAttribute('class','hcm-teleport-route-node');node.setAttribute('cx',b[0]);node.setAttribute('cy',b[1]);node.setAttribute('r',targetPin?'19.5':'9.5');teleportSvg.appendChild(node);
+      var nodeCore=document.createElementNS('http://www.w3.org/2000/svg','circle');nodeCore.setAttribute('class','hcm-teleport-route-node-core');nodeCore.setAttribute('cx',b[0]);nodeCore.setAttribute('cy',b[1]);nodeCore.setAttribute('r','2.1');teleportSvg.appendChild(nodeCore);
+      if(targetPin)targetPin.classList.add('is-teleport-route-target');
+    });
+  }
+  function markerPinRenderSignature(m,c,priority){
+    /* Marker data is plain JSON from the map/editor. A stable signature lets us
+       retain a pin only while every field captured by its tooltip and icon remains unchanged. */
+    try{return JSON.stringify([m,c&&c.id,c&&c.name,c&&c.icon,c&&c.iconSize,priority]);}
+    catch(signatureError){return null;}
+  }
   function renderPins(){
-    pinLayer.innerHTML='';
+    teleportSvg.innerHTML='';
+    var oldPins=Object.create(null);
+    Array.prototype.slice.call(pinLayer.querySelectorAll('.hcm-pin')).forEach(function(node){
+      var oldId=String(node.dataset.markerId||'');
+      if(oldId)oldPins[oldId]=node;
+    });
     pinNodes=[];
-    updateMarkerScale();
+    /* A fresh pin batch must receive its initial overview visibility even when
+       the current zoom/filter state matches the previous render. */
+    lastPinRevealAll=null;
     var visibleMarkers=markers.filter(matches).slice().sort(function(a,b){return markerPriority(a)-markerPriority(b);});
     var visibilityPlan=buildMarkerVisibilityPlan(visibleMarkers);
+    var mapBoundsWidth=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
+    var mapBoundsHeight=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][1])||1;
+    var pinFragment=document.createDocumentFragment();
     visibleMarkers.forEach(function(m){
-      var c=category(m),priority=markerPriority(m),pin=el('button','hcm-pin'+(found[m.id]?' is-found':'')+(selected&&String(selected.id)===String(m.id)?' is-selected':''));pin.type='button';pin.dataset.markerId=String(m.id);pin.__hcmMarker=m;pin.dataset.priority=String(priority);pin.style.zIndex=String(priority);pin.setAttribute('aria-label',title(m));
+      var c=category(m),priority=markerPriority(m),markerId=String(m.id);
+      var visibility=visibilityPlan[markerId]||{rank:0,total:1};
+      var signature=markerPinRenderSignature(m,c,priority),pin=oldPins[markerId];
+      if(pin&&pin.__hcmMarker===m&&signature!==null&&pin.__hcmRenderSignature===signature){
+        delete oldPins[markerId];
+        pin.__hcmMarker=m;
+        pin.classList.toggle('is-found',!!found[m.id]);
+        pin.classList.toggle('is-selected',!!(selected&&String(selected.id)===markerId));
+        pin.classList.remove('is-teleport-route-source','is-teleport-route-target');
+        pin.dataset.priority=String(priority);pin.style.zIndex=String(priority);
+        pin.dataset.hcmVisibilityRank=String(visibility.rank);pin.dataset.hcmVisibilityTotal=String(visibility.total);
+        pin.__hcmVisibilityRank=Math.max(0,Number(visibility.rank)||0);
+        var retainedX=Number(m.position&&m.position[0]),retainedY=Number(m.position&&m.position[1]);
+        pin.dataset.mapX=String(retainedX);pin.dataset.mapY=String(retainedY);
+        pin.__hcmMapPositionValid=isFinite(retainedX)&&isFinite(retainedY);
+        pin.__hcmMapXRatio=pin.__hcmMapPositionValid?retainedX/mapBoundsWidth:0;
+        pin.__hcmMapYRatio=pin.__hcmMapPositionValid?retainedY/mapBoundsHeight:0;
+        pinFragment.appendChild(pin);pinNodes.push(pin);
+      }else{
+        if(pin){disconnectXrmpeTransientObservers(pin);pin.remove();delete oldPins[markerId];}
+      var pin=el('button','hcm-pin'+(found[m.id]?' is-found':'')+(selected&&String(selected.id)===String(m.id)?' is-selected':''));pin.type='button';pin.dataset.markerId=String(m.id);pin.__hcmMarker=m;pin.dataset.priority=String(priority);pin.style.zIndex=String(priority);pin.setAttribute('aria-label',title(m));
       var pinTooltip=el('span','hcm-pin-tooltip hcm-pin-tooltip--graphite',title(m));pin.appendChild(pinTooltip);pin.style.overflow='visible';
       var hoverLoaded=false;
       if(isQuestTooltip(m))pinTooltip.classList.add('hcm-pin-tooltip--quest');
       if(isStash(m))pinTooltip.classList.add('hcm-pin-tooltip--stash');
       if(isCharacter(m))pinTooltip.classList.add('hcm-pin-tooltip--character');
+      if(isCharacter(m))pinTooltip.classList.add('hcm-pin-tooltip--npc-preview');
       if(isSignal(m))pinTooltip.classList.add('hcm-pin-tooltip--signal');
       if(isCodeLock(m))pinTooltip.classList.add('hcm-pin-tooltip--code-lock');
-      pin.addEventListener('mouseenter',function(){
+      pin.__hcmPointerEnter=function(){
         xrmpePlaySound('radar');
         if(hoverLoaded)return;hoverLoaded=true;
         pinTooltip.innerHTML='';
+        if(isCharacter(m)&&hcmBuildNpcHoverPreview(m,pinTooltip)){freezeTooltipImages(pinTooltip);return;}
         var tooltipHead=el('div','hcm-tooltip-head');
         var tooltipIconSource=String((c&&c.icon)||'').trim();
         if(tooltipIconSource){
@@ -4979,30 +4272,150 @@ function init(root) {
             if(itemGrid){hoverBody.appendChild(itemGrid);}
             else{
               var descText=rawDescription;
-              if(isCharacter(m)){descText=String(m.popup&&(m.popup.shortDescription||m.popup.summary)||rawDescription).replace(/\{\{(?:quest|задание)[^}]*\}\}/gi,'');descText=descText.split(/(?:^|\n)\s*(?:==+\s*)?(?:Квесты|Задания)\b/i)[0];}
-              hoverBody.appendChild(parseDescription(descText,isStash(m),itemCatalog));
+              if(isCharacter(m)){descText=String(m.popup&&(m.popup.shortDescription||m.popup.summary)||rawDescription).replace(/\{\{(?:quest|задание)[^}]*\}\}/gi,'');}
+              var parsedDescription=parseDescription(descText,isStash(m),itemCatalog);if(isCharacter(m))formatCharacterQuestHeadings(parsedDescription);hoverBody.appendChild(parsedDescription);
             }
           }
         }
         pinTooltip.appendChild(hoverBody);
+        var campFactionId=String(m.popup&&m.popup.controllingFaction||'').trim().toLowerCase();
+        if((String(m.categoryId)==='camp_1'||String(m.categoryId)==='camp_2')&&campFactionId){
+          var campFactionNames={free_stalkers:'Вольные сталкеры',stalker:'Вольные сталкеры',loner:'Вольные сталкеры',bandit:'Бандиты',dolg:'Долг',freedom:'Свобода',mercenary:'Наёмники',monolith:'Монолит',ecologist:'Учёные',scientist:'Учёные',clear_sky:'Чистое небо',military:'Военные'};
+          var campFactionName=campFactionNames[campFactionId]||'';
+          var campFactionLogoFile=XRMPE_FACTION_ICON_FILES[campFactionId]||'';
+          if(campFactionName){
+            var campFactionRow=el('div','hcm-camp-faction-hover');
+            var campFactionLogo=el('img','hcm-camp-faction-hover-logo');campFactionLogo.alt='';campFactionLogo.setAttribute('aria-hidden','true');
+            if(campFactionLogoFile)setFile(campFactionLogo,campFactionLogoFile);
+            campFactionRow.appendChild(campFactionLogo);
+            var campFactionCopy=el('div','hcm-camp-faction-hover-copy');
+            campFactionCopy.appendChild(el('small','hcm-camp-faction-hover-label','КОНТРОЛИРУЮЩАЯ ГРУППИРОВКА'));
+            campFactionCopy.appendChild(el('strong','',campFactionName));
+            campFactionRow.appendChild(campFactionCopy);
+            hoverBody.appendChild(campFactionRow);
+          }
+        }
         freezeTooltipImages(pinTooltip);
         if(window.MutationObserver){
           var tooltipImageObserver=new MutationObserver(function(){freezeTooltipImages(pinTooltip);});
           tooltipImageObserver.observe(pinTooltip,{childList:true,subtree:true});
           pinTooltip.__hcmImageObserver=tooltipImageObserver;
         }
-      });
+      };
+      /* Explicit state avoids depending on legacy :hover display rules after pin rebuilds. */
+      pin.__hcmPointerLeave=function(){pin.classList.remove('is-hover-active');if(isTeleportMarker(m))clearTeleportRoutes();};
+      var markerPointerEnter=pin.__hcmPointerEnter;
+      pin.__hcmPointerEnter=function(){pin.classList.add('is-hover-active');if(markerHasInventory(m)||isStash(m))loadCanonicalItemCatalog();if(isTeleportMarker(m))drawTeleportRoutes(m);markerPointerEnter();};
       var categoryIconSize=c&&Number(c.iconSize);if(!isFinite(categoryIconSize)||categoryIconSize<20||categoryIconSize>80)categoryIconSize=35;categoryIconSize=Math.round(categoryIconSize);pin.style.setProperty('--hcm-pin-size',categoryIconSize+'px');pin.style.setProperty('width',categoryIconSize+'px','important');pin.style.setProperty('height',categoryIconSize+'px','important');
-      pin.dataset.mapX=String(m.position[0]);pin.dataset.mapY=String(m.position[1]);
-      var visibility=visibilityPlan[String(m.id)]||{rank:0,total:1};
+      var markerMapX=Number(m.position[0]),markerMapY=Number(m.position[1]);
+      pin.dataset.mapX=String(markerMapX);pin.dataset.mapY=String(markerMapY);
+      /* Cache normalized map coordinates once. The animation-frame path can
+         then avoid repeated dataset parsing and bounds division for every pin. */
+      pin.__hcmMapPositionValid=isFinite(markerMapX)&&isFinite(markerMapY);
+      pin.__hcmMapXRatio=pin.__hcmMapPositionValid?markerMapX/mapBoundsWidth:0;
+      pin.__hcmMapYRatio=pin.__hcmMapPositionValid?markerMapY/mapBoundsHeight:0;
       pin.dataset.hcmVisibilityRank=String(visibility.rank);pin.dataset.hcmVisibilityTotal=String(visibility.total);
+      pin.__hcmVisibilityRank=Math.max(0,Number(visibility.rank)||0);
       if(c&&c.icon){var im=el('img','');im.alt='';im.style.setProperty('width',Math.max(1,categoryIconSize-4)+'px','important');im.style.setProperty('height',Math.max(1,categoryIconSize-4)+'px','important');im.style.setProperty('max-width','none','important');im.style.setProperty('max-height','none','important');im.style.setProperty('object-fit','contain','important');setFile(im,c.icon,function(){pin.classList.add('hcm-pin-fallback');pin.textContent=(c.name||'?').slice(0,1);});pin.appendChild(im);}else{pin.classList.add('hcm-pin-fallback');pin.textContent='?';}
-      pin.addEventListener('click',function(e){e.stopPropagation();if(root.__hcmEditor&&root.__hcmEditor.enabled){xrmpePlaySound('click');root.__hcmEditor.openMarkerEditor(m);return;}activateMarker(m);});pin.style.left='0';pin.style.top='0';pinLayer.appendChild(pin);pinNodes.push(pin);
+      pin.__hcmRenderSignature=signature;
+      pin.style.left='0';pin.style.top='0';pinFragment.appendChild(pin);pinNodes.push(pin);
+      }
     });
+
+    Object.keys(oldPins).forEach(function(id){
+      var stalePin=oldPins[id];
+      if(stalePin){disconnectXrmpeTransientObservers(stalePin);stalePin.remove();}
+    });
+    pinLayer.appendChild(pinFragment);
     updateMarkerScale();updateMarkerPositions();
   }
-  function center(m){cancelZoomAnimation();var w=world.getBoundingClientRect();var px=(m.position[0]/data.mapBounds[1][0]-.5)*w.width;var py=(.5-m.position[1]/data.mapBounds[1][1])*w.height;scale=Math.max(scale,1.6);tx=-px*scale;ty=-py*scale;applyTransform();}
-  function renderFavorites(){favoritesList.innerHTML='';var items=markers.filter(function(m){var c=category(m);var haystack=title(m)+' '+((m.popup&&m.popup.description)||'')+' '+(c&&c.name||'')+' '+(c&&c.id||'');return !!favorites[m.id]&&(!query||haystack.toLowerCase().indexOf(query)>=0);});favoritesCount.textContent=String(items.length);if(!items.length){favoritesList.appendChild(el('div','hcm-favorite-empty','Добавляйте важные объекты в избранное — они появятся здесь.'));return;}items.forEach(function(m){var b=el('button','hcm-check-item hcm-favorite-item');b.type='button';var info=el('span','hcm-check-info');info.appendChild(el('strong','',title(m)));var c=category(m);info.appendChild(el('small','',c?c.name:''));b.appendChild(info);b.addEventListener('click',function(){focusedMarker=null;activateMarker(m);center(m);});favoritesList.appendChild(b);});}
+  /* Marker interactions are delegated to the stable layer, so rebuilt pins do not
+     create fresh DOM event listeners on every render. */
+  pinLayer.addEventListener('pointerover',function(e){
+    if(e.pointerType==='touch')return;
+    var pin=e.target&&e.target.closest?e.target.closest('.hcm-pin'):null;
+    if(!pin||!pinLayer.contains(pin)||pin.contains(e.relatedTarget))return;
+    if(typeof pin.__hcmPointerEnter==='function')pin.__hcmPointerEnter();
+  });
+  pinLayer.addEventListener('pointerout',function(e){
+    if(e.pointerType==='touch')return;
+    var pin=e.target&&e.target.closest?e.target.closest('.hcm-pin'):null;
+    if(!pin||!pinLayer.contains(pin)||pin.contains(e.relatedTarget))return;
+    if(typeof pin.__hcmPointerLeave==='function')pin.__hcmPointerLeave();
+  });
+  pinLayer.addEventListener('click',function(e){
+    var pin=e.target&&e.target.closest?e.target.closest('.hcm-pin'):null;
+    if(!pin||!pinLayer.contains(pin))return;
+    var marker=pin.__hcmMarker;
+    if(!marker)return;
+    e.stopPropagation();
+    if(root.__hcmEditor&&root.__hcmEditor.enabled){xrmpePlaySound('click');root.__hcmEditor.openMarkerEditor(marker);return;}
+    activateMarker(marker);
+  });
+  function center(m){
+    if(!m||!Array.isArray(m.position)||!viewport||!world)return;
+    cancelZoomAnimation();
+    var boundsW=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][0])||1;
+    var boundsH=Number(data.mapBounds&&data.mapBounds[1]&&data.mapBounds[1][1])||1;
+    var mapX=Number(m.position[0]),mapY=Number(m.position[1]);
+    if(!isFinite(mapX)||!isFinite(mapY))return;
+    var targetScale=Math.max(scale,1.6);
+    var worldW=Number(image.naturalWidth)||boundsW;
+    var worldH=Number(image.naturalHeight)||boundsH;
+    var px=(mapX/boundsW-.5)*worldW;
+    var py=(.5-mapY/boundsH)*worldH;
+    scale=targetScale;
+    tx=-px*scale;
+    ty=-py*scale;
+    applyTransform();
+  }
+  function renderFavorites(){
+    var items=markers.filter(function(m){
+      var c=category(m);
+      var haystack=title(m)+' '+((m.popup&&m.popup.description)||'')+' '+(c&&c.name||'')+' '+(c&&c.id||'');
+      return !!favorites[m.id]&&(!query||haystack.toLowerCase().indexOf(query)>=0);
+    });
+    var favoritesRenderKey;
+    try{favoritesRenderKey=JSON.stringify([String(query||''),items.map(function(m){var c=category(m);return [String(m.id),title(m),c&&c.name||'',c&&c.icon||''];})]);}catch(favoritesKeyError){favoritesRenderKey=null;}
+    if(favoritesRenderKey!==null&&favoritesRenderKey===lastFavoritesRenderKey)return;
+    lastFavoritesRenderKey=favoritesRenderKey;
+    favoritesList.innerHTML='';
+    favoritesCount.textContent=String(items.length);
+    if(!items.length){
+      var empty=el('div','hcm-favorite-empty');
+      empty.appendChild(el('span','hcm-favorite-empty-mark','☆'));
+      var emptyCopy=el('span','hcm-favorite-empty-copy');
+      emptyCopy.appendChild(el('strong','','Избранное пока пусто'));
+      emptyCopy.appendChild(el('small','','Добавляй важные объекты, чтобы быстро находить их на карте.'));
+      empty.appendChild(emptyCopy);
+      favoritesList.appendChild(empty);
+      return;
+    }
+    items.forEach(function(m){
+      var c=category(m);
+      var b=el('button','hcm-check-item hcm-favorite-item');
+      b.type='button';
+      var mark=el('span','hcm-favorite-item-mark');
+      if(c&&c.icon){
+        var categoryIcon=el('img','hcm-favorite-category-icon');
+        categoryIcon.setAttribute('width','22');categoryIcon.setAttribute('height','22');
+          categoryIcon.alt='';
+        categoryIcon.setAttribute('aria-hidden','true');
+        normalizeCategoryIcon(categoryIcon);
+        setFile(categoryIcon,c.icon,function(){mark.textContent='⌖';});
+        mark.appendChild(categoryIcon);
+      }else{
+        mark.textContent='⌖';
+      }
+      b.appendChild(mark);
+      var info=el('span','hcm-check-info');
+      info.appendChild(el('strong','',title(m)));
+      info.appendChild(el('small','',c?c.name:''));
+      b.appendChild(info);
+      b.addEventListener('click',function(){focusedMarker=null;activateMarker(m);center(m);});
+      favoritesList.appendChild(b);
+    });
+  }
   function render(){data.markers=markers;renderPins();renderFavorites();updateProgress();}
   showAll.addEventListener('click',function(e){
     e.preventDefault();e.stopPropagation();
@@ -5032,7 +4445,7 @@ function init(root) {
   sidebarToggle.addEventListener('click',toggleSidebar);
   close.addEventListener('click',toggleSidebar);
   toggleList.addEventListener('click',toggleSidebar);
-  document.addEventListener('keydown',function(e){
+  listenLifecycle(document,'keydown',function(e){
     if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;
     var target=e.target;
     if(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
@@ -5044,329 +4457,115 @@ function init(root) {
     if(e.key==='f'||e.key==='F'){e.preventDefault();toggleMap();}
     if(e.key==='l'||e.key==='L'){e.preventDefault();toggleSidebar();}
   });
-  /* No automatic marker selection on page load. */
+  /* A valid ?marker=ID link centers and highlights the marker without opening its popup. */
   image.addEventListener('load',fit);image.addEventListener('error',function(){viewport.classList.add('hcm-image-error');fit();});
-  window.addEventListener('resize',function(){fit();if(selected&&!popup.hidden){if(popupContent.classList.contains('xrmpe-trader2'))positionTraderPopup();else positionMarkerPopup(selected);}});if(window.ResizeObserver){var mapResizeObserver=new ResizeObserver(fit);mapResizeObserver.observe(viewport);}fit();
+  function scheduleFit(){if(fitFrame)return;fitFrame=window.requestAnimationFrame(function(){fitFrame=0;fit();if(selected&&!popup.hidden){if(popupContent.classList.contains('xrmpe-trader2'))positionTraderPopup();else positionMarkerPopup(selected);}});}
+  listenLifecycle(window,'resize',scheduleFit);if(window.ResizeObserver){mapResizeObserver=new ResizeObserver(scheduleFit);mapResizeObserver.observe(viewport);}fit();
   sidebarToggle.textContent='‹';sidebarToggle.setAttribute('aria-expanded','true');
   if(savedPanels.leftCollapsed)setSidebarCollapsed(true);
   renderCategories();render();applyTransform();
+  /* Direct links navigate to a marker without isolating it or opening its popup.
+     Set the visual selection after the first pin render, then center the map. */
+  if(linkedMarker){
+    var applyLinkedMarkerFocus=function(){
+      linkedFocusFrame=0;
+      if(lifecycleDisposed)return;
+      if(!root.isConnected||!viewport.clientWidth||!viewport.clientHeight){linkedFocusFrame=window.requestAnimationFrame(applyLinkedMarkerFocus);return;}
+      selected=linkedMarker;
+      renderPins();
+      center(linkedMarker);
+      applyTransform();
+    };
+    linkedFocusFrame=window.requestAnimationFrame(applyLinkedMarkerFocus);
+  }
   /* Keep the startup screen until the map image and initial UI images have settled. */
   waitForStartupImages(app,function(){hideStartupLoader();try{if(navigator.userActivation&&navigator.userActivation.hasBeenActive)xrmpePlaySound('ready');}catch(readySoundError){}});
 }
-function loadEditorModuleIfRequested(){
-  /* Editor module is loaded on the map page itself; no extra wrapper/config markup is required. */
-  if(!document.querySelector(ROOT))return;
-  if(window.XRMPEHCMEditorModuleRequested)return;
-  window.XRMPEHCMEditorModuleRequested=true;
-  if(window.mw&&mw.loader&&mw.loader.load){
-    mw.loader.load('/ru/wiki/MediaWiki:MapEditor.js?action=raw&ctype=text/javascript');
-  }else{
-    var script=document.createElement('script');
-    script.src='/ru/wiki/MediaWiki:MapEditor.js?action=raw&ctype=text/javascript';
-    script.async=true;(document.head||document.documentElement).appendChild(script);
+/* Stage 10.7: the editor is requested only after the user presses its launcher. */
+function loadEditorModuleIfRequested(root,viewport,trackCleanup){
+  if(!root||!viewport)return;
+  if(root.__hcmEditorLauncherReady)return;
+  root.__hcmEditorLauncherReady=true;
+  var launcher=document.createElement('button');
+  launcher.type='button';launcher.className='hcm-control hcm-editor-launcher';
+  launcher.textContent='✎';launcher.title='Открыть редактор карты';
+  launcher.setAttribute('aria-label','Открыть редактор карты');
+  launcher.style.position='absolute';launcher.style.zIndex='999000';
+  viewport.appendChild(launcher);
+
+  /* Place the launcher beside the map controls from the first paint.
+     The field journal overlays the right side of the viewport, so the launcher
+     must follow the controls' responsive offset instead of the viewport edge. */
+  var controls=viewport.querySelector('.hcm-map-controls');
+  function positionLauncher(){
+    if(!launcher.isConnected||!viewport.isConnected)return;
+    var vr=viewport.getBoundingClientRect();
+    if(controls&&controls.isConnected){
+      var cr=controls.getBoundingClientRect();
+      launcher.style.left='auto';
+      launcher.style.right=Math.max(8,vr.right-cr.right)+'px';
+      launcher.style.top=Math.max(8,cr.bottom-vr.top+8)+'px';
+    }else{
+      launcher.style.left='auto';
+      launcher.style.right='12px';
+      launcher.style.top='12px';
+    }
   }
+  positionLauncher();
+  var launcherPositionObserver=null;
+  if(window.ResizeObserver){
+    launcherPositionObserver=new ResizeObserver(positionLauncher);
+    launcherPositionObserver.observe(viewport);
+    if(controls)launcherPositionObserver.observe(controls);
+    if(typeof trackCleanup==='function')trackCleanup(function(){
+      if(launcherPositionObserver){launcherPositionObserver.disconnect();launcherPositionObserver=null;}
+    });
+  }
+  var lazyEditorClickHandler=function(e){
+    e.preventDefault();e.stopPropagation();
+    if(window.XRMPEHCMEditorModuleLoaded){if(!root.__hcmEditorAttached)window.dispatchEvent(new CustomEvent('xrmpe:hcm-editor-context-ready',{detail:{root:root}}));launcher.removeEventListener('click',lazyEditorClickHandler);if(root.__hcmEditorAttached)launcher.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));return;}
+    if(root.__hcmEditorLoadPromise)return;
+    launcher.disabled=true;launcher.setAttribute('aria-busy','true');
+    window.XRMPEHCMEditorModuleRequested=true;
+    function rawUrl(title,type){
+      if(window.mw&&mw.util&&typeof mw.util.getUrl==='function')return mw.util.getUrl(title,{action:'raw',ctype:type,xrmpe:'1.2.23'});
+      return '/ru/index.php?title='+encodeURIComponent(title)+'&action=raw&ctype='+encodeURIComponent(type);
+    }
+    function ensureCss(){
+      var id='xrmpe-map-editor-css';if(document.getElementById(id))return Promise.resolve();
+      return new Promise(function(resolve,reject){var link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href=rawUrl('MediaWiki:MapEditor.css','text/css');link.onload=resolve;link.onerror=function(){link.remove();reject(new Error('Не удалось загрузить MapEditor.css'));};document.head.appendChild(link);});
+    }
+    function ensureScript(){
+      return new Promise(function(resolve,reject){var script=document.createElement('script');script.async=true;script.src=rawUrl('MediaWiki:MapEditor.js','text/javascript');script.onload=resolve;script.onerror=function(){script.remove();reject(new Error('Не удалось загрузить MapEditor.js'));};document.head.appendChild(script);});
+    }
+    root.__hcmEditorLoadPromise=ensureCss().then(ensureScript).then(function(){
+      if(!window.XRMPEHCMEditorModuleLoaded)throw new Error('Модуль редактора не инициализировался');
+      /* Lazy loading disables the launcher while scripts are fetched. Re-enable it
+         before handing control to MapEditor; otherwise the native button remains
+         disabled after the first successful activation and cannot be clicked again. */
+      launcher.disabled=false;launcher.removeAttribute('aria-busy');
+      launcher.removeEventListener('click',lazyEditorClickHandler);
+      if(!root.__hcmEditorAttached)window.dispatchEvent(new CustomEvent('xrmpe:hcm-editor-context-ready',{detail:{root:root}}));
+      if(root.__hcmEditorAttached)launcher.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));
+      return true;
+    }).catch(function(error){
+      root.__hcmEditorLoadPromise=null;window.XRMPEHCMEditorModuleRequested=false;launcher.disabled=false;launcher.removeAttribute('aria-busy');
+      if(window.console&&console.error)console.error('[XRMPE] Не удалось открыть редактор карты:',error);
+      return false;
+    });
+  };
+  launcher.addEventListener('click',lazyEditorClickHandler);
 }
-function ensureSharedPhotoFrameStyles(){
-  if(document.getElementById('xrmpe-shared-photo-frame-styles'))return;
-  var style=document.createElement('style');style.id='xrmpe-shared-photo-frame-styles';
-  style.textContent=`
-/* XRMPE PHOTO SCOPE 1.1.9 — decoration is restricted to photos belonging to inventory markers. */
-.xrmpe-winter-map-v2 .hcm-popup-hero{position:relative!important;overflow:hidden!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;isolation:isolate!important}
-.xrmpe-winter-map-v2 .hcm-popup-hero:before,.xrmpe-winter-map-v2 .hcm-popup-hero:after{content:none!important;display:none!important;background:none!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image{display:block!important;width:100%!important;height:100%!important;border:0!important;border-radius:0!important;clip-path:none!important;filter:saturate(.94) contrast(1.035)!important}
-.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo{border:1px solid rgba(255,255,255,.16)!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:0 12px 30px rgba(0,0,0,.32)!important}
-.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:6!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
-.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:3!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.18))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.13)!important}
-.xrmpe-winter-map-v2 .hcm-popup-hero--inventory-photo .hcm-popup-image{border-radius:0!important;clip-path:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task,.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image{border-radius:0!important;clip-path:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:before,.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:after{content:none!important;display:none!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--note .hcm-popup-image{filter:saturate(.72) sepia(.12) contrast(1.08)!important}
+function ensureSharedPhotoFrameStyles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 
-/* Inventory photo frame: the inner clip wrapper is what physically clips the local/CDN image. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-width:0!important;flex:0 0 auto!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-label{min-width:0!important;color:#aaa99f!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;line-height:1.35!important;text-transform:uppercase!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline span{font-size:8px!important;letter-spacing:.7px!important;color:#aaa99f!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline strong{font-size:12px!important;letter-spacing:1.7px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory{position:relative!important;flex:0 0 auto!important;width:100%!important;min-height:0!important;aspect-ratio:16/9!important;height:auto!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important;box-shadow:0 14px 30px rgba(0,0,0,.28)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip{position:absolute!important;inset:0!important;z-index:0!important;display:flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;background:#101314!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;object-fit:cover!important;object-position:center!important;border:0!important;border-radius:0!important;clip-path:none!important;opacity:.94!important;filter:saturate(.92) contrast(1.035)!important;cursor:zoom-in!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory:after{content:""!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{position:relative!important;z-index:1!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description{flex:0 0 auto!important;min-width:0!important;max-height:190px!important;overflow:auto!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important;scrollbar-width:thin!important;scrollbar-color:rgba(150,155,150,.45) transparent!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-label{margin:0 0 7px!important;color:#c39b72!important;font-size:9px!important;font-weight:750!important;letter-spacing:1.15px!important;text-transform:uppercase!important}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-container-description-text{color:#c6c8c1!important;font-size:12px!important;line-height:1.55!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 8px!important}
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{display:inline-flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-height:26px!important;margin:0 0 0 auto!important;padding:3px 8px!important;border:1px solid rgba(189,150,108,.25)!important;border-radius:3px!important;background:rgba(189,150,108,.075)!important;white-space:nowrap!important}
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline span{font-size:8px!important;letter-spacing:.7px!important;color:#aaa99f!important}
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline strong{font-size:12px!important;letter-spacing:1.7px!important;color:#e2c18e!important}
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-container-description--regular{margin-top:10px!important;padding:10px 12px 7px!important;border-top:1px solid rgba(220,225,220,.13)!important;background:linear-gradient(90deg,rgba(255,255,255,.025),transparent 82%)!important}
-
-/* Lightbox is square by default. Inventory photos retain their copper frame; tasks/ordinary photos stay plain. */
-.xrmpe-hcm-image-lightbox-frame{position:relative!important;display:grid!important;place-items:center!important;width:max-content!important;height:max-content!important;max-width:min(94vw,1800px)!important;max-height:calc(100dvh - 84px)!important;overflow:hidden!important;isolation:isolate!important;border:0!important;border-radius:0!important;background:#101214!important;box-shadow:0 18px 70px rgba(0,0,0,.72)!important}
-.xrmpe-hcm-image-lightbox-frame:before,.xrmpe-hcm-image-lightbox-frame:after{content:none!important;display:none!important}
-.xrmpe-hcm-image-lightbox .xrmpe-hcm-image-lightbox-frame img{display:block!important;width:auto!important;height:auto!important;max-width:min(94vw,1800px)!important;max-height:calc(100dvh - 84px)!important;object-fit:contain!important;position:relative!important;z-index:0!important;border:0!important;background:transparent!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;transform:scale(.94)!important;opacity:0!important;transition:transform .24s cubic-bezier(.2,.75,.25,1),opacity .24s ease!important;cursor:default!important}
-.xrmpe-hcm-image-lightbox.is-open .xrmpe-hcm-image-lightbox-frame img{transform:scale(1)!important;opacity:1!important}
-.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame{border:1px solid rgba(255,255,255,.20)!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important}
-.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:4!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
-.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
-.xrmpe-hcm-image-lightbox:not(.is-plain-photo) .xrmpe-hcm-image-lightbox-frame img{border-radius:0!important;clip-path:none!important}
-@media(max-width:600px){.xrmpe-hcm-image-lightbox-frame{max-width:96vw!important;max-height:calc(100dvh - 36px)!important}.xrmpe-hcm-image-lightbox .xrmpe-hcm-image-lightbox-frame img{max-width:96vw!important;max-height:calc(100dvh - 36px)!important}}
-
-/* NPC portraits: framed only when the NPC actually has a personal inventory. */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{display:flex!important;flex:0 0 160px!important;flex-direction:column!important;gap:4px!important;width:160px!important;min-width:160px!important;max-width:160px!important;align-self:center!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-photo-label{color:#c39b72!important;font-size:8px!important;font-weight:750!important;letter-spacing:1px!important;line-height:1.2!important;text-transform:uppercase!important;white-space:nowrap!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame{position:relative!important;display:block!important;flex:0 0 108px!important;width:160px!important;height:108px!important;min-width:160px!important;min-height:108px!important;max-width:160px!important;max-height:108px!important;overflow:visible!important;border:0!important;border-radius:0!important;background:#090b0b!important;box-shadow:none!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame[hidden],.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap[hidden]{display:none!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:before,.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:after{content:none!important;display:none!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{overflow:hidden!important;isolation:isolate!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:0 8px 22px rgba(0,0,0,.42)!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:before{content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;border-radius:2px!important;background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat;opacity:.46}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:after{content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:2!important;border-radius:inherit!important;pointer-events:none!important;background:linear-gradient(180deg,rgba(4,7,8,.04),transparent 22%,transparent 76%,rgba(4,7,8,.19))!important;box-shadow:inset 0 0 20px rgba(0,0,0,.14)!important}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{position:absolute!important;inset:0!important;z-index:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;background:transparent!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important}
-@media(max-width:640px){.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{flex-basis:160px!important;width:160px!important}}
-`;
-  (document.head||document.documentElement).appendChild(style);
-}
-
-function installXRMPEv120Styles(){
-  if(document.getElementById('xrmpe-v120-targeted-styles'))return;
-  var style=document.createElement('style');style.id='xrmpe-v120-targeted-styles';
-  style.textContent=`
-/* v1.2.1 targeted visual fixes — image loading, storage-crate inventory, service counts and signal hint. */
-/* Signal tooltip is styled like the inventory hover-card, not the browser title tooltip. */
-.xrmpe-winter-map-v2 .hcm-signal-area-hint{
-  max-width:min(366px,calc(100% - 24px))!important;padding:13px 16px 13px 17px!important;
-  border:1px solid rgba(142,151,148,.42)!important;border-radius:5px!important;
-  background:linear-gradient(155deg,rgba(15,20,21,.985),rgba(8,12,13,.99))!important;
-  box-shadow:0 12px 34px rgba(0,0,0,.62)!important;color:#d8d3c7!important;
-  font:12px/1.5 var(--body-font-family,Arial,sans-serif)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;
-}
-.xrmpe-winter-map-v2 .hcm-signal-area-hint:before{
-  content:""!important;position:absolute!important;left:0!important;top:10px!important;bottom:10px!important;width:2px!important;
-  background:linear-gradient(180deg,rgba(196,154,112,.9),rgba(196,154,112,.18))!important;pointer-events:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-custom-area--signal,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:hover,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:active,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal.is-selected{
-  outline:none!important;filter:none!important;-webkit-tap-highlight-color:transparent!important;
-}
-/* The signal area still keeps its configured fill and stroke; only the accidental selection glow is removed. */
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible{stroke-opacity:inherit!important;}
-/* Task marker clicks must not leave the generic selected outline/glow on the pin. */
-.xrmpe-winter-map-v2 .hcm-pin:has(.hcm-pin-tooltip--quest):focus,
-.xrmpe-winter-map-v2 .hcm-pin:has(.hcm-pin-tooltip--quest):focus-visible{outline:none!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent!important;}
-.xrmpe-winter-map-v2 .hcm-pin.is-selected:has(.hcm-pin-tooltip--quest){animation:none!important;filter:none!important;}
-.xrmpe-winter-map-v2 .hcm-pin.is-selected:has(.hcm-pin-tooltip--quest) img{filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task,
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:focus,
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task:focus-visible,
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image:focus,
-.xrmpe-winter-map-v2 .hcm-popup-content--quest .hcm-popup-hero--task .hcm-popup-image:focus-visible{
-  outline:none!important;box-shadow:none!important;border-radius:0!important;clip-path:none!important;
-}
-/* Old graphite placeholder treatment is restored for images that are absent or still preloading. */
-.xrmpe-winter-map-v2 .hcm-popup-hero--empty,
-.xrmpe-winter-map-v2 .hcm-popup-hero.hcm-photo-pending,
-.xrmpe-winter-map-v2 .hcm-popup-hero .hcm-popup-image.hcm-photo-loading{
-  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
-    radial-gradient(ellipse at center,rgba(189,150,108,.075),transparent 58%),linear-gradient(145deg,#16191a,#0b0d0e)!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-hero--empty:after{display:none!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content:not(.hcm-popup-content--quest):not(.hcm-popup-content--signal):not(.hcm-popup-content--note)>.hcm-popup-hero--empty{
-  display:flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;
-  width:100%!important;min-height:170px!important;aspect-ratio:16/9!important;height:auto!important;max-height:300px!important;
-  border:1px solid rgba(255,255,255,.09)!important;border-radius:0!important;clip-path:none!important;overflow:hidden!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content:not(.hcm-popup-content--quest):not(.hcm-popup-content--signal):not(.hcm-popup-content--note)>.hcm-popup-hero--empty:before{
-  content:'NO IMAGE'!important;display:block!important;position:relative!important;z-index:1!important;
-  color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1.15px!important;text-align:center!important;
-}
-.xrmpe-winter-map-v2 .hcm-stash-photo-frame--inventory,
-.xrmpe-winter-map-v2 .hcm-stash-photo-clip{
-  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
-    radial-gradient(ellipse at center,rgba(189,150,108,.055),transparent 58%),linear-gradient(145deg,rgba(255,255,255,.025),rgba(0,0,0,.12))!important;
-}
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty{
-  display:grid!important;place-items:center!important;width:100%!important;height:100%!important;min-height:80px!important;
-  color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1px!important;text-align:center!important;
-  background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 1px,transparent 1px 5px),
-    radial-gradient(ellipse at center,rgba(189,150,108,.055),transparent 58%),linear-gradient(145deg,#16191a,#0b0d0e)!important;
-}
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty[hidden]{display:none!important;}
-.xrmpe-winter-map-v2 .hcm-photo-loading{visibility:hidden!important;opacity:0!important;}
-.xrmpe-winter-map-v2 .hcm-photo-loaded{visibility:visible!important;opacity:1!important;transition:opacity .12s ease!important;}
-/* Equal gaps between WAVE / KIT VARIANT labels and their own option rows. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls{display:flex!important;flex-direction:column!important;gap:0!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:first-child,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-controls>.hcm-supply-section-label:nth-child(3){
-  margin:2px 0 6px!important;padding:3px 0 4px!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-wave-buttons,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-variant-buttons{margin:0 0 10px!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-variant-meta{margin:0 0 8px!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-supply-items-viewport{margin-top:0!important;}
-/* v1.2.1 — final narrow overrides */
-/* Keep the missing-image surface transparent as in the older inventory popup. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--inventory,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-clip,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{
-  background:transparent!important;background-image:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{content:none!important;display:none!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip{background:transparent!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty{display:grid!important;place-items:center!important;color:#777f7b!important;font-size:10px!important;font-weight:650!important;letter-spacing:1px!important;text-align:center!important;}
-/* The access code is text, not a badge/panel. Keep it aligned to the right of the photo title. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline,
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{
-  min-height:0!important;padding:0!important;margin-left:auto!important;border:0!important;border-radius:0!important;
-  background:transparent!important;background-image:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-code--inline span,
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline span{color:#aaa99f!important;}
-/* Ensure delayed/failed images never expose a broken-image glyph or alt text. */
-.xrmpe-winter-map-v2 img.hcm-photo-loading,
-.xrmpe-winter-map-v2 img.hcm-photo-loading[hidden],
-.xrmpe-winter-map-v2 img.hcm-stash-photo[hidden],
-.xrmpe-winter-map-v2 img.t2-portrait[hidden],
-.xrmpe-winter-map-v2 img.hcm-popup-image[hidden]{display:none!important;}
-/* Signal tooltip follows the inventory item hover card language. */
-.xrmpe-winter-map-v2 .hcm-signal-area-hint{
-  position:absolute!important;z-index:100!important;max-width:min(340px,calc(100% - 24px))!important;
-  padding:10px 12px!important;border:1px solid rgba(189,150,108,.38)!important;border-radius:5px!important;
-  background:linear-gradient(145deg,rgba(19,22,23,.985),rgba(8,10,11,.99))!important;
-  box-shadow:0 12px 30px rgba(0,0,0,.62),inset 0 1px rgba(255,255,255,.045)!important;
-  color:#e5e1d8!important;font:11px/1.5 var(--body-font-family,Arial,sans-serif)!important;
-  backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;
-}
-.xrmpe-winter-map-v2 .hcm-signal-area-hint:before{left:0!important;top:8px!important;bottom:8px!important;width:2px!important;background:linear-gradient(180deg,#c49a68,rgba(196,154,104,.14))!important;}
-.xrmpe-winter-map-v2 .hcm-custom-area--signal,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:hover,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:active,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible,
-.xrmpe-winter-map-v2 .hcm-custom-area--signal.is-selected{
-  outline:0!important;filter:none!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent!important;
-}
-.xrmpe-winter-map-v2 .hcm-custom-area--signal:focus-visible{stroke-opacity:inherit!important;}
-/* Task / non-inventory photographs remain square in their detail view. */
-.xrmpe-hcm-image-lightbox.is-plain-photo .xrmpe-hcm-image-lightbox-frame,
-.xrmpe-hcm-image-lightbox.is-plain-photo .xrmpe-hcm-image-lightbox-frame img{border-radius:0!important;clip-path:none!important;}
-/* New version should not inherit the obsolete portrait label if stale markup remains. */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-photo-label{display:none!important;}
-
-
-/* XRMPE v1.2.3 — state-driven photo and portrait surfaces */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame,
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{background:transparent!important;background-image:none!important;}
-/* The placeholder is hidden by default. It becomes visible only after a real image failure or when no image is configured. */
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty{display:none!important;background:transparent!important;background-image:none!important;}
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty.is-visible{display:grid!important;place-items:center!important;}
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty.is-hidden,
-.xrmpe-winter-map-v2 .hcm-stash-photo-empty[hidden]{display:none!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-empty{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{display:none!important;content:none!important;}
-/* v1.2.5 — final access-code override: no outline, border, pill or background. */
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-code--inline,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-topline .hcm-stash-code--inline,
-.xrmpe-winter-map-v2 .hcm-popup-content .hcm-stash-photo-topline--regular .hcm-stash-code--inline{
-  border:0!important;border-width:0!important;border-style:none!important;border-color:transparent!important;
-  border-radius:0!important;outline:0!important;background:transparent!important;background-color:transparent!important;
-  background-image:none!important;box-shadow:none!important;padding:0!important;min-height:0!important;
-}
-/* Generic access code is unboxed text, aligned to the right of its caption. */
-.xrmpe-winter-map-v2 .hcm-stash-code,
-.xrmpe-winter-map-v2 .hcm-stash-code--inline{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;
-  border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;
-}
-.xrmpe-winter-map-v2 .hcm-stash-photo-topline .hcm-stash-code{margin-left:auto!important;}
-/* Preserve the classic dedicated code-lock panel restored in v1.0.x. */
-.xrmpe-winter-map-v2 .hcm-code-lock-panel{display:block!important;background:#111211!important;border-top:1px solid rgba(255,255,255,.09)!important;border-bottom:1px solid rgba(255,255,255,.09)!important;}
-
-/* Optional PNGs for NPC inventory navigation; glyphs are the fallback until uploaded. */
-/* v1.2.3 portrait frame rules are defined in the final authoritative state block below. */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon{position:relative!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon-image{display:block!important;width:21px!important;height:21px!important;max-width:21px!important;max-height:21px!important;object-fit:contain!important;flex:0 0 21px!important;border:0!important;border-radius:0!important;clip-path:none!important;background:transparent!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-nav-icon-fallback{display:inline-block!important;line-height:1!important;}
-
-/* v1.2.3 — final, state-driven photo and NPC portrait surfaces. */
-/* While the image is loading, show only the transparent surface and copper corners; no dark plate or image overlay. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading:after{
-  content:none!important;display:none!important;background:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading .hcm-stash-photo-clip{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--loading .hcm-stash-photo-empty{display:none!important;}
-/* A missing/failed photo keeps the same see-through panel; only its message becomes visible. */
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty .hcm-stash-photo-clip{
-  background:transparent!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-frame--empty:after{content:none!important;display:none!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty.is-visible{display:grid!important;place-items:center!important;background:transparent!important;}
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty.is-hidden,
-.xrmpe-winter-map-v2 .hcm-popup-content--stash-inventory .hcm-stash-photo-empty[hidden]{display:none!important;}
-
-/* NPC portraits: translucent graphite glass with copper corner ticks in every state. */
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-wrap{background:transparent!important;background-color:transparent!important;background-image:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame{
-  position:relative!important;display:block!important;overflow:hidden!important;isolation:isolate!important;
-  background:linear-gradient(145deg,rgba(255,255,255,.018),rgba(0,0,0,.035))!important;
-  background-color:rgba(12,15,16,.035)!important;background-image:none!important;
-  border:0!important;border-radius:4px!important;box-shadow:none!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:before{
-  content:""!important;display:block!important;position:absolute!important;inset:8px!important;z-index:3!important;pointer-events:none!important;
-  border-radius:1px!important;
-  background:linear-gradient(#c49a68,#c49a68) left top/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left top/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right top/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right top/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left bottom/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) left bottom/1px 18px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right bottom/18px 1px no-repeat,
-    linear-gradient(#c49a68,#c49a68) right bottom/1px 18px no-repeat!important;
-  opacity:.46!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame:after{content:none!important;display:none!important;background:none!important;box-shadow:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory{overflow:hidden!important;border-radius:9px!important;clip-path:inset(0 round 9px)!important;box-shadow:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame--inventory:before{border-radius:1px!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait{position:absolute!important;inset:0!important;z-index:1!important;display:block!important;width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important;background:transparent!important;border:0!important;border-radius:0!important;clip-path:none!important;box-shadow:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-empty{
-  position:absolute!important;inset:0!important;z-index:2!important;display:grid!important;place-items:center!important;
-  padding:8px!important;color:#777f7b!important;background:transparent!important;font-size:9px!important;font-weight:650!important;
-  letter-spacing:.9px!important;text-align:center!important;pointer-events:none!important;
-}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-empty[hidden]{display:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame.is-loading .t2-portrait-empty{display:none!important;}
-.xrmpe-winter-map-v2 .xrmpe-trader2 .t2-portrait-frame.is-empty .t2-portrait-empty:not([hidden]){display:grid!important;}
-`;
-  (document.head||document.documentElement).appendChild(style);
-}
+function installXRMPEv120Styles(){ /* static CSS moved to MediaWiki:InterMap.css */ }
 
 function boot(){
   installHybridStyles();
   installGraphiteHoverStyles();
   ensureSharedPhotoFrameStyles();
-  document.querySelectorAll(ROOT).forEach(function(root){try{init(root);}catch(err){if(window.console)console.error('XRMPE HYBRID COMMAND MAP:',err);root.innerHTML='<div class="hcm-load-error">Не удалось запустить интерактивную карту.<br><small>'+String(err&&err.message||err)+'</small></div>';}});
+  document.querySelectorAll(ROOT).forEach(function(root){try{init(root);}catch(err){if(typeof root.__hcmDispose==='function')root.__hcmDispose();if(window.console)console.error('XRMPE HYBRID COMMAND MAP:',err);root.innerHTML='<div class="hcm-load-error">Не удалось запустить интерактивную карту.<br><small>'+String(err&&err.message||err)+'</small></div>';}});
   installXRMPEv120Styles();
-  loadEditorModuleIfRequested();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
 if(window.mw&&mw.hook)mw.hook('wikipage.content').add(boot);

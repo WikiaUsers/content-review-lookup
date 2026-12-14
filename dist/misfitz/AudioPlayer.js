@@ -65,7 +65,7 @@
 			return '';
 		}
 		var source = a.querySelector( 'source' );
-		return a.currentSrc || a.getAttribute( 'src' ) || ( source ? source.src : '' ) || '';
+		return a.currentSrc || a.getAttribute( 'src' ) || a.getAttribute( 'data-src' ) || ( source ? source.src : '' ) || '';
 	}
 
 	// The mobile skin lazy-loads images: src holds a tiny placeholder and the real address is in data-src

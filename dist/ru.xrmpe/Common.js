@@ -1,11 +1,11 @@
 /* Размещённый здесь код JavaScript будет загружаться пользователям при обращении к каждой странице */
 
-/* xrMPE MAP */
+/* xrMPE — MAP */
 mw.loader.load('/ru/wiki/MediaWiki:Map.js?action=raw&ctype=text/javascript');
 
-/* xrMPE — MAP Editor */
-// MediaWiki:Common.js
-importScript('MediaWiki:MapEditor.js');
+
+/* xrMPE — MAPS HUB */
+mw.loader.load('/ru/wiki/MediaWiki:InteractiveMaps.js?action=raw&ctype=text/javascript');
 
 
 if (document.querySelector("body").classList.contains('theme-fandomdesktop-dark')){
@@ -56,101 +56,6 @@ $(document).ready(function() {
 
     $(".explore-menu .wds-list").append('<li><a href="/wiki/Special:Random"><span>Random Page</span></a></li>');
 });
-
-/* Interactive maps: Collectible markers button text  */
-window.dev = window.dev || {};
-window.dev.i18n = window.dev.i18n || {};
-window.dev.i18n.overrides = window.dev.i18n.overrides || {};
-var mxoverrides = window.dev.i18n.overrides["MapsExtended"] = window.dev.i18n.overrides["MapsExtended"] || {};
-
-mxoverrides["collect-mark-button"] = "Отметить выполненным";
-mxoverrides["collect-unmark-button"] = "Выполнено";
-
-/* MapsExtended global config */
-window.mapsExtendedConfig = {
-    "minimalLayout": true,
-    "enableSidebar": true,
-    "iconAnchor": "center",
-    "enableSearch": true,
-    "openPopupsOnHover": false,
-    "useCustomPopups": false,
-    "enableTooltips": true,
-    "enableFullscreen": true,
-    "fullscreenMode": "window",
-    "mapControls": [
-                    [],
-                    [
-                        "zoom",
-                        "fullscreen"
-                    ],
-                    [
-                        "edit"
-                    ],
-                    []
-                ],
-    "hiddenControls": ["edit"],
-    "collectibleCategories": [
-           "loot_drop",
-            "container_drop_box",
-            "container_metal_case",
-            "container_wooden_box",
-            "container_safe",
-            "container_backpack"
-],
-    "collectibleCheckboxStyle": "fandom",
-    "sortMarkers": "category",
-    "categoryGroups": [
-        {
-            "label": "Спавны",
-            "children": [
-    "spawn_quest_nps",
-    "spawn_trader",
-    "spawn_medic",
-    "spawn_mechanic",
-    "spawn_guide",
-    "spawn_othernps",
-    "spawn_mutants",
-    "spawn_boss",
-    "spawn_sleep_place"
-]
-        },
-        {
-            "label": "Аномалии",
-            "children": [
-                "teleport",
-                "anomaly1",
-                "anomaly2",
-                "anomaly3",
-                "anomaly4"
-            ]
-        },
-       {
-            "label": "Лагеря",
-            "children": [
-                "camp_1",
-                "camp_2"
-            ]
-        },
-        {
-            "label": "Лут",
-            "children": [
-                "loot_drop",
-                "loot_self_drop_box",
-                {
-                    "label": "Контейнеры",
-                    "children": [
-                        "container_drop_box",
-                        "container_metal_case",
-                        "container_wooden_box",
-                        "container_safe",
-                        "container_backpack"
-
-                    ]
-                }
-            ]
-        }
-    ]
-};
 
 
 /* Переключение главной карточки релиза в блоке «История развития» при наведении на версии в хронологии */
@@ -488,7 +393,6 @@ initChronicles();
     }
 
 })();
-
 
 /* XRMPE Quest Chain loader — add to the END of MediaWiki:Common.js.
  * CSS is stored in MediaWiki:InterMap.css as requested; QuestChain JS remains separate.

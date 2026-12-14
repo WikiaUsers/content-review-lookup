@@ -237,209 +237,494 @@
 })();
 
 /* ============================================================
-   GL4!TCH PAGE
+   GL4!TCH PAGE — FULL SCRIPT
+   In MediaWiki:Common.js, DELETE both older GL4!TCH blocks:
+     1) the one headed "GL4!TCH PAGE" (epilepsy banner, #gl-flash,
+        slice glitch, mouse trail)
+     2) the one headed "GL4!TCH PAGE — WORD GLITCH EFFECTS"
+   then paste this whole file in their place.
+
+   Pairs with the GL4!TCH CSS block.
+
+   GL4!TCH page only:   warning banner, sound (with a mute button),
+                        rare soft color flash, screen slice glitch.
+   Also on any page in Category:GL4!TCHverse:
+                        theme class, title glitch, cursor trail,
+                        scan lines, and the word effects.
+
+   Word effects fire at random times on random visible text:
+     scramble letters, shuffle word order, zalgo, stutter, reverse,
+     stretch, shrink, delete, add words, grab text and images from
+     random other pages. Every change reverts itself after a few seconds.
    ============================================================ */
 (function () {
-    if (mw.config.get('wgPageName') !== 'GL4!TCH') return;
+  'use strict';
 
-    var style = document.createElement('style');
-    style.textContent = [
-        '.gl-wiggle{display:inline-block;animation:glWiggle 0.08s infinite}',
-        '@keyframes glWiggle{0%{transform:translate(0,0) skewX(0deg)}25%{transform:translate(-2px,1px) skewX(-1deg)}50%{transform:translate(2px,-1px) skewX(1deg)}75%{transform:translate(-1px,2px) skewX(-0.5deg)}100%{transform:translate(1px,-2px) skewX(0.5deg)}}',
-        '.gl-stretch{display:inline-block;animation:glStretch 0.12s infinite}',
-        '@keyframes glStretch{0%,100%{transform:scaleX(1)}50%{transform:scaleX(1.04)}}',
-        '.gl-bounce{display:inline-block;animation:glBounce 0.15s infinite}',
-        '@keyframes glBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
-        '.gl-grow{display:inline-block;animation:glGrow 0.2s infinite}',
-        '@keyframes glGrow{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}',
+  var pageName = mw.config.get('wgPageName');
+  var cats = mw.config.get('wgCategories') || [];
+  var isMain = pageName === 'GL4!TCH';
+  if (!isMain && cats.indexOf('GL4!TCHverse') === -1) return;
 
-        '#gl-epilepsy{position:fixed !important;top:0 !important;left:0 !important;width:100% !important;' +
-        'z-index:2147483647 !important;background:#000 !important;border-bottom:4px solid #ff0000 !important;' +
-        'padding:12px 20px !important;text-align:center !important;font-family:monospace !important;' +
-        'font-size:13px !important;color:#ff0000 !important;letter-spacing:3px !important;' +
-        'text-transform:uppercase !important;box-sizing:border-box !important;}',
+  /* ---------- settings ---------- */
+  var AUDIO_FILE = 'GL4!TCHsound.mp3'; // File: name on the wiki
+  var AUDIO_FALLBACK = 'https://static.wikia.nocookie.net/bilson/images/GL4!TCHsound.mp3';
+  var AUDIO_VOLUME = 0.7;
+  var MAX_ACTIVE = 10; // most word effects alive at once
 
-        '#gl-flash{position:fixed !important;top:0 !important;left:0 !important;' +
-        'width:100% !important;height:100% !important;pointer-events:none !important;' +
-        'z-index:2147483645 !important;opacity:0;transition:none !important;}',
-
-        '#gl-scanlines{position:fixed !important;top:0 !important;left:0 !important;' +
-        'width:100% !important;height:100% !important;pointer-events:none !important;' +
-        'z-index:2147483644 !important;' +
-        'background:repeating-linear-gradient(0deg,rgba(0,255,65,0.025) 0px,rgba(0,255,65,0.025) 1px,transparent 1px,transparent 3px);}',
-
-        '@keyframes glSlice{' +
-        '0%,100%{clip-path:none;transform:none;filter:none}' +
-        '92%{clip-path:polygon(0 0,100% 0,100% 30%,0 30%);transform:translateX(12px);filter:hue-rotate(90deg)}' +
-        '93%{clip-path:polygon(0 30%,100% 30%,100% 60%,0 60%);transform:translateX(-18px);filter:hue-rotate(180deg)}' +
-        '94%{clip-path:polygon(0 60%,100% 60%,100% 85%,0 85%);transform:translateX(8px);filter:hue-rotate(270deg)}' +
-        '95%{clip-path:none;transform:none;filter:none}' +
-        '}',
-
-        '@keyframes glSlice2{' +
-        '0%,100%{clip-path:none;transform:none;filter:none}' +
-        '92%{clip-path:polygon(0 15%,100% 15%,100% 45%,0 45%);transform:translateX(-22px);filter:saturate(8) hue-rotate(120deg)}' +
-        '93%{clip-path:polygon(0 50%,100% 50%,100% 75%,0 75%);transform:translateX(14px);filter:saturate(6) hue-rotate(240deg)}' +
-        '94%{clip-path:polygon(0 0,100% 0,100% 20%,0 20%);transform:translateX(-6px);filter:invert(1)}' +
-        '95%{clip-path:none;transform:none;filter:none}' +
-        '}',
-    ].join('');
-    document.head.appendChild(style);
-
-    var warning = document.createElement('div');
-    warning.id = 'gl-epilepsy';
-    warning.innerHTML = '⚠ EPILEPSY WARNING ⚠ &nbsp;&nbsp; THIS PAGE CONTAINS RAPID FLASHING LIGHTS AND INTENSE VISUAL EFFECTS &nbsp;&nbsp; ⚠ EPILEPSY WARNING ⚠';
-    document.body.insertBefore(warning, document.body.firstChild);
-    document.body.style.paddingTop = '50px';
-
-    var audio = document.createElement('audio');
-    audio.src = 'https://static.wikia.nocookie.net/bilson/images/GL4!TCHsound.mp3';
-    audio.loop = true;
-    audio.volume = 0.7;
-    audio.addEventListener('pause', function () { setTimeout(function () { audio.play(); }, 10); });
-    audio.addEventListener('volumechange', function () {
-        if (audio.volume !== 0.7) audio.volume = 0.7;
-        if (audio.muted) audio.muted = false;
-    });
-    var glStarted = false;
-    function glStartAudio() {
-        if (glStarted) return; glStarted = true;
-        audio.play().catch(function () { glStarted = false; });
+  /* ---------- helpers ---------- */
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function shuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
     }
-    document.addEventListener('click', glStartAudio);
-    document.addEventListener('keydown', glStartAudio);
-    document.addEventListener('scroll', glStartAudio);
-    document.addEventListener('mousemove', glStartAudio);
+    return arr;
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  var COLORS = ['#00ff41', '#ff00ff', '#00ffff'];
+
+  /* ============================================================
+     SETUP
+     ============================================================ */
+  $(function () {
+    document.body.classList.add('gl4-page');
+
+    var titleHost = document.querySelector('.page-header__title') || document.getElementById('firstHeading');
+    var titleNode = titleHost ? (titleHost.querySelector('.mw-page-title-main') || titleHost) : null;
+    var titleOrig = titleNode ? titleNode.textContent : '';
+    if (titleHost) titleHost.setAttribute('data-text', titleOrig);
+
+    var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    if (isMain) buildWarning();
+    if (reduceMotion) return;
+
+    buildOverlays();
+    cursorTrail();
+    if (titleNode) titleGlitch(titleNode, titleOrig);
+    if (isMain) {
+      audioSystem();
+      softFlash();
+      sliceGlitch();
+    }
+    wordEffects();
+  });
+
+  /* ============================================================
+     WARNING BANNER
+     ============================================================ */
+  function buildWarning() {
+    var warn = el('div');
+    warn.id = 'gl-epilepsy';
+    warn.innerHTML = '⚠ EPILEPSY WARNING ⚠ &nbsp;&nbsp; THIS PAGE CONTAINS FLASHING LIGHTS AND INTENSE VISUAL EFFECTS &nbsp;&nbsp; ⚠ EPILEPSY WARNING ⚠';
+    var close = el('span', 'gl4-warn-close', '✕');
+    close.title = 'Dismiss';
+    close.addEventListener('click', function () {
+      warn.remove();
+      document.body.style.paddingTop = '';
+    });
+    warn.appendChild(close);
+    document.body.insertBefore(warn, document.body.firstChild);
+    document.body.style.paddingTop = '50px';
+  }
+
+  /* ============================================================
+     OVERLAYS: scanlines + slow scan bar
+     ============================================================ */
+  function buildOverlays() {
+    document.body.appendChild(el('div', 'gl4-lines'));
+    document.body.appendChild(el('div', 'gl4-scan'));
+  }
+
+  /* ============================================================
+     AUDIO (starts on first interaction, has a mute button)
+     ============================================================ */
+  function audioSystem() {
+    var audio = document.createElement('audio');
+    audio.loop = true;
+    audio.volume = AUDIO_VOLUME;
+    audio.preload = 'none';
     document.body.appendChild(audio);
 
-    var scanlines = document.createElement('div');
-    scanlines.id = 'gl-scanlines';
-    document.body.appendChild(scanlines);
-
-    var flash = document.createElement('div');
-    flash.id = 'gl-flash';
-    document.body.appendChild(flash);
-
-    var flashColors = ['#00ff41','#ff00ff','#00ffff','#ffffff','#ff0000','#ffff00'];
-    function doFlash() {
-        var seq = Math.floor(Math.random() * 3) + 2;
-        var i = 0;
-        function nextFlash() {
-            if (i >= seq) {
-                flash.style.setProperty('opacity', '0', 'important');
-                setTimeout(doFlash, Math.random() * 5000 + 4000);
-                return;
-            }
-            flash.style.setProperty('background', flashColors[Math.floor(Math.random() * flashColors.length)], 'important');
-            flash.style.setProperty('opacity', (Math.random() * 0.5 + 0.4).toString(), 'important');
-            setTimeout(function () {
-                flash.style.setProperty('opacity', '0', 'important');
-                setTimeout(nextFlash, Math.random() * 60 + 30);
-            }, Math.random() * 60 + 30);
-            i++;
-        }
-        nextFlash();
-    }
-    setTimeout(doFlash, 3000);
-
-    var contentEl = document.getElementById('mw-content-text') || document.getElementById('content') || document.body;
-
-    function doSliceGlitch() {
-        var c1 = document.createElement('div');
-        c1.setAttribute('style',
-            'position:fixed !important;top:0 !important;left:0 !important;' +
-            'width:100% !important;height:100% !important;pointer-events:none !important;' +
-            'z-index:2147483643 !important;overflow:hidden !important;' +
-            'clip-path:polygon(0 ' + (Math.random()*30) + '%,100% ' + (Math.random()*30) + '%,100% ' + (30+Math.random()*30) + '%,0 ' + (30+Math.random()*30) + '%) !important;' +
-            'transform:translateX(' + (Math.random()*40-20) + 'px) !important;' +
-            'filter:hue-rotate(' + Math.floor(Math.random()*360) + 'deg) saturate(6) !important;' +
-            'background:inherit !important;'
-        );
-        var c2 = document.createElement('div');
-        c2.setAttribute('style',
-            'position:fixed !important;top:0 !important;left:0 !important;' +
-            'width:100% !important;height:100% !important;pointer-events:none !important;' +
-            'z-index:2147483642 !important;overflow:hidden !important;' +
-            'clip-path:polygon(0 ' + (40+Math.random()*20) + '%,100% ' + (40+Math.random()*20) + '%,100% ' + (65+Math.random()*20) + '%,0 ' + (65+Math.random()*20) + '%) !important;' +
-            'transform:translateX(' + (Math.random()*50-25) + 'px) !important;' +
-            'filter:hue-rotate(' + Math.floor(Math.random()*360) + 'deg) saturate(8) !important;' +
-            'background:inherit !important;'
-        );
-
-        var colors = ['#00ff41','#ff00ff','#00ffff','#ff0000','#0000ff','#ffff00'];
-        c1.style.setProperty('background', colors[Math.floor(Math.random()*colors.length)], 'important');
-        c1.style.setProperty('opacity', '0.15', 'important');
-        c2.style.setProperty('background', colors[Math.floor(Math.random()*colors.length)], 'important');
-        c2.style.setProperty('opacity', '0.15', 'important');
-
-        document.body.appendChild(c1);
-        document.body.appendChild(c2);
-
-        var origTransform = contentEl.style.transform;
-        var origFilter = contentEl.style.filter;
-        var slices = [
-            {transform: 'translateX('+Math.floor(Math.random()*30-15)+'px)', filter: 'hue-rotate('+Math.floor(Math.random()*360)+'deg) saturate(5)'},
-            {transform: 'translateX('+Math.floor(Math.random()*40-20)+'px) skewX('+Math.floor(Math.random()*4-2)+'deg)', filter: 'hue-rotate('+Math.floor(Math.random()*360)+'deg) saturate(8) brightness(1.5)'},
-            {transform: 'translateX(0) skewX(0)', filter: 'saturate(0) brightness(3)'},
-            {transform: origTransform, filter: origFilter},
-        ];
-        var si = 0;
-        function nextSlice() {
-            if (si >= slices.length) {
-                contentEl.style.transform = origTransform;
-                contentEl.style.filter = origFilter;
-                if (c1.parentNode) c1.parentNode.removeChild(c1);
-                if (c2.parentNode) c2.parentNode.removeChild(c2);
-                setTimeout(doSliceGlitch, Math.random() * 6000 + 4000);
-                return;
-            }
-            contentEl.style.transform = slices[si].transform;
-            contentEl.style.filter = slices[si].filter;
-            si++;
-            setTimeout(nextSlice, Math.random() * 80 + 40);
-        }
-        nextSlice();
-    }
-    setTimeout(doSliceGlitch, 2000);
-
-    var glitchChars = '▓░▒█▄▀■□▪▫◆◇○●◉⚠⚡✕✗';
-    var titleEl = document.getElementById('firstHeading');
-    if (titleEl) {
-        var origTitle = titleEl.textContent;
-        setInterval(function () {
-            if (Math.random() < 0.3) {
-                titleEl.textContent = origTitle.split('').map(function (c) {
-                    return Math.random() < 0.35
-                        ? glitchChars[Math.floor(Math.random() * glitchChars.length)]
-                        : c;
-                }).join('');
-                setTimeout(function () { titleEl.textContent = origTitle; }, 120);
-            }
-        }, 1500);
-    }
-
-    var glDots = [];
-    var glTrailColors = ['#00ff41','#ff00ff','#00ffff'];
-    document.addEventListener('mousemove', function (e) {
-        var dot = document.createElement('div');
-        var col = glTrailColors[Math.floor(Math.random() * glTrailColors.length)];
-        dot.setAttribute('style',
-            'position:fixed !important;width:4px !important;height:4px !important;' +
-            'border-radius:50% !important;background:' + col + ' !important;pointer-events:none !important;' +
-            'z-index:2147483641 !important;opacity:0.8;transition:opacity 0.5s;' +
-            'top:' + e.clientY + 'px !important;left:' + e.clientX + 'px !important;' +
-            'box-shadow:0 0 4px ' + col + ' !important;'
-        );
-        document.body.appendChild(dot);
-        glDots.push(dot);
-        setTimeout(function () {
-            dot.style.setProperty('opacity', '0', 'important');
-            setTimeout(function () { if (dot.parentNode) dot.parentNode.removeChild(dot); }, 500);
-        }, 80);
-        if (glDots.length > 40) { var old = glDots.shift(); if (old.parentNode) old.parentNode.removeChild(old); }
+    // Resolve the real file URL through the API (same trick as the
+    // {{Audio}} player), fall back to the direct link
+    $.getJSON(mw.util.wikiScript('api'), {
+      action: 'query', titles: 'File:' + AUDIO_FILE,
+      prop: 'imageinfo', iiprop: 'url', format: 'json'
+    }).done(function (d) {
+      var pages = (d.query && d.query.pages) || {};
+      var p = pages[Object.keys(pages)[0]];
+      audio.src = (p && p.imageinfo && p.imageinfo[0].url) || AUDIO_FALLBACK;
+    }).fail(function () {
+      audio.src = AUDIO_FALLBACK;
     });
 
+    var started = false;
+    function start() {
+      if (started || !audio.src) return;
+      started = true;
+      audio.play().catch(function () { started = false; });
+    }
+    ['click', 'keydown', 'scroll', 'mousemove'].forEach(function (ev) {
+      document.addEventListener(ev, start, { passive: true });
+    });
+
+    var btn = el('button', 'gl4-mute', '🔊');
+    btn.title = 'Toggle sound';
+    btn.addEventListener('click', function () {
+      audio.muted = !audio.muted;
+      btn.textContent = audio.muted ? '🔇' : '🔊';
+      if (!audio.muted && audio.paused && audio.src) {
+        started = true;
+        audio.play().catch(function () {});
+      }
+    });
+    document.body.appendChild(btn);
+  }
+
+  /* ============================================================
+     RARE SOFT FLASH: one color wash every 7-16 seconds,
+     low opacity, fades in and out. Never a burst or a strobe.
+     ============================================================ */
+  function softFlash() {
+    var f = el('div', 'gl4-flash');
+    document.body.appendChild(f);
+    (function next() {
+      setTimeout(function () {
+        if (!document.hidden) {
+          f.style.background = pick(COLORS);
+          f.style.opacity = String(rand(0.12, 0.28));
+          setTimeout(function () { f.style.opacity = '0'; }, 170);
+        }
+        next();
+      }, rand(7000, 16000));
+    })();
+  }
+
+  /* ============================================================
+     SLICE GLITCH: two colored bars plus a short sideways shift
+     of the article, in three slow-ish steps, every 5-12 seconds.
+     No brightness spikes.
+     ============================================================ */
+  function sliceGlitch() {
+    var contentEl = document.getElementById('mw-content-text') || document.body;
+
+    function run() {
+      if (document.hidden) { setTimeout(run, 5000); return; }
+
+      var bars = [0, 1].map(function () {
+        var b = el('div', 'gl4-slice');
+        b.style.top = rand(5, 80) + 'vh';
+        b.style.height = rand(6, 22) + 'vh';
+        b.style.background = pick(COLORS);
+        b.style.transform = 'translateX(' + rand(-30, 30) + 'px)';
+        document.body.appendChild(b);
+        return b;
+      });
+
+      var origTransform = contentEl.style.transform;
+      var origFilter = contentEl.style.filter;
+      var steps = [
+        { t: 'translateX(' + Math.round(rand(-14, 14)) + 'px)', f: 'hue-rotate(' + Math.round(rand(0, 360)) + 'deg) saturate(3)' },
+        { t: 'translateX(' + Math.round(rand(-18, 18)) + 'px) skewX(' + Math.round(rand(-2, 2)) + 'deg)', f: 'hue-rotate(' + Math.round(rand(0, 360)) + 'deg) saturate(4)' },
+        { t: origTransform, f: origFilter }
+      ];
+      var i = 0;
+      (function nextStep() {
+        if (i >= steps.length) {
+          contentEl.style.transform = origTransform;
+          contentEl.style.filter = origFilter;
+          bars.forEach(function (b) { b.remove(); });
+          setTimeout(run, rand(5000, 12000));
+          return;
+        }
+        contentEl.style.transform = steps[i].t;
+        contentEl.style.filter = steps[i].f;
+        i++;
+        setTimeout(nextStep, rand(100, 180));
+      })();
+    }
+    setTimeout(run, 2500);
+  }
+
+  /* ============================================================
+     TITLE GLITCH: now and then a few letters turn into blocks
+     ============================================================ */
+  function titleGlitch(node, orig) {
+    var chars = '▓░▒█▄▀■□▪▫◆◇○●◉⚠⚡✕✗';
+    setInterval(function () {
+      if (document.hidden || Math.random() > 0.25) return;
+      node.textContent = orig.split('').map(function (c) {
+        return Math.random() < 0.35 ? chars.charAt(Math.floor(Math.random() * chars.length)) : c;
+      }).join('');
+      setTimeout(function () { node.textContent = orig; }, 140);
+    }, 1800);
+  }
+
+  /* ============================================================
+     CURSOR TRAIL
+     ============================================================ */
+  function cursorTrail() {
+    var dots = [];
+    document.addEventListener('mousemove', function (e) {
+      var dot = el('div', 'gl4-dot');
+      var col = pick(COLORS);
+      dot.style.background = col;
+      dot.style.boxShadow = '0 0 4px ' + col;
+      dot.style.top = e.clientY + 'px';
+      dot.style.left = e.clientX + 'px';
+      document.body.appendChild(dot);
+      dots.push(dot);
+      setTimeout(function () {
+        dot.style.opacity = '0';
+        setTimeout(function () { dot.remove(); }, 500);
+      }, 80);
+      if (dots.length > 40) dots.shift().remove();
+    });
+  }
+
+  /* ============================================================
+     WORD EFFECTS
+     ============================================================ */
+  function wordEffects() {
+    var POOL = [
+      'ERROR', 'NULL', 'undefined', '0x00', '404', '▓▓▓', '█', 'SEGFAULT', 'NaN',
+      'REBOOT', 'FATAL', 'glitch', 'stack overflow', '∅', 'DATA EXPUNGED', 'Sin',
+      'Bildo', 'F̷A̸T̷A̸L̷', 'm̷i̷s̷s̷i̷n̷g̷', 'FILE CORRUPTED', 'N̵O̷ ̸E̵R̷R̸O̵R̷S̸', '01001110',
+      'were you looking?', 'it forgot', 'again', 'not here', 'always here'
+    ];
+    var COMB = ['\u0300', '\u0301', '\u0302', '\u0303', '\u0308', '\u0315', '\u0334', '\u0335', '\u0336', '\u0337', '\u0338', '\u033f', '\u0346'];
+    var active = 0;
+
+    /* ---- text stolen from other pages ---- */
+    var snips = [];
+    function loadSnips() {
+      $.getJSON(mw.util.wikiScript('api'), {
+        action: 'query', format: 'json', generator: 'random',
+        grnnamespace: 0, grnlimit: 15,
+        prop: 'extracts|pageimages',
+        exintro: 1, explaintext: 1, exsentences: 2, exlimit: 'max',
+        piprop: 'thumbnail', pithumbsize: 140
+      }).done(function (d) {
+        var pages = (d.query && d.query.pages) || {};
+        Object.keys(pages).forEach(function (k) {
+          var p = pages[k];
+          var t = (p.extract || '').replace(/\s+/g, ' ').trim();
+          snips.push({
+            title: p.title,
+            words: (t || p.title).split(' '),
+            img: p.thumbnail && p.thumbnail.source
+          });
+        });
+        if (snips.length > 80) snips.splice(0, snips.length - 80);
+      });
+    }
+    loadSnips();
+    setInterval(loadSnips, 60000);
+
+    /* ---- picking where to strike ---- */
+    var TARGETS = [
+      ['#mw-content-text .mw-parser-output', 7],
+      ['.fandom-community-header__local-navigation', 1],
+      ['.page__right-rail', 1],
+      ['.page-header__categories', 1]
+    ];
+    function pickTarget() {
+      var total = 0, i;
+      for (i = 0; i < TARGETS.length; i++) total += TARGETS[i][1];
+      var r = Math.random() * total;
+      for (i = 0; i < TARGETS.length; i++) {
+        r -= TARGETS[i][1];
+        if (r <= 0) return document.querySelector(TARGETS[i][0]);
+      }
+      return null;
+    }
+    function textNodes(root) {
+      var out = [], n;
+      var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+      while ((n = w.nextNode())) {
+        var p = n.parentNode;
+        if (!p || /^(SCRIPT|STYLE|TEXTAREA|NOSCRIPT)$/.test(p.nodeName)) continue;
+        if (p.closest && p.closest('.gl4-fx')) continue;
+        if (n.nodeValue.replace(/\s+/g, '').length < 4) continue;
+        out.push(n);
+      }
+      return out;
+    }
+    function inViewport(node) {
+      var p = node.parentNode;
+      if (!p || !p.getBoundingClientRect) return false;
+      var r = p.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+    }
+    function pickNode() {
+      var root = pickTarget();
+      if (!root) return null;
+      var nodes = textNodes(root);
+      if (!nodes.length) return null;
+      for (var tries = 0; tries < 25; tries++) {
+        var n = pick(nodes);
+        if (inViewport(n)) return n;
+      }
+      return null;
+    }
+
+    /* ---- word helpers ---- */
+    function tokenize(text) { return text.split(/(\s+)/); }
+    function wordIdx(tk) {
+      var r = [];
+      for (var i = 0; i < tk.length; i++) if (tk[i].trim()) r.push(i);
+      return r;
+    }
+    function chooseSome(idx, max) {
+      var set = {}, k = 1 + Math.floor(Math.random() * max);
+      for (var i = 0; i < k; i++) set[pick(idx)] = true;
+      return set;
+    }
+    function scrambleWord(w) { return shuffle(w.split('')).join(''); }
+    function zalgoWord(w) {
+      return w.split('').map(function (c) {
+        var n = 1 + Math.floor(Math.random() * 3), s = c;
+        while (n--) s += pick(COMB);
+        return s;
+      }).join('');
+    }
+    function render(wrap, tk, fn) {
+      for (var i = 0; i < tk.length; i++) {
+        var out = fn(i, tk[i]);
+        if (out === null || out === undefined) continue;
+        if (typeof out === 'string') wrap.appendChild(document.createTextNode(out));
+        else if (Array.isArray(out)) out.forEach(function (o) {
+          wrap.appendChild(typeof o === 'string' ? document.createTextNode(o) : o);
+        });
+        else wrap.appendChild(out);
+      }
+    }
+    function stolenFragment(s) {
+      var len = 2 + Math.floor(Math.random() * 6);
+      var start = Math.floor(Math.random() * Math.max(1, s.words.length - len));
+      return s.words.slice(start, start + len).join(' ');
+    }
+
+    /* ---- the effects ---- */
+    var EFFECTS = {
+      scramble: function (text, wrap) {
+        var tk = tokenize(text), idx = wordIdx(tk);
+        if (Math.random() < 0.3 && idx.length > 2) {
+          // shuffle word ORDER
+          var words = shuffle(idx.map(function (i) { return tk[i]; }));
+          idx.forEach(function (i, n) { tk[i] = words[n]; });
+          wrap.textContent = tk.join('');
+          return;
+        }
+        var set = chooseSome(idx, 4);
+        render(wrap, tk, function (i, t) { return set[i] ? scrambleWord(t) : t; });
+      },
+      zalgo: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 3);
+        render(wrap, tk, function (i, t) { return set[i] ? zalgoWord(t) : t; });
+      },
+      stutter: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 2);
+        render(wrap, tk, function (i, t) {
+          return set[i] ? [t, '-', t, '-', t] : t;
+        });
+      },
+      reverse: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 3);
+        render(wrap, tk, function (i, t) { return set[i] ? t.split('').reverse().join('') : t; });
+      },
+      stretch: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 3);
+        render(wrap, tk, function (i, t) {
+          return set[i] ? el('span', Math.random() < 0.5 ? 'gl4-stretch-x' : 'gl4-stretch-y', t) : t;
+        });
+      },
+      shrink: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 4);
+        render(wrap, tk, function (i, t) { return set[i] ? el('span', 'gl4-shrink', t) : t; });
+      },
+      del: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 4);
+        var hide = Math.random() < 0.6; // hide keeps layout, otherwise really remove
+        render(wrap, tk, function (i, t) {
+          if (!set[i]) return t;
+          return hide ? el('span', 'gl4-gone', t) : '';
+        });
+      },
+      add: function (text, wrap) {
+        var tk = tokenize(text), set = chooseSome(wordIdx(tk), 2);
+        render(wrap, tk, function (i, t) {
+          if (!set[i]) return t;
+          return [t, ' ', el('span', 'gl4-added', pick(POOL))];
+        });
+      },
+      grab: function (text, wrap) {
+        var tk = tokenize(text), at = pick(wordIdx(tk));
+        var s = snips.length ? pick(snips) : null;
+        render(wrap, tk, function (i, t) {
+          if (i !== at) return t;
+          if (!s) return [t, ' ', el('span', 'gl4-added', pick(POOL))];
+          var a = el('a', 'gl4-grab', stolenFragment(s));
+          a.href = mw.util.getUrl(s.title);
+          return [t, ' ', a, ' '];
+        });
+      },
+      image: function (text, wrap) {
+        var withImg = snips.filter(function (s) { return s.img; });
+        var tk = tokenize(text), at = pick(wordIdx(tk));
+        var s = withImg.length ? pick(withImg) : null;
+        render(wrap, tk, function (i, t) {
+          if (i !== at || !s) return t;
+          var img = el('img', 'gl4-grab-img');
+          img.src = s.img;
+          img.alt = '';
+          return [t, ' ', img, ' '];
+        });
+      }
+    };
+    var NAMES = [
+      'scramble', 'scramble', 'zalgo', 'stutter', 'reverse',
+      'stretch', 'shrink', 'del', 'add', 'grab', 'grab', 'image'
+    ];
+
+    function apply(node, effectName) {
+      if (!node.parentNode) return;
+      var original = node.nodeValue;
+      var wrap = el('span', 'gl4-fx');
+      EFFECTS[effectName](original, wrap);
+      node.parentNode.replaceChild(wrap, node);
+      active++;
+      setTimeout(function () {
+        if (wrap.parentNode) wrap.parentNode.replaceChild(document.createTextNode(original), wrap);
+        active--;
+      }, rand(1500, 6500));
+    }
+
+    function fire() {
+      if (active >= MAX_ACTIVE) return;
+      var node = pickNode();
+      if (node) apply(node, pick(NAMES));
+    }
+
+    /* ---- scheduler: random times, sometimes in clusters ---- */
+    function tick() {
+      if (!document.hidden) {
+        var n = Math.random() < 0.18 ? 3 + Math.floor(Math.random() * 4) : 1;
+        for (var i = 0; i < n; i++) setTimeout(fire, i * rand(40, 250));
+      }
+      setTimeout(tick, rand(500, 2600));
+    }
+    setTimeout(tick, 1200);
+  }
 })();
+
 
 /* ============================================================
    FANART GALLERY PAGE

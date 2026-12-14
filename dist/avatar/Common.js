@@ -118,7 +118,8 @@ window.UserTagsJS.modules.inactive = 30;
 window.UserTagsJS.modules.mwGroups = ['rollback', 'sysop', 'bot', 'bot-global'];
 
 /* Display category sort keys as article names
-   in selected bending categories. */
+   in selected bending categories.
+   Supports both Dynamic and Classic category layouts. */
 
 (function () {
     'use strict';
@@ -135,7 +136,8 @@ window.UserTagsJS.modules.mwGroups = ['rollback', 'sysop', 'bot', 'bot-global'];
         'Metalbenders',
         'Airbenders',
         'Harmonic Convergence airbenders',
-        'Energybenders'
+        'Energybenders',
+        'Roku novels POV characters'
     ];
 
     mw.hook('wikipage.content').add(function () {
@@ -187,62 +189,70 @@ window.UserTagsJS.modules.mwGroups = ['rollback', 'sysop', 'bot', 'bot-global'];
         }
 
         function updateNames() {
-            var container = document.querySelector(
-                '.category-page__members'
+            var containers = document.querySelectorAll(
+                '.category-page__members, #mw-pages'
             );
 
-            if (!container) {
+            if (!containers.length) {
                 return;
             }
 
+            var sortNames = Object.create(null);
+
             members.forEach(function (member) {
-                var sortName = member.sortkeyprefix;
-
-                if (!sortName) {
-                    return;
+                if (member.sortkeyprefix) {
+                    sortNames[
+                        member.title.replace(/ /g, '_')
+                    ] = member.sortkeyprefix;
                 }
-
-                var pageName = member.title.replace(/ /g, '_');
-
-                var links = container.querySelectorAll(
-                    'a[href]'
-                );
-
-                Array.prototype.forEach.call(
-                    links,
-                    function (link) {
-                        var href = link.getAttribute('href');
-
-                        if (!href) {
-                            return;
-                        }
-
-                        var linkedPage;
-
-                        try {
-                            linkedPage = decodeURIComponent(
-                                href.split('/wiki/')[1] || ''
-                            ).split(/[?#]/)[0];
-                        } catch (e) {
-                            return;
-                        }
-
-                        if (linkedPage !== pageName) {
-                            return;
-                        }
-
-                        // Never modify thumbnail links.
-                        if (link.querySelector('img')) {
-                            return;
-                        }
-
-                        link.textContent = sortName;
-                        link.classList.add(
-                            'custom-category-display-name'
-                        );
-                    }
-                );
             });
+
+            Array.prototype.forEach.call(
+                containers,
+                function (container) {
+                    var links = container.querySelectorAll(
+                        'a[href]'
+                    );
+
+                    Array.prototype.forEach.call(
+                        links,
+                        function (link) {
+                            var href = link.getAttribute('href');
+
+                            if (!href || href.indexOf('/wiki/') === -1) {
+                                return;
+                            }
+
+                            // Never modify thumbnail links.
+                            if (link.querySelector('img')) {
+                                return;
+                            }
+
+                            var linkedPage;
+
+                            try {
+                                linkedPage = decodeURIComponent(
+                                    href.split('/wiki/')[1]
+                                        .split(/[?#]/)[0]
+                                ).replace(/ /g, '_');
+                            } catch (e) {
+                                return;
+                            }
+
+                            var sortName = sortNames[linkedPage];
+
+                            if (!sortName) {
+                                return;
+                            }
+
+                            link.textContent = sortName;
+                            link.classList.add(
+                                'custom-category-display-name'
+                            );
+                        }
+                    );
+                }
+            );
         }
 
         loadMembers();

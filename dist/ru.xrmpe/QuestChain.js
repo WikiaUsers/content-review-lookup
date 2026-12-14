@@ -1,11 +1,12 @@
 /*
  * XRMPE Quest Chain — standalone NPC quest-chain renderer
- * Version: 0.5.7
- * Update: Quest details are ordered as main information, conditions, then rewards.
+ * Version: 0.5.9
+ * Update: Quest cards use previewImage as the primary cover, with image as fallback.
  * Source: MediaWiki Category:Задания / {{Quest Card}}
  * Reads the NPC page sections «Выдаваемые квесты» and «Фигурирует в квестах»; uses Quest Card pages for detail.
- * Does not modify Map.js, MapEditor.js, Module:Quest/data or quest pages.
+ * Does not modify [[MediaWiki:Map.js]], [[MediaWiki:MapEditor.js]], [[Module:Quest/data]] or quest pages.
  */
+
 (function (window, document) {
   'use strict';
 
@@ -14,7 +15,7 @@
 
   var CONFIG = {
     category: 'Категория:Задания',
-    cacheKey: 'xrmpe.questchain.category-cache.v4',
+    cacheKey: 'xrmpe.questchain.category-cache.v6',
     cacheTtl: 60 * 1000,
     maxCategories: 100,
     categoryDepth: 5,
@@ -484,6 +485,7 @@
       pageTitle: pageTitle,
       title: cleanDisplay(get('Название')) || pageTitle,
       image: cleanDisplay(get('Изображение')) || 'No_img.png',
+      previewImage: cleanDisplay(get('previewImage', 'Превью изображения', 'Превью изображение')),
       addon: cleanDisplay(get('Аддон')),
       category: cleanDisplay(get('Категория')),
       giverRaw: get('Квестодатель'),
@@ -1144,10 +1146,18 @@
     return npcIconPending[raw];
   }
 
+  function questCoverSource(quest) {
+    // previewImage is the dedicated large tile cover; image is only a legacy fallback.
+    var preview = String(quest && quest.previewImage || '').trim();
+    if (hasRealImage(preview)) return preview;
+    var image = String(quest && quest.image || '').trim();
+    return hasRealImage(image) ? image : '';
+  }
+
   function resolveQuestCoverImages(quests) {
     var files = [], seen = {};
     (quests || []).forEach(function (quest) {
-      var raw = String(quest.image || '').trim();
+      var raw = questCoverSource(quest);
       if (!raw || /^(?:https?:|data:image:|\/)/i.test(raw) || !hasRealImage(raw)) return;
       var title = raw.replace(/^(?:Файл|File|Image|Изображение):/i, '').replace(/_/g, ' ').trim();
       var key = normalizeTitle(title);
@@ -1186,7 +1196,7 @@
     });
     return request.then(function () {
       (quests || []).forEach(function (quest) {
-        var raw = String(quest.image || '').trim();
+        var raw = questCoverSource(quest);
         if (!raw || /^(?:https?:|data:image:|\/)/i.test(raw) || !hasRealImage(raw)) {
           quest.coverUrl = raw && /^(?:https?:|data:image:|\/)/i.test(raw) ? raw : '';
           return;
@@ -1462,7 +1472,8 @@
 
   function cardNode(quest, number) {
     var key = normalizeQuestTitle(quest.pageTitle || quest.title);
-    var link = make('a', 'xq-card' + (hasRealImage(quest.image) ? '' : ' is-placeholder'));
+    var coverSource = questCoverSource(quest);
+    var link = make('a', 'xq-card' + (coverSource ? '' : ' is-placeholder'));
     link.href = wikiUrl(quest.pageTitle);
     link.target = '_blank';
     link.rel = 'noopener';
@@ -1470,14 +1481,14 @@
     link.setAttribute('aria-label', 'Открыть задание «' + quest.title + '» на Wiki. Подробности доступны при наведении, фокусе или первом касании.');
     link.setAttribute('aria-describedby', 'xrmpe-questchain-floating-tooltip');
 
-    if (hasRealImage(quest.image)) {
+    if (coverSource) {
       var cover = make('img', 'xq-card-cover');
-      cover.src = quest.coverUrl || fileUrl(quest.image); cover.alt = ''; cover.loading = 'lazy';
+      cover.src = quest.coverUrl || fileUrl(coverSource); cover.alt = ''; cover.loading = 'lazy';
       cover.onerror = function () { link.classList.add('is-placeholder'); cover.remove(); };
       link.appendChild(cover);
     }
     link.appendChild(make('span', 'xq-card-shade'));
-    if (!hasRealImage(quest.image)) {
+    if (!coverSource) {
       link.appendChild(make('span', 'xq-card-emblem', questGlyph(quest.category)));
     }
     var top = make('div', 'xq-card-top');
@@ -1870,7 +1881,8 @@
 
   // Public diagnostics / optional manual refresh, without starting a request on page load.
   window.XRMPEQuestChain = {
-    version: '0.5.5',
+    version: '0.5.9',
+    getDatabase: function () { return loadDatabase(false); },
     refresh: function (npcName) { return npcName ? buildProfileQuestData(npcName, null, true) : loadDatabase(true); },
     clearCache: function () { memoryData = null; profileDataCache = {}; npcPageCache = {}; itemCatalogCache = null; itemCatalogPending = null; npcIconCache = {}; npcIconPending = {}; questCoverImageCache = {}; rewardDiagnostics = []; try { window.localStorage.removeItem(CONFIG.cacheKey); } catch (error) {} },
     parseNpcPage: function (source, pageTitle) { return parseNpcQuestSections(source, pageTitle || ''); },

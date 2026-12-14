@@ -12,6 +12,8 @@ const halloweenLogo = 'https://static.wikia.nocookie.net/roblox-arcane-odyssey/i
 const halloweenSiteLogo = 'https://static.wikia.nocookie.net/roblox-arcane-odyssey/images/0/0d/Site-logo_Halloween.png/revision/latest?cb=20261014095048&format=original';
 const christmasLogo = defaultHomepageLogo;
 const christmasSiteLogo = defaultSiteLogo;
+const newyearLogo = defaultHomepageLogo;
+const newyearSiteLogo = defaultSiteLogo;
 
 /** Automated **/
 function applyTheme(name) {
@@ -81,12 +83,12 @@ $(function () {
 	if (isBetween(month, day, 10, 25, 11, 5)) {
 		activeTheme = 'theme-halloween';
 	}
-	// Christmas : 18 → 30 dec
-	if (isBetween(month, day, 12, 18, 12, 30)) {
+	// Christmas : 18 → 29 dec
+	if (isBetween(month, day, 12, 18, 12, 29)) {
 		activeTheme = 'theme-christmas';
 	}
-	// New Year : 31 dec → 3 jan
-	if (isBetween(month, day, 12, 31, 1, 3)) {
+	// New Year : 30 dec → 3 jan
+	if (isBetween(month, day, 12, 30, 1, 3)) {
 		activeTheme = 'theme-newyear';
 	}
 	// Easter : 8 → 15 apr
@@ -139,6 +141,9 @@ $(function () {
 				break;
 			case 'theme-christmas':
 				importScriptPage('MediaWiki:Themes/Effects/Christmas.js');
+				break;
+			case 'theme-newyear':
+				importScriptPage('MediaWiki:Themes/Effects/NewYear.js');
 				break;
 		}
 	}

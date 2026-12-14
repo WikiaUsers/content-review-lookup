@@ -1,5 +1,5 @@
 /**
- * Sailwind Wiki — Manual Custom Profile Badges (v2)
+ * Sailwind Wiki — Manual Custom Profile Badges (v3)
  * Reads badge definitions from a standard wiki article and mounts
  * matching tags onto user profile mastheads.
  */
@@ -10,11 +10,13 @@
         return;
     }
     window.SailwindCustomBadgesLoaded = true;
-    console.log('[CustomBadges v2] Script initialized');
+    console.log('[CustomBadges v3] Script initialized');
 
     var DATA_PAGE = 'Sailwind Wiki:Custom Badges';
     var DEFAULT_BG = '#4a5568';
     var DEFAULT_TEXT = '#ffffff';
+    var CONTAINER_SELECTOR = '.user-identity-header__attributes';
+    var BADGE_CLASS = 'sailwind-custom-badge';
 
     function normalizeUsername(raw) {
         if (!raw) {
@@ -124,53 +126,22 @@
         return badges;
     }
 
-    function getTargetProfile() {
-        var container = document.querySelector('.user-identity-header__attributes');
-        if (!container) {
-            return null;
-        }
+    function getTargetUsername() {
         var username = mw.config.get('wgRelevantUserName');
         if (!username) {
-            var h1 = container.querySelector('h1');
+            var container = document.querySelector(CONTAINER_SELECTOR);
+            var h1 = container ? container.querySelector('h1') : null;
             username = h1 ? h1.textContent.trim() : '';
         }
-        if (!username) {
-            return null;
-        }
-        return {
-            container: container,
-            username: normalizeUsername(username)
-        };
+        return normalizeUsername(username);
     }
 
-    function waitForTarget(callback) {
-        var target = getTargetProfile();
-        if (target) {
-            callback(target);
-            return;
+    function renderBadges(container, badges) {
+        if (!container || !document.body.contains(container)) {
+            return false;
         }
-
-        if (!mw.config.get('wgRelevantUserName')) {
-            return;
-        }
-
-        var attempts = 0;
-        var timer = setInterval(function () {
-            attempts++;
-            var found = getTargetProfile();
-            if (found) {
-                clearInterval(timer);
-                callback(found);
-            } else if (attempts >= 25) {
-                clearInterval(timer);
-                console.warn('[CustomBadges v2] Timed out waiting for profile masthead');
-            }
-        }, 200);
-    }
-
-   function renderBadges(container, badges) {
-        if (container.querySelector('.sailwind-custom-badge')) {
-            return;
+        if (container.querySelector('.' + BADGE_CLASS)) {
+            return false;
         }
 
         var fragment = document.createDocumentFragment();
@@ -178,7 +149,7 @@
         for (var i = 0; i < badges.length; i++) {
             var badge = badges[i];
             var tag = document.createElement('span');
-            tag.className = 'user-identity-header__tag sailwind-custom-badge';
+            tag.className = 'user-identity-header__tag ' + BADGE_CLASS;
             tag.textContent = badge.name;
             tag.style.backgroundColor = badge.color;
             tag.style.color = badge.textColor;
@@ -191,29 +162,85 @@
         }
 
         container.appendChild(fragment);
+        return true;
     }
 
-    function mountWithGuard(container, userBadges) {
+    function mountPersistently(userBadges) {
         var remounts = 0;
-        renderBadges(container, userBadges);
+        var maxRemounts = 25;
+        var debounceTimer = null;
+        var observer = null;
+
+        function ensureMounted() {
+            var liveContainer = document.querySelector(CONTAINER_SELECTOR);
+            if (!liveContainer || liveContainer.querySelector('.' + BADGE_CLASS)) {
+                return;
+            }
+            if (remounts >= maxRemounts) {
+                console.warn('[CustomBadges v3] Stopped remounting after ' + maxRemounts + ' attempts');
+                if (observer) {
+                    observer.disconnect();
+                }
+                return;
+            }
+
+            if (renderBadges(liveContainer, userBadges)) {
+                remounts++;
+                if (remounts > 1) {
+                    console.log('[CustomBadges v3] Masthead replaced or wiped; re-mounted badges (' + remounts + ')');
+                }
+            }
+        }
+
+        ensureMounted();
 
         if (typeof MutationObserver !== 'undefined') {
-            var observer = new MutationObserver(function () {
-                if (!container.querySelector('.sailwind-custom-badge') && remounts < 5) {
-                    remounts++;
-                    console.log('[CustomBadges v2] Masthead updated; re-mounting badges (' + remounts + ')');
-                    renderBadges(container, userBadges);
+            var watchRoot = document.querySelector('.main-container') || document.body;
+            observer = new MutationObserver(function () {
+                if (debounceTimer) {
+                    return;
                 }
+                debounceTimer = setTimeout(function () {
+                    debounceTimer = null;
+                    ensureMounted();
+                }, 80);
             });
-            observer.observe(container, { childList: true });
-            setTimeout(function () {
-                observer.disconnect();
-            }, 15000);
+            observer.observe(watchRoot, { childList: true, subtree: true });
         }
+
+        $(window).on('load', ensureMounted);
+    }
+
+    function waitForUsername(callback) {
+        var username = getTargetUsername();
+        if (username) {
+            callback(username);
+            return;
+        }
+
+        var ns = mw.config.get('wgNamespaceNumber');
+        var isProfileArea = ns === 2 || ns === 3 || ns === 500 || ns === 1200 ||
+            mw.config.get('wgCanonicalSpecialPageName') === 'Contributions';
+        if (!isProfileArea) {
+            return;
+        }
+
+        var attempts = 0;
+        var timer = setInterval(function () {
+            attempts++;
+            var found = getTargetUsername();
+            if (found) {
+                clearInterval(timer);
+                callback(found);
+            } else if (attempts >= 30) {
+                clearInterval(timer);
+                console.warn('[CustomBadges v3] Timed out waiting for profile username');
+            }
+        }, 200);
     }
 
     function init() {
-        waitForTarget(function (target) {
+        waitForUsername(function (targetUsername) {
             mw.loader.using('mediawiki.api').done(function () {
                 var api = new mw.Api();
                 api.get({
@@ -226,7 +253,7 @@
                 }).done(function (data) {
                     var pages = data && data.query && data.query.pages;
                     if (!pages || !pages.length || pages[0].missing) {
-                        console.warn('[CustomBadges v2] Page not found:', DATA_PAGE);
+                        console.warn('[CustomBadges v3] Page not found:', DATA_PAGE);
                         return;
                     }
 
@@ -236,7 +263,7 @@
                         revisions[0].content
                     );
                     if (!content) {
-                        console.warn('[CustomBadges v2] Empty content on:', DATA_PAGE);
+                        console.warn('[CustomBadges v3] Empty content on:', DATA_PAGE);
                         return;
                     }
 
@@ -244,18 +271,18 @@
                     var userBadges = [];
 
                     for (var i = 0; i < allBadges.length; i++) {
-                        if (allBadges[i].users.indexOf(target.username) !== -1) {
+                        if (allBadges[i].users.indexOf(targetUsername) !== -1) {
                             userBadges.push(allBadges[i]);
                         }
                     }
 
-                    console.log('[CustomBadges v2] Parsed:', allBadges.length, '| Matched for', target.username + ':', userBadges.length);
+                    console.log('[CustomBadges v3] Parsed:', allBadges.length, '| Matched for', targetUsername + ':', userBadges.length);
 
                     if (userBadges.length > 0) {
-                        mountWithGuard(target.container, userBadges);
+                        mountPersistently(userBadges);
                     }
                 }).fail(function (code, err) {
-                    console.error('[CustomBadges v2] API error:', code, err);
+                    console.error('[CustomBadges v3] API error:', code, err);
                 });
             });
         });

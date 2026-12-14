@@ -1,13 +1,16 @@
-/* All JavaScript codes for Fandomdesktop. Do not edit this script if you don't know what you're doing. */
+/* All JavaScript codes for Fandomdesktop. Do not edit this script if you don't know what you're doing. 
+
+[[mediawiki:common.js]]
+
+[[mediawiki:import.js]]
+*/
+
 
 importArticles({
     type: 'script',
     articles: [
-        "u:dev:MediaWiki:WikiActivity.js",
-        "u:dev:MediaWiki:MassEdit/code.js",
         "u:id.furina2009:MediaWiki:Common.js",
-        "u:dev:MediaWiki:WDSIcons/code.js",
-
+        "u:id.furina2009:MediaWiki:Import.js",
     ]
 });
 

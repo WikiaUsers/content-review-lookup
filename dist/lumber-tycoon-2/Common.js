@@ -50,3 +50,46 @@ window.pPreview = $.extend(true, window.pPreview, {RegExp: (window.pPreview || {
 window.pPreview.noimage = 'https://static.wikia.nocookie.net/lumber-tycoon-2/images/4/4a/Site-favicon.ico/revision/latest?cb=20210601183622&format=original';
 window.pPreview.tlen = 500;
 window.pPreview.scale = {r: '?', t: '/scale-to-height-down/175?'};
+
+/* User requested anonymity, enforce on all page content */
+function replaceTextAndUnlink(searchStr, replaceStr) {
+  const walker = document.createTreeWalker(
+    document.body,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (node) => {
+        const parentTag = node.parentNode?.nodeName;
+        if (parentTag === 'SCRIPT' || parentTag === 'STYLE') {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (node.nodeValue.includes(searchStr)) {
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+    }
+  );
+
+  // 1. Collect matching text nodes first so DOM changes don't disrupt the walker
+  const matchingNodes = [];
+  let currentNode;
+  while ((currentNode = walker.nextNode())) {
+    matchingNodes.push(currentNode);
+  }
+  matchingNodes.forEach((textNode) => {
+    const newText = textNode.nodeValue.replaceAll(searchStr, replaceStr);
+    const anchor = textNode.parentElement?.closest('a');
+
+    if (anchor) {
+      // Replace the entire <a> tag with a new plain text node
+      const plainTextNode = document.createTextNode(newText);
+      anchor.replaceWith(plainTextNode);
+    } else {
+      textNode.nodeValue = newText;
+    }
+  });
+}
+
+replaceTextAndUnlink('SMALLSOPE42', 'anonymous');
+replaceTextAndUnlink('smallsope42', 'anonymous');
+replaceTextAndUnlink('Smallsope42', 'anonymous');

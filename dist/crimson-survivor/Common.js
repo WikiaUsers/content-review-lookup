@@ -170,15 +170,6 @@ importArticles({
 		'w:c:dev:WallGreetingButton/code.js'
 	]
 });
-
-/**
- * SpoilerAlert
- * documentation at: http://dev.wikia.com/wiki/SpoilerAlert
- * © Peter Coester, 2012
- *
- * __NOWYSIWYG__
- */
-/*jshint curly:false jquery:true browser:true */
  
 $(function () {
     "use strict";
@@ -503,59 +494,6 @@ function dshuf(){
 }
 
 jQuery(dshuf);
-
-/* Ratings/Stars widget code
-      You can add more Rating-Widgets in your site,
-      just pick some new rating-widget-unique-id (must be positive integer).
-      For example (rating-widget-unique-id = 38):
-      <div class="rw-ui-container rw-urid-38"></div>
-    IMPORTANT: The number must be unique across the entire wiki. [One number = one page]
- */
-jQuery(function($) {
-        "use strict";
-
-        // Disable on pages without a ratings widget, since it just crashes.
-        if (!$('.rw-ui-container').length) { return; }
-
-        // Async Rating-Widget initialization.
-        window.RW_Async_Init = function(){
-            RW.init("41C535FD4EAF22F2E49A4F91A588605E",
-            {
-                advanced: {
-                    star: {
-                        stars: 10
-                    },
-                    font: {
-                        color: "#000"
-                    },
-                    layout: {
-                        align: {
-                            hor: "center",
-                            ver: "top"
-                        },
-                        dir: "ltr"
-                    }
-                },
-                size: "medium",
-                color: "yellow",
-                type: "star"
-            });
-            RW.render();
-        };
-
-        // Append Rating-Widget JavaScript library.
-        if (typeof(window.RW) === "undefined"){
-            // <div class="rw-js-container"> (Part of the interface contract)
-            var rw = document.createElement('div');
-            rw.className = 'rw-js-container';
-            rw.appendChild(document.createElement('script'));
-            document.body.appendChild(rw);
-            rw = document.createElement("script");
-            rw.type = "text/javascript";
-            rw.src = "http://js.rating-widget.com/external.min.js?t=js";
-            document.getElementsByTagName("head")[0].appendChild(rw);
-        }
-});
 
 $(function ($) {
     "use strict";

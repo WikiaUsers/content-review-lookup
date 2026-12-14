@@ -152,6 +152,7 @@ $(function () {
 	        type: 'script',
 	        article: 'MediaWiki:Mapper.js'
 	    });
+	    mw.loader.load(mw.util.getUrl('MediaWiki:Mapper.js', {action: 'raw',ctype: 'text/javascript'}));
 	}
 	/* End Mapper */
 	/* Test Mapper */
@@ -1140,14 +1141,3 @@ $(function() {
     });
 });
 /* END OF BOSS DIFFICULTY SYSTEM RELATED SCRIPTS */
-
-/* START OF EXPERIENCE SHARING CALCULATOR */
-$(function () {
-    if (mw.config.get('wgPageName') === 'Experience_Sharing') {
-        importArticles({
-            type: 'script',
-            article: 'MediaWiki:Experience_Sharing.js'
-        });
-    }
-});
-/* END OF EXPERIENCE SHARING CALCULATOR */

@@ -135,3 +135,74 @@ $(function () {
         icons.show();
     }
 });
+/*JS For T:Book*/
+
+(function () {
+    function initializeFlipbooks() {
+        document.querySelectorAll(".flipbook-container").forEach(function (container) {
+            if (container.dataset.initialized) return;
+
+            const book = container.querySelector(".flipbook");
+            const pages = Array.from(book.querySelectorAll(".flipbook-page"));
+            const next = container.querySelector(".flip-next");
+            const prev = container.querySelector(".flip-prev");
+            const counter = container.querySelector(".flip-counter");
+
+            if (!pages.length || !next || !prev || !counter) return;
+
+            container.dataset.initialized = "true";
+
+            let current = 0;
+            let busy = false;
+
+            function update() {
+                pages.forEach(function (page, index) {
+                    const flipped = index < current;
+
+                    page.classList.toggle("flipped", flipped);
+                    page.style.zIndex = flipped
+                        ? index + 1
+                        : pages.length * 2 - index;
+                });
+
+                counter.textContent =
+                    (current * 2 + 1) + " / " + (pages.length * 2);
+
+                prev.disabled = current === 0;
+                next.disabled = current === pages.length;
+            }
+
+            next.addEventListener("click", function () {
+                if (busy || current >= pages.length) return;
+
+                busy = true;
+                current++;
+                update();
+
+                setTimeout(function () {
+                    busy = false;
+                }, 1000);
+            });
+
+            prev.addEventListener("click", function () {
+                if (busy || current <= 0) return;
+
+                busy = true;
+                current--;
+                update();
+
+                setTimeout(function () {
+                    busy = false;
+                }, 1000);
+            });
+
+            update();
+        });
+    }
+
+    if (typeof mw !== "undefined" && mw.hook) {
+        mw.hook("wikipage.content").add(initializeFlipbooks);
+    } else {
+        document.addEventListener("DOMContentLoaded", initializeFlipbooks);
+    }
+})();

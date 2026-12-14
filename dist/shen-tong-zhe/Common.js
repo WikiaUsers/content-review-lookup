@@ -7,10 +7,7 @@ importArticles({
     ]
 });}
 
-/* ================================ 
-   UserTags Config
-   Displays custom titles
-================================ */
+// UserTags Config, Displays custom titles 
 window.UserTagsJS = {
     modules: {},
     tags: {
@@ -28,7 +25,7 @@ window.UserTagsJS = {
     }
 };
 
-// Inactive users module (using UserTagsJS)
+// Inactive users module
 UserTagsJS.modules.inactive = {
     days: 30,
     text: 'Inactive',
@@ -60,3 +57,24 @@ UserTagsJS.modules.mwGroups = [
     'rollback',
     'bannedfromchat'
 ];
+
+// BackToTopButton Config 
+window.BackToTopModern = true;
+
+// LockOldComments Config
+window.lockOldComments = window.lockOldComments || {};
+window.lockOldComments.limit = 365;
+window.lockOldComments.addNoteAbove = true;
+
+// MultiClock Config (UTC+8)
+window.MultiClockConfig = {
+  interval: 500,
+  clocks: [
+    {
+      label: "UTC+8",
+      offset: 8,
+      color: "#ffffff",
+      format: "%H:%M:%S %d %b %Y"
+    }
+  ]
+};

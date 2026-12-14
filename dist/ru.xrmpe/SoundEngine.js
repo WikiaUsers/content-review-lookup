@@ -1,8 +1,9 @@
 /*
- * XRMPE Sound Engine v1.3 — Tactical UI sounds + Wiki audio playback
+ * XRMPE Sound Engine v1.3.1 — Fandom-only audio sources
  * Procedural interface sounds and external signal recordings.
- * Install as MediaWiki:SoundEngine.js. Map.js and MapEditor.js load this module.
+ * Install as [[MediaWiki:SoundEngine.js]]. [[MediaWiki:Map.js]] and [[MediaWiki:MapEditor.js]] load this module.
  */
+
 (function (window) {
   'use strict';
   if (window.XRMPE_SoundEngine) return;
@@ -209,21 +210,61 @@
     }
   }
 
+  /* Only load audio hosted by Fandom or by this wiki itself. */
+  function isAllowedAudioUrl(value) {
+    if (!value || !window.URL || !window.location) return '';
+    try {
+      var parsed = new window.URL(String(value), window.location.href);
+      var protocol = parsed.protocol.toLowerCase();
+      var host = parsed.hostname.toLowerCase();
+      var currentHost = String(window.location.hostname || '').toLowerCase();
+      var fandomHost = host === 'fandom.com' || /\.fandom\.com$/.test(host) ||
+        host === 'wikia.com' || /\.wikia\.com$/.test(host) ||
+        host === 'wikia.org' || /\.wikia\.org$/.test(host) ||
+        host === 'wikia.nocookie.net' || /\.wikia\.nocookie\.net$/.test(host);
+
+      if (protocol !== 'https:' && protocol !== 'http:') return '';
+      if (host !== currentHost && !fandomHost) return '';
+      return parsed.href;
+    } catch (error) {
+      return '';
+    }
+  }
+
   function resolveAudioUrl(fileName) {
     var raw = String(fileName || '').trim();
     if (!raw) return '';
-    if (/^(?:https?:)?\/\//i.test(raw) || /^(?:blob:|data:audio\/)/i.test(raw) || raw.charAt(0) === '/') return raw;
+
+    /* Explicit URL inputs are accepted only when their host belongs to Fandom. */
+    if (/^(?:https?:)?\/\//i.test(raw)) {
+      return isAllowedAudioUrl(raw);
+    }
+
+    /* Reject non-web schemes, including blob:, data: and javascript:. */
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return '';
+
+    /* Root-relative paths stay on the current wiki host and are checked again. */
+    if (raw.charAt(0) === '/') {
+      return isAllowedAudioUrl(raw);
+    }
+
     raw = raw.replace(/^(?:Файл|File|Media|Медиа):/i, '').trim().replace(/ /g, '_');
     if (!raw) return '';
+
     try {
-      if (window.mw && mw.util && typeof mw.util.getUrl === 'function') {
-        return mw.util.getUrl('Special:FilePath/' + raw);
+      var fileUrl = '';
+      if (window.mw && window.mw.util && typeof window.mw.util.getUrl === 'function') {
+        fileUrl = window.mw.util.getUrl('Special:FilePath/' + raw);
+      } else {
+        var path = window.location.pathname || '/wiki/';
+        var wikiIndex = path.indexOf('/wiki/');
+        var prefix = wikiIndex >= 0 ? path.slice(0, wikiIndex + 6) : '/wiki/';
+        fileUrl = (window.location.origin || '') + prefix + 'Special:FilePath/' + encodeURIComponent(raw).replace(/%2F/gi, '/');
       }
-    } catch (error) {}
-    var path = window.location && window.location.pathname || '/wiki/';
-    var wikiIndex = path.indexOf('/wiki/');
-    var prefix = wikiIndex >= 0 ? path.slice(0, wikiIndex + 6) : '/wiki/';
-    return (window.location && window.location.origin || '') + prefix + 'Special:FilePath/' + encodeURIComponent(raw).replace(/%2F/gi, '/');
+      return isAllowedAudioUrl(fileUrl);
+    } catch (error) {
+      return '';
+    }
   }
 
   function stopFile() {
@@ -240,6 +281,8 @@
   function playFile(fileName) {
     if (!enabled || volume <= 0 || !window.Audio) return false;
     var url = resolveAudioUrl(fileName);
+    /* Defense in depth: never pass an unchecked source to the Audio element. */
+    url = isAllowedAudioUrl(url);
     if (!url) return false;
     stopFile();
     var audio;

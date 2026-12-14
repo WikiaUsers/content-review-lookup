@@ -1,6 +1,6 @@
 /* ============================================================================
  * MY THREE WIVES ARE BEAUTIFUL VAMPIRES WIKI — COMMON.JS
- * AUDITED CONSOLIDATED VERSION — 2026-12-02
+ * CONSOLIDATED VERSION — MTW031 / 2026-12-10 (Featured poll first; oldest-to-newest rotation without fallback flashes)
  *
  * Includes (search for the module title below):
  *   01. Reading progress / Back-to-top / section-link controls
@@ -28,14 +28,18 @@
  *   23. Deep links into tabs, collapsible sections, references and filtered rows
  *   24. Chapter-to-sub-arc finder for the MTW chronology
  *   25. LinkPreview integration for Victor’s navigation and MTW preview controls
+ *   26. Relationship Atlas — search, collapse all and native deep-link integration
+ *   27. Community Polls — native voting, automatic rotation and delayed article rails (bootstraps first)
+ *   28. Discord presence directory — public widget and invite counts
  *
  * Reader navigation works with closed chronology sections and supported tab panels.
  * Existing category imports, gallery layouts, bookmarks and configuration are retained.
  * Existing site-specific styling still uses your current Common.css.
- * New tools include scoped CSS. No wiki edits are performed by this script.
+ * New tools include scoped CSS. Poll voting stays with the installed DiscussionsPollEmbed widget.
  * Dev Wiki imports remain external dependencies, not bundled source.
  * Set window.MTWPageToolsConfig = { referenceSearch: false,
- *   originalImages: false, anchorRecovery: false, chapterFinder: false } before
+ *   originalImages: false, anchorRecovery: false, chapterFinder: false,
+ *   relationshipSearch: false, pollArchive: false, discordPresence: false } before
  * this file to opt out of those features.
  * External imports can be disabled individually via MTWExtraReaderConfig:
  * referencePopups and categorySorter default on. SearchSuggest is loaded by
@@ -43,7 +47,7 @@
  * Set MTWExtraReaderConfig.sectionAwareUrls = true to enable URL auto-updates;
  * they now default off so copied reference/deep links remain stable.
  *
- * Reader tools include their own styles. No additional Common.css is needed.
+ * Reader tools include their own styles. Relationship Atlas uses MTW-114 v2 in Common.css.
  * Reader options and opt-out classes: see [MTW-JS-012] near the end.
  *
  * Replace the ENTIRE contents of MediaWiki:Common.js with this file.
@@ -64,6 +68,787 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     collapsibleHeaders: false
 };
 
+
+
+/* ============================================================================
+ * [MTW-JS-027] COMMUNITY POLLS / NATIVE VOTING CAROUSEL — revision 3.1
+ * Homepage and late article rails; compatible with the supplied Template:Poll.
+ * MTW031 / 2026-12-10: keep the featured fallback hidden during poll transitions
+ * and vote-result reloads after the archive has successfully displayed a poll.
+ * Start with the configured featured poll; order other polls oldest to newest.
+ * Public GETs discover polls; the existing Dev Wiki embed owns voting/sign-in.
+ * Native integration verified against MediaWiki:DiscussionsPollEmbed.js v0.1:
+ * https://dev.fandom.com/wiki/MediaWiki:DiscussionsPollEmbed.js
+ * Initialize a new widget through wikipage.content with its attached parent.
+ * Preserve native handlers, answer names/values and the original featured node.
+ * No custom vote endpoint, authentication handling or second script import.
+ * Optional window.MTWPageToolsConfig.pollArchive = false disables the carousel.
+ * ============================================================================ */
+(function (window, document, mw) {
+    'use strict';
+    if (!mw || !mw.config || window.__mtwPollArchiveV3) { return; }
+    window.__mtwPollArchiveV3 = true;
+    window.__mtwPollArchiveV2 = true; // Suppress an older copy loaded later by an import.
+    document.documentElement.setAttribute('data-mtw-poll-module', 'MTW031');
+    var SELECTOR = '.mtw-poll-archive', PAGE_SIZE = 100, PAGE_DELAY = 850;
+    var CACHE_AGE = 15 * 60 * 1000, MAX_SCAN_PAGES = 100, REQUEST_TIMEOUT = 18000;
+    var cacheKey = 'mtw.poll.archive.v3:' + String(mw.config.get('wgDBname') || location.host);
+    var roots = new Map(), contentObserver = null, refreshTimer = 0, widgetSerial = 0;
+    var STRUCTURE_SELECTOR = SELECTOR + ', .mtw-poll-archive__mount, .mtw-poll-archive__fallback';
+    function eligible() {
+        var q = new URLSearchParams(location.search);
+        return (window.MTWPageToolsConfig || {}).pollArchive !== false &&
+            mw.config.get('wgAction') === 'view' &&
+            document.body && !document.body.closest('.ve-activated,.ve-active') &&
+            !q.has('diff') && !q.has('oldid') && !q.has('veaction');
+    }
+    function el(tag, cls, text) {
+        var n = document.createElement(tag);
+        if (cls) { n.className = cls; }
+        if (text !== undefined) { n.textContent = text; }
+        return n;
+    }
+    function button(cls, label, glyph) {
+        var b = el('button', 'mtw-pa-button ' + cls, glyph || label);
+        b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
+        return b;
+    }
+    function addStyles() {
+        if (document.getElementById('mtw-poll-native-v3-styles')) { return; }
+        var style = el('style'); style.id = 'mtw-poll-native-v3-styles';
+        style.textContent = [
+            '.mtw-poll-archive [hidden]{display:none!important}',
+            '.mtw-poll-archive .mtw-pa-native-slot{min-width:0;max-width:100%}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll{margin:0;width:100%;min-width:0}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__title{color:var(--pa-text);font:700 17px/1.36 Georgia,serif;margin:7px 0 10px;overflow-wrap:anywhere}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__answers{display:grid;gap:7px;margin:0 0 10px}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__answer{display:flex;align-items:center;gap:8px;margin:0;min-width:0}',
+            '.mtw-poll-archive .mtw-pa-native-slot input[type=radio]{display:block;position:static;opacity:1;flex:0 0 auto;width:17px;height:17px;margin:0;appearance:auto;accent-color:var(--pa-link,#b96c92);cursor:pointer}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__answer label{display:flex;align-items:center;gap:7px;flex:1;min-width:0;min-height:42px;padding:8px;overflow-wrap:anywhere;cursor:pointer;font:12px/1.4 Arial,sans-serif}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__answer input:checked+label{outline:2px solid var(--pa-violet,#c7a1ec);outline-offset:1px}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__total-votes{font:11px/1.5 Arial,sans-serif;margin:8px 0;color:var(--pa-muted)}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__vote{width:100%;min-height:40px;margin:4px 0 10px;cursor:pointer}',
+            '.mtw-poll-archive .mtw-pa-native-slot .discussions-poll__vote:disabled{cursor:default}',
+            '.mtw-poll-archive .mtw-pa-native-slot .mtw-pa-choice-image{flex:0 0 40px;width:40px;height:40px;object-fit:cover}',
+            '.mtw-poll-archive .mtw-pa-native-message{margin:9px 0;font-size:12px;line-height:1.5}',
+            '.mtw-poll-archive input:focus-visible{outline:2px solid var(--pa-violet,#c7a1ec);outline-offset:3px}'
+        ].join('\n');
+        (document.head || document.documentElement).appendChild(style);
+    }
+    function idString(id) {
+        // Discussions IDs are larger than Number.MAX_SAFE_INTEGER. Never round them.
+        if (typeof id === 'number' && !Number.isSafeInteger(id)) { return ''; }
+        var s = String(id == null ? '' : id);
+        return /^\d{1,30}$/.test(s) ? s : '';
+    }
+    function text(value, limit) {
+        if (typeof value !== 'string') { return ''; }
+        return value.replace(/\s+/g, ' ').trim().slice(0, limit || 800);
+    }
+    function firstText(values, limit) {
+        for (var i = 0; i < values.length; i++) {
+            var s = text(values[i], limit); if (s) { return s; }
+        }
+        return '';
+    }
+    function objects(value) {
+        if (Array.isArray(value)) { return value.filter(function (v) { return v && typeof v === 'object'; }); }
+        if (!value || typeof value !== 'object') { return []; }
+        if ('question' in value || 'answers' in value || 'options' in value || 'pollId' in value || 'id' in value) { return [value]; }
+        return Object.keys(value).map(function (k) { return value[k]; }).filter(function (v) { return v && typeof v === 'object'; });
+    }
+    function safeImage(value) {
+        if (value && typeof value === 'object') { value = value.url || value.src || value.thumbnailUrl; }
+        if (typeof value !== 'string' || !value) { return ''; }
+        try {
+            var u = new URL(value, location.origin);
+            if (u.protocol === 'https:' && !u.username && !u.password &&
+                (u.hostname === 'static.wikia.nocookie.net' || u.hostname === 'vignette.wikia.nocookie.net' || u.hostname === 'images.wikia.com')) {
+                return u.href;
+            }
+        } catch (ignore) {}
+        return '';
+    }
+    function answerList(poll) {
+        var raw = poll.answers || poll.options || poll.pollAnswers || (poll._embedded || {})['doc:answers'];
+        if (raw && !Array.isArray(raw) && typeof raw === 'object') { raw = Object.keys(raw).map(function (k) { return raw[k]; }); }
+        if (!Array.isArray(raw)) { return []; }
+        return raw.slice(0, 24).map(function (a, i) {
+            if (typeof a === 'string') { return {label:text(a, 350), image:''}; }
+            if (!a || typeof a !== 'object') { return null; }
+            var image = safeImage(a.imageUrl || a.image || a.contentImage || a.thumbnailUrl);
+            var label = firstText([a.text, a.title, a.label, a.answer, a.answerText, a.content, a.name, a.value], 350);
+            return label || image ? {label:label || 'Image option ' + (i + 1), image:image} : null;
+        }).filter(function (a) { return a && a.label; });
+    }
+    function hidden(item) {
+        return !!(item && (item.isDeleted === true || item.deleted === true || item.isHidden === true ||
+            item.hidden === true || item.isRemoved === true || item.isReported === true || item.isViewable === false ||
+            item.viewable === false || /^(?:DELETED|HIDDEN|REMOVED|PRIVATE|SUPPRESSED)$/i.test(String(item.status || item.visibility || ''))));
+    }
+    function modelHasPoll(post) {
+        var model = post && post.jsonModel;
+        if (typeof model === 'string') {
+            try { model = JSON.parse(model); } catch (ignore) { return false; }
+        }
+        function visit(n, depth) {
+            if (!n || depth > 12 || typeof n !== 'object') { return false; }
+            if (Array.isArray(n)) { return n.some(function (child) { return visit(child, depth + 1); }); }
+            return /^(?:poll|discussionPoll)$/i.test(String(n.type || '')) || visit(n.content, depth + 1) || visit(n.children, depth + 1);
+        }
+        return visit(model, 0);
+    }
+    function creationTime(thread, post) {
+        var v = thread.creationDate || post.creationDate || thread.createdAt || post.createdAt;
+        if (v && typeof v === 'object') { v = v.epochSecond; }
+        var t = typeof v === 'string' && !/^\d+$/.test(v) ? Date.parse(v) : Number(v);
+        if (!isFinite(t) || t <= 0) { return 0; }
+        return t < 100000000000 ? t * 1000 : t;
+    }
+    function parseThread(thread) {
+        if (!thread || typeof thread !== 'object' || hidden(thread)) { return null; }
+        var emb = thread._embedded || {};
+        var post = thread.firstPost || emb.firstPost || emb['doc:firstPost'] || thread.post || {};
+        if (Array.isArray(post)) { post = post[0] || {}; }
+        if (hidden(post) || (thread.containerType && thread.containerType !== 'FORUM')) { return null; }
+        var id = idString(thread.threadId || thread.id || post.threadId);
+        if (!id) { return null; }
+        var attachments = post.attachments || {}, pa = (post._embedded || {}).attachments || {};
+        var polls = [].concat(objects(attachments.polls), objects(pa.polls), objects(thread.poll),
+            objects((thread.attachments || {}).polls), objects((post._embedded || {}).polls), objects(post.poll));
+        var declared = thread.hasPoll === true || post.hasPoll === true ||
+            [thread.funnel, thread.type, thread.threadType, post.funnel, post.type, post.postType].some(function (v) {
+                return /^poll$/i.test(String(v || ''));
+            }) || modelHasPoll(post);
+        if (!polls.length && !declared) { return null; }
+        var poll = polls.filter(function (p) { return !hidden(p); })[0] || {};
+        if (polls.length && !polls.some(function (p) { return !hidden(p); })) { return null; }
+        var title = firstText([poll.question, (poll.question || {}).text, (poll.question || {}).title, poll.title, thread.title, post.title], 800) || 'Community poll';
+        return {id:id, title:title, answers:answerList(poll), locked:thread.isLocked === true || poll.isClosed === true ||
+            poll.isLocked === true || thread.locked === true, time:creationTime(thread, post)};
+    }
+    function unpack(data) {
+        if (!data || typeof data !== 'object') { throw new Error('Invalid Discussions response'); }
+        var d = data.data && typeof data.data === 'object' ? data.data : data;
+        var e = d._embedded || {};
+        var threads = e['doc:threads'] || e.threads || d.threads || d.items;
+        if (!Array.isArray(threads) && d._embedded && (d.threadCount === 0 || d.totalThreads === 0)) { threads = []; }
+        if (!Array.isArray(threads)) { throw new Error('Unrecognized Discussions response'); }
+        return {data:d, threads:threads};
+    }
+    function firstCursor() { return {page:0, pivot:''}; }
+    function nextCursor(data, cur, count) {
+        if (!count) { return null; }
+        var links = data._links || data.links, next = links && links.next;
+        if (Array.isArray(next)) { next = next[0]; }
+        var href = typeof next === 'string' ? next : next && next.href;
+        if (typeof href === 'string' && href) {
+            try {
+                var u = new URL(href, location.origin);
+                var page = Number(u.searchParams.get('page'));
+                if (u.searchParams.has('page') && Number.isSafeInteger(page) && page > cur.page) {
+                    return {page:page, pivot:u.searchParams.get('pivot') || cur.pivot};
+                }
+            } catch (ignore) {}
+            // Some next links carry a service path rather than a public request URL.
+            // Do not fetch that URL; keep all calls on this wiki's wikia.php.
+            return {page:cur.page + 1, pivot:cur.pivot};
+        }
+        if (data.hasMore === false || data.hasNext === false || data.isLastPage === true) { return null; }
+        if (links && typeof links === 'object' && ('self' in links || 'prev' in links || 'previous' in links || 'next' in links)) { return null; }
+        // Older versions omit pagination links; request the next page until empty.
+        return {page:cur.page + 1, pivot:String(data.pivot || cur.pivot || '')};
+    }
+    function requestUrl(cur) {
+        var u = new URL('/wikia.php', location.origin);
+        [['controller','DiscussionThread'],['method','getThreads'],['limit',String(PAGE_SIZE)],
+            ['responseGroup','full'],['sortKey','creation_date'],['sortDirection','descending'],
+            ['viewableOnly','true'],['page',String(cur.page)]].forEach(function (p) { u.searchParams.set(p[0], p[1]); });
+        if (cur.pivot) { u.searchParams.set('pivot', cur.pivot); }
+        return u.href;
+    }
+    function cacheRead() {
+        try {
+            var data = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+            if (!data || !Array.isArray(data.polls) || !Number.isFinite(data.time) || Date.now() - data.time > CACHE_AGE) { return null; }
+            var polls = data.polls.filter(function (p) { return p && idString(p.id) && typeof p.title === 'string' && Array.isArray(p.answers); }).map(function (p) {
+                return {id:idString(p.id),title:text(p.title,800) || 'Community poll',locked:p.locked === true,time:Number(p.time) || 0,answers:p.answers.slice(0,24).filter(function (a) { return a && typeof a.label === 'string'; }).map(function (a) { return {label:text(a.label,350),image:safeImage(a.image)}; })};
+            });
+            return {polls:polls, complete:data.complete === true, next:data.next && Number.isSafeInteger(data.next.page) && data.next.page >= 0 ?
+                {page:data.next.page,pivot:String(data.next.pivot || '')} : null};
+        } catch (ignore) { return null; }
+    }
+    function cacheWrite(polls, complete, next) {
+        try {
+            // Keep only sanitized public preview data in this browser session, not user identities or votes.
+            var payload = JSON.stringify({time:Date.now(),polls:polls,complete:complete,next:next});
+            if (payload.length <= 1500000) { sessionStorage.setItem(cacheKey,payload); }
+        } catch (ignore) {}
+    }
+    function mount(root) {
+        var host = root.querySelector('.mtw-poll-archive__mount');
+        var fallback = host && host.querySelector('.mtw-poll-archive__fallback');
+        if (!host || !fallback) { return null; }
+        // A running old closure has no public teardown. Do not run two carousels.
+        if (host.querySelector('.mtw-pa-carousel')) {
+            root.setAttribute('data-mtw-poll-state', 'reload-required');
+            return null;
+        }
+        var originalNative = fallback.querySelector('.discussions-poll');
+        var originalParent = originalNative && originalNative.parentNode;
+        var originalNext = originalNative && originalNative.nextSibling;
+        var featuredId = idString(root.getAttribute('data-mtw-poll-fallback')) ||
+            idString(originalNative && originalNative.getAttribute('data-thread-id'));
+        var featuredLink = null;
+        if (featuredId) {
+            featuredLink = el('a','mtw-pa-open mtw-pa-featured-link','Open featured poll in Discussions ↗');
+            featuredLink.href = location.origin + '/f/p/' + featuredId;
+            featuredLink.target = '_blank'; featuredLink.rel = 'noopener noreferrer';
+            // Keep this outside the node that the upstream embed replaces on error.
+            fallback.appendChild(featuredLink);
+        }
+        var nativeEntries = new Map(), currentNative = null, preferredNative = null, nativeWatch = null;
+        var archiveReadyOnce = false, lastSlideHeight = 0;
+        var nativeCache = el('div','mtw-pa-native-cache'); nativeCache.hidden = true; host.appendChild(nativeCache);
+        var nativeMessage = null, nativeRetry = null, nativeQuestion = null;
+        var seconds = Number(root.getAttribute('data-mtw-poll-interval'));
+        if (!isFinite(seconds) || seconds < 5 || seconds > 60) { seconds = 8; }
+        var interval = seconds * 1000, reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+        var disposed = false, started = false, visible = !window.IntersectionObserver, hovered = false, focused = false;
+        var manualPause = !!(reduced && reduced.matches), busy = false, complete = false, failed = false;
+        var list = [], byId = new Map(), fingerprints = new Set(), cursor = firstCursor(), pos = 0;
+        var timer = 0, scanTimer = 0, controller = null, observer = null, generation = 0, scanned = 0, sessionPages = 0;
+        var frame = el('div','mtw-pa-carousel'); frame.hidden = true;
+        frame.setAttribute('data-mtw-poll-version','3');
+        frame.setAttribute('role','region'); frame.setAttribute('aria-label','Rotating community poll archive');
+        frame.setAttribute('aria-roledescription','carousel');
+        var top = el('div','mtw-pa-top');
+        var label = el('span','mtw-pa-eyebrow','◆  DISCUSSIONS ARCHIVE');
+        var count = el('span','mtw-pa-counter',''); top.append(label,count);
+        var slide = el('div','mtw-pa-slide'); slide.setAttribute('role','group'); slide.setAttribute('aria-roledescription','slide');
+        var controls = el('div','mtw-pa-controls');
+        var prev = button('mtw-pa-prev','Previous poll','‹');
+        var toggle = button('mtw-pa-toggle','Pause automatic rotation','Ⅱ');
+        var next = button('mtw-pa-next','Next poll','›');
+        var picker = el('select','mtw-pa-picker'); picker.setAttribute('aria-label','Choose a poll');
+        controls.append(prev,toggle,next,picker);
+        var status = el('div','mtw-pa-status'); status.setAttribute('role','status');
+        var tools = el('div','mtw-pa-tools');
+        var retry = button('mtw-pa-retry','Refresh poll archive','↻ Refresh');
+        tools.append(status,retry);
+        var progress = el('div','mtw-pa-progress'); var fill = el('span','mtw-pa-progress-fill');
+        progress.setAttribute('aria-hidden','true'); progress.appendChild(fill);
+        frame.append(top,slide,controls,progress,tools); host.appendChild(frame);
+        var scanStatus = el('div','mtw-pa-fallback-status'); scanStatus.setAttribute('role','status');
+        var fallbackRetry = button('mtw-pa-retry','Retry poll discovery','↻ Retry'); fallbackRetry.hidden = true;
+        host.append(scanStatus,fallbackRetry);
+        root.setAttribute('data-mtw-poll-state','mounted');
+        function alive() { return !disposed && root.isConnected && eligible(); }
+        function submitting() {
+            return !!((currentNative && currentNative.submitting) || (preferredNative && preferredNative.submitting));
+        }
+        function pauseForAnswer() { manualPause = true; updateControls(); stopTimer(); }
+        function reserveSlideSpace() {
+            if (!archiveReadyOnce) { return; }
+            var height = slide.getBoundingClientRect().height;
+            if (currentNative && currentNative.ready && height > 0) { lastSlideHeight = height; }
+            if (lastSlideHeight > 0) { slide.style.minHeight = Math.ceil(lastSlideHeight) + 'px'; }
+        }
+        function nativeControls(entry) {
+            return entry.node.querySelector('.discussions-poll__poll .discussions-poll__answers input[type="radio"]');
+        }
+        function patchNative(entry) {
+            var poll = byId.get(entry.id), node = entry.node;
+            var question = node.querySelector('.discussions-poll__title');
+            if (poll && poll.title === 'Featured poll' && question) {
+                poll.title = text(question.textContent,800) || poll.title;
+                var option = picker.querySelector('option[value="' + entry.id + '"]');
+                if (option) { option.textContent = poll.title.slice(0,110); }
+            }
+            var answers = node.querySelectorAll('.discussions-poll__answer');
+            answers.forEach(function (answer, i) {
+                var input = answer.querySelector('input[type="radio"]'), label = answer.querySelector('label');
+                if (!input) { return; }
+                input.id = entry.uid + '-answer-' + i;
+                input.setAttribute('form',entry.form.id);
+                // Keep name/value: the upstream vote handler relies on both.
+                if (label) { label.htmlFor = input.id; }
+                if (poll && poll.locked && !input.disabled) { input.disabled = true; }
+                var picture = poll && poll.answers[i] && safeImage(poll.answers[i].image);
+                if (picture && label && !entry.badImages[picture] && !label.querySelector('.mtw-pa-choice-image')) {
+                    var img = el('img','mtw-pa-choice-image'); img.src = picture; img.alt = '';
+                    img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+                    img.addEventListener('error',function () { entry.badImages[picture] = true; img.remove(); });
+                    label.insertBefore(img,label.firstChild);
+                }
+            });
+            var vote = node.querySelector('.discussions-poll__vote');
+            if (vote) {
+                vote.type = 'button';
+                if (poll && poll.locked) { vote.hidden = true; }
+            }
+            if (entry.submitting && (!vote || !vote.disabled || node.classList.contains('voted'))) {
+                entry.submitting = false;
+                if (entry === currentNative) { updateControls(); }
+            }
+        }
+        function updateNativeView(entry) {
+            if (disposed) { return; }
+            if (entry.submitting && entry.node.classList.contains('voted')) {
+                // POST has succeeded even if the upstream results GET is still pending.
+                entry.submitting = false; updateControls();
+            }
+            var nowReady = !!nativeControls(entry), wasReady = entry.ready;
+            entry.ready = nowReady;
+            if (nowReady) {
+                entry.started = true; entry.failed = false;
+                if (!entry.node.classList.contains('loaded')) { entry.node.classList.add('loaded'); }
+                patchNative(entry);
+                clearTimeout(entry.wake); entry.wake = 0;
+            } else if (entry.node.querySelector('.loading-spinner')) {
+                // Upstream adds .loaded only AFTER GET. Reserve a confirmed request
+                // so an unrelated content hook cannot start a duplicate GET.
+                entry.started = true;
+                if (!entry.node.classList.contains('loaded')) { entry.node.classList.add('loaded'); }
+            } else if (entry.started && /\[DiscussionsPollEmbed\]/.test(entry.node.textContent)) {
+                entry.failed = true;
+            }
+            if (entry === currentNative) {
+                if (!entry.ready) { reserveSlideSpace(); }
+                entry.wrapper.hidden = !entry.ready;
+                if (nativeQuestion) { nativeQuestion.hidden = entry.ready; }
+                if (nativeMessage) {
+                    nativeMessage.hidden = entry.ready;
+                    nativeMessage.textContent = entry.failed ?
+                        'This poll could not load here. Retry, or open it in Discussions.' :
+                        entry.node.classList.contains('voted') ? 'Updating vote results…' : 'Loading voting options…';
+                }
+                if (nativeRetry) {
+                    nativeRetry.hidden = !entry.failed;
+                    nativeRetry.disabled = !!entry.node.querySelector('.loading-spinner');
+                }
+                if (entry.ready) { archiveReadyOnce = true; }
+                // The featured card is an initial fallback, never an inter-slide
+                // loading screen. In particular, a native vote refresh removes its
+                // controls briefly; that must not reveal the 681-vote featured poll.
+                fallback.hidden = archiveReadyOnce || entry.original;
+                if (entry.ready || entry.failed) {
+                    slide.style.minHeight = '';
+                    if (entry.ready) { lastSlideHeight = slide.getBoundingClientRect().height; }
+                }
+                root.setAttribute('data-mtw-poll-state',entry.ready ? 'ready' : entry.failed ? 'unavailable' : 'loading');
+                if (wasReady !== entry.ready) { updateControls(); scheduleRotation(); }
+            }
+        }
+        function startNative(entry) {
+            clearTimeout(entry.wake); entry.wake = 0;
+            if (!alive() || entry.ready) { return; }
+            updateNativeView(entry);
+            if (entry.ready) { return; }
+            if (Date.now() - entry.since > 25000) {
+                entry.failed = true; updateNativeView(entry); return;
+            }
+            if (!entry.started && window.jQuery && mw.hook && window.discussionsPollEmbedLoaded) {
+                // The verified embed listens to wikipage.content and uses .find().
+                // Supply this attached parent only, never the whole document.
+                try { mw.hook('wikipage.content').fire(window.jQuery(entry.wrapper)); }
+                catch (error) { console.warn('[MTW native poll initialization]',error); }
+                updateNativeView(entry);
+            }
+            if (!entry.ready && !entry.failed) {
+                entry.wake = window.setTimeout(function () { startNative(entry); },500);
+            }
+        }
+        function createNative(id) {
+            var isOriginal = id === featuredId && originalNative;
+            var node = isOriginal ? originalNative : el('div','discussions-poll');
+            if (!isOriginal) { node.setAttribute('data-thread-id',id); }
+            var wrapper = el('div','mtw-pa-native-slot'), uid = 'mtw-native-poll-' + (++widgetSerial);
+            var owner = el('form'); owner.id = uid + '-owner'; owner.hidden = true;
+            owner.addEventListener('submit',function (event) { event.preventDefault(); });
+            wrapper.appendChild(owner);
+            if (isOriginal) { originalParent.insertBefore(wrapper,node); }
+            else { nativeCache.appendChild(wrapper); }
+            wrapper.appendChild(node);
+            var entry = {id:id,uid:uid,node:node,wrapper:wrapper,form:owner,original:!!isOriginal,
+                ready:false,started:false,failed:false,submitting:false,badImages:Object.create(null),since:Date.now(),wake:0};
+            nativeEntries.set(id,entry);
+            entry.input = function (event) {
+                var input = event.target;
+                if (!input.matches('input[type="radio"]') || input.disabled) { return; }
+                // Replace ONLY upstream's global first-poll button lookup.
+                // Selection has already happened; never prevent its default action.
+                event.stopPropagation();
+                var vote = node.querySelector('.discussions-poll__vote');
+                if (vote && !entry.submitting && !node.classList.contains('voted')) { vote.disabled = false; }
+                preferredNative = entry;
+                pauseForAnswer();
+                // A reader may answer the featured poll while another is loading.
+                // Keep that exact selected widget on screen when the other GET ends.
+                if (entry !== currentNative && list.length) {
+                    var index = list.findIndex(function (p) { return p.id === entry.id; });
+                    if (index < 0) {
+                        var title = node.querySelector('.discussions-poll__title');
+                        addPolls([{id:entry.id,title:text(title && title.textContent,800) || 'Featured poll',answers:[],locked:false,time:0}]);
+                        index = list.findIndex(function (p) { return p.id === entry.id; });
+                    }
+                    if (index >= 0) { pos = index; render(false); }
+                }
+            };
+            entry.click = function (event) {
+                var vote = event.target.closest('.discussions-poll__vote');
+                if (vote && !vote.disabled) {
+                    // Anonymous users follow the upstream sign-in redirect; no POST
+                    // is pending, so returning from that page must not lock controls.
+                    if (entry === currentNative) { reserveSlideSpace(); }
+                    entry.submitting = !!mw.config.get('wgUserName'); pauseForAnswer();
+                }
+            };
+            node.addEventListener('input',entry.input,true);
+            node.addEventListener('click',entry.click,true);
+            if (nativeWatch) { nativeWatch.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['class','disabled']}); }
+            updateNativeView(entry);
+            return entry;
+        }
+        function parkNative(entry) {
+            if (!entry) { return; }
+            if (entry.original) { originalParent.appendChild(entry.wrapper); }
+            else { nativeCache.appendChild(entry.wrapper); }
+            entry.wrapper.hidden = false;
+        }
+        function ensureNative(poll) {
+            var entry = nativeEntries.get(poll.id) || createNative(poll.id);
+            currentNative = entry;
+            slide.insertBefore(entry.wrapper,nativeMessage);
+            entry.wrapper.hidden = !entry.ready;
+            updateNativeView(entry); startNative(entry);
+        }
+        if (window.MutationObserver) {
+            nativeWatch = new window.MutationObserver(function () {
+                nativeEntries.forEach(function (entry) { updateNativeView(entry); });
+            });
+            // Observe native widgets, not our status messages/slide replacements.
+        }
+        if (featuredId && originalNative) { startNative(createNative(featuredId)); }
+        function canRotate() {
+            return alive() && list.length > 1 && visible && !document.hidden && !hovered && !focused &&
+                !busy && !manualPause && currentNative && currentNative.ready && !currentNative.submitting;
+        }
+        function stopTimer() { clearTimeout(timer); timer = 0; fill.style.transition = 'none'; fill.style.width = '0%'; }
+        function scheduleRotation() {
+            stopTimer();
+            if (!canRotate()) { return; }
+            // A full reading interval on each slide. No carousel movement while interacting.
+            if (!(reduced && reduced.matches)) {
+                fill.getBoundingClientRect(); fill.style.transition = 'width ' + interval + 'ms linear'; fill.style.width = '100%';
+            }
+            timer = setTimeout(function () { if (canRotate()) { move(1,false); } }, interval);
+        }
+        function updateControls() {
+            count.textContent = list.length ? (pos + 1) + ' / ' + list.length + (complete ? '' : '+') : '';
+            prev.disabled = next.disabled = toggle.disabled = list.length < 2;
+            toggle.textContent = manualPause ? '▶' : 'Ⅱ';
+            toggle.title = manualPause ? 'Resume automatic rotation' : 'Pause automatic rotation';
+            toggle.setAttribute('aria-label',toggle.title);
+            picker.disabled = list.length < 2;
+            if (submitting()) { prev.disabled = next.disabled = picker.disabled = true; }
+            retry.disabled = busy || submitting();
+            fallbackRetry.disabled = busy || submitting();
+            if (list[pos]) { picker.value = list[pos].id; }
+            frame.setAttribute('aria-live','off');
+        }
+        function updateStatus() {
+            var message = busy ? (list.length ? 'Finding older polls…' : 'Finding community polls…') :
+                failed ? (list.length ? 'Partial archive · continue to retry.' : archiveReadyOnce ?
+                    'Archive refresh unavailable. Retry or open this poll in Discussions.' : 'Live archive unavailable; featured poll remains available.') :
+                complete ? (list.length ? list.length + ' polls discovered' : 'No public polls found. Try Discussions.') :
+                cursor ? 'More polls may be available.' : 'Poll archive unavailable.';
+            status.textContent = message; scanStatus.textContent = list.length ? '' : message;
+            scanStatus.hidden = !frame.hidden || !!list.length || !message;
+            fallbackRetry.hidden = !frame.hidden || !!list.length || busy;
+            retry.disabled = busy;
+            retry.textContent = !complete && cursor && !busy ? '↻ Continue' : '↻ Refresh';
+            retry.title = !complete && cursor && !busy ? 'Continue poll discovery' : 'Refresh poll archive';
+            retry.setAttribute('aria-label',retry.title);
+            updateControls();
+        }
+        function render(user) {
+            var poll = list[pos]; if (!poll) { return; }
+            reserveSlideSpace();
+            parkNative(currentNative); currentNative = null;
+            frame.hidden = false; fallback.hidden = archiveReadyOnce;
+            slide.replaceChildren(); slide.setAttribute('aria-label','Poll ' + (pos + 1) + ' of ' + list.length);
+            if (user) { slide.setAttribute('aria-live','polite'); } else { slide.setAttribute('aria-live','off'); }
+            var meta = el('div','mtw-pa-meta');
+            var state = el('span','mtw-pa-state',poll.locked ? 'Closed poll' : 'Community poll');
+            meta.appendChild(state);
+            if (poll.time && Number.isFinite(poll.time)) {
+                var date = new Date(poll.time);
+                if (!isNaN(date.getTime())) { meta.appendChild(el('span','mtw-pa-date',date.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}))); }
+            }
+            nativeQuestion = el('div','mtw-pa-question',poll.title);
+            nativeMessage = el('div','mtw-pa-native-message','Loading voting options…');
+            nativeMessage.setAttribute('role','status');
+            nativeRetry = button('mtw-pa-native-retry','Retry loading this poll','↻ Retry this poll');
+            nativeRetry.hidden = true;
+            nativeRetry.addEventListener('click',function () {
+                var entry = currentNative;
+                if (!entry || entry.ready || entry.node.querySelector('.loading-spinner')) { return; }
+                // A completed upstream failure has no pending callback left.
+                entry.started = entry.failed = false; entry.since = Date.now();
+                entry.node.classList.remove('loaded'); entry.node.textContent = '';
+                startNative(entry);
+            });
+            slide.append(meta,nativeQuestion,nativeMessage,nativeRetry);
+            var action = el('a','mtw-pa-open',poll.locked ? 'Open poll & results ↗' : 'Open this poll in Discussions ↗');
+            action.href = location.origin + '/f/p/' + poll.id;
+            action.target = '_blank'; action.rel = 'noopener noreferrer';
+            slide.appendChild(action);
+            slide.appendChild(el('div','mtw-pa-note',poll.locked ? 'This poll is closed.' :
+                'Select an answer, then choose Vote. Sign in if Fandom asks. Selecting an answer pauses rotation.'));
+            ensureNative(poll);
+            updateControls(); scheduleRotation();
+        }
+        function featuredModel() {
+            var known = byId.get(featuredId), question = originalNative && originalNative.querySelector('.discussions-poll__title');
+            return known || {id:featuredId,title:text(question && question.textContent,800) || 'Featured poll',answers:[],locked:false,time:0};
+        }
+        function orderPolls(activeId) {
+            list.sort(function (a,b) {
+                if (a.id === featuredId) { return b.id === featuredId ? 0 : -1; }
+                if (b.id === featuredId) { return 1; }
+                var at = a.time > 0 ? a.time : Infinity, bt = b.time > 0 ? b.time : Infinity;
+                if (at !== bt) { return at < bt ? -1 : 1; }
+                // Compare long numeric IDs as strings; never round Discussion IDs.
+                if (a.id.length !== b.id.length) { return a.id.length - b.id.length; }
+                return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+            });
+            picker.replaceChildren();
+            list.forEach(function (poll) {
+                var option = el('option','',poll.title.slice(0,110)); option.value = poll.id; picker.appendChild(option);
+            });
+            pos = activeId ? list.findIndex(function (poll) { return poll.id === activeId; }) : 0;
+            if (pos < 0) { pos = 0; }
+        }
+        function addPolls(items) {
+            var oldId = currentNative && currentNative.id || list[pos] && list[pos].id;
+            if (!oldId && preferredNative && !items.some(function (p) { return p.id === preferredNative.id; })) {
+                var title = preferredNative.node.querySelector('.discussions-poll__title');
+                items = items.concat([{id:preferredNative.id,title:text(title && title.textContent,800) || 'Featured poll',answers:[],locked:false,time:0}]);
+            }
+            items.forEach(function (poll) {
+                var existing = byId.get(poll.id);
+                if (!existing) {
+                    byId.set(poll.id,poll); list.push(poll);
+                } else {
+                    existing.title = poll.title || existing.title;
+                    if (poll.answers.length) { existing.answers = poll.answers; }
+                    if (poll.time > 0) { existing.time = poll.time; }
+                    existing.locked = poll.locked === true;
+                }
+            });
+            orderPolls(oldId);
+            if (list.length && !currentNative) {
+                render(false);
+            }
+            else { updateControls(); if (list.length > 1 && !timer) { scheduleRotation(); } }
+            nativeEntries.forEach(function (entry) { updateNativeView(entry); });
+        }
+        function move(delta,user) {
+            if (list.length < 2 || submitting()) { return; }
+            if (user) { manualPause = true; }
+            pos = (pos + delta + list.length) % list.length; render(user);
+        }
+        function stopScan() { generation++; clearTimeout(scanTimer); scanTimer = 0; if (controller) { controller.abort(); controller = null; } busy = false; }
+        function reset() {
+            // Keep the current card usable while refreshing the archive index.
+            // The first new result replaces it through render(); a failed refresh
+            // does not empty the panel or reveal the large featured fallback.
+            var first = featuredId ? featuredModel() : null;
+            var current = currentNative && byId.get(currentNative.id);
+            if (!archiveReadyOnce) { parkNative(currentNative); currentNative = null; }
+            stopScan(); stopTimer(); list = []; byId.clear(); fingerprints.clear(); cursor = firstCursor();
+            pos = scanned = sessionPages = 0; failed = complete = false; picker.replaceChildren();
+            if (first) { byId.set(first.id,first); list.push(first); }
+            if (archiveReadyOnce && current && !byId.has(current.id)) { byId.set(current.id,current); list.push(current); }
+            orderPolls(currentNative && currentNative.id);
+            frame.hidden = !archiveReadyOnce; fallback.hidden = archiveReadyOnce;
+        }
+        function finish(done,error) {
+            busy = false; complete = done; failed = !!error;
+            if (done) { cursor = null; }
+            // Never mark an incomplete or rate-limited scan as complete.
+            if (list.length || done) { cacheWrite(list,complete,cursor); }
+            updateStatus(); scheduleRotation();
+        }
+        function scheduleScan() {
+            clearTimeout(scanTimer); scanTimer = 0;
+            if (!alive() || !busy || document.hidden || !visible) { return; }
+            scanTimer = setTimeout(scanPage, PAGE_DELAY);
+        }
+        function scanPage() {
+            if (!alive() || !busy || !cursor || document.hidden || !visible || controller) { return; }
+            if (sessionPages >= MAX_SCAN_PAGES) { finish(false,false); return; }
+            var run = generation, current = cursor, abort = new AbortController(); controller = abort;
+            var timeout = setTimeout(function () { abort.abort(); }, REQUEST_TIMEOUT);
+            // Anonymous public reads prevent caching moderator-only data in the carousel.
+            fetch(requestUrl(current),{method:'GET',credentials:'omit',headers:{Accept:'application/hal+json, application/json', 'X-Requested-With':'XMLHttpRequest'},signal:abort.signal}).then(function (res) {
+                if (!res.ok) { throw new Error('Discussions HTTP ' + res.status); } return res.json();
+            }).then(function (raw) {
+                if (!alive() || run !== generation) { return; }
+                var result = unpack(raw), threads = result.threads;
+                if (threads.length) {
+                    var fingerprint = threads.map(function (t) { return idString(t && (t.threadId || t.id || (t.firstPost || {}).threadId)); }).join(',');
+                    if (!fingerprint.replace(/,/g,'') || fingerprints.has(fingerprint)) { throw new Error('Repeated or unidentifiable Discussions page'); }
+                    fingerprints.add(fingerprint);
+                }
+                scanned += threads.length; sessionPages++;
+                addPolls(threads.map(parseThread).filter(Boolean));
+                cursor = nextCursor(result.data,current,threads.length);
+                if (!cursor) { finish(true,false); } else { updateStatus(); }
+            }).catch(function (error) {
+                if (run === generation && alive()) {
+                    finish(false,true); console.warn('[MTW Poll Archive]',error && error.message || error);
+                }
+            }).then(function () {
+                clearTimeout(timeout); if (controller === abort) { controller = null; }
+                if (run === generation && busy) { scheduleScan(); }
+            });
+        }
+        function begin(force) {
+            if (!alive() || busy || submitting()) { return; }
+            if (force) { reset(); try { sessionStorage.removeItem(cacheKey); } catch (ignore) {} }
+            if (!started) { started = true; }
+            if (complete || !cursor) { updateStatus(); return; }
+            sessionPages = 0; failed = false; busy = true; stopTimer(); updateStatus(); scanPage();
+        }
+        function onVisible(isVisible) {
+            visible = isVisible;
+            if (!visible) { stopTimer(); clearTimeout(scanTimer); scanTimer = 0; return; }
+            if (!started) { begin(false); }
+            else if (busy) { scheduleScan(); }
+            scheduleRotation();
+        }
+        function visibilityChange() {
+            if (document.hidden) { stopTimer(); clearTimeout(scanTimer); scanTimer = 0; }
+            else if (visible) { if (!started) { begin(false); } else if (busy) { scheduleScan(); } scheduleRotation(); }
+        }
+        function motionChange() { if (reduced && reduced.matches) { manualPause = true; updateControls(); } scheduleRotation(); }
+        prev.addEventListener('click',function () { move(-1,true); }); next.addEventListener('click',function () { move(1,true); });
+        toggle.addEventListener('click',function () {
+            manualPause = !manualPause; updateControls(); scheduleRotation();
+        });
+        picker.addEventListener('change',function () {
+            if (submitting()) { return; }
+            var index = list.findIndex(function (p) { return p.id === picker.value; });
+            if (index >= 0) { pos = index; manualPause = true; render(true); }
+        });
+        retry.addEventListener('click',function () { begin(complete || !cursor); });
+        fallbackRetry.addEventListener('click',function () { begin(complete || !cursor); });
+        function mouseEnter() { hovered = true; stopTimer(); }
+        function mouseLeave() { hovered = false; scheduleRotation(); }
+        function focusIn() { focused = true; stopTimer(); }
+        function focusOut(e) { if (!root.contains(e.relatedTarget)) { focused = false; scheduleRotation(); } }
+        root.addEventListener('mouseenter',mouseEnter);
+        root.addEventListener('mouseleave',mouseLeave);
+        root.addEventListener('focusin',focusIn);
+        root.addEventListener('focusout',focusOut);
+        frame.addEventListener('keydown',function (e) {
+            // Arrow keys belong to native radios and the select, not the carousel.
+            if (e.target.closest('input,select,textarea,[contenteditable="true"],.discussions-poll') ||
+                e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) { return; }
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); move(e.key === 'ArrowLeft' ? -1 : 1,true); }
+        });
+        document.addEventListener('visibilitychange',visibilityChange);
+        if (reduced && reduced.addEventListener) { reduced.addEventListener('change',motionChange); }
+        if (featuredId && originalNative) { addPolls([featuredModel()]); }
+        var saved = cacheRead();
+        if (saved) {
+            complete = saved.complete; cursor = complete ? null : saved.next || firstCursor();
+            addPolls(saved.polls); started = complete; updateStatus();
+        } else {
+            scanStatus.textContent = 'The poll archive loads when this panel comes into view.';
+            scanStatus.hidden = !frame.hidden;
+        }
+        if (window.IntersectionObserver) {
+            observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) { if (entry.target === root) { onVisible(entry.isIntersecting); } });
+            },{threshold:0}); observer.observe(root);
+        } else { onVisible(true); }
+        return {host:host,dispose:function () {
+            disposed = true; stopScan(); stopTimer(); if (observer) { observer.disconnect(); }
+            if (nativeWatch) { nativeWatch.disconnect(); }
+            nativeEntries.forEach(function (entry) {
+                clearTimeout(entry.wake);
+                entry.node.removeEventListener('input',entry.input,true);
+                entry.node.removeEventListener('click',entry.click,true);
+                if (entry.original) {
+                    entry.node.querySelectorAll('input[form]').forEach(function (input) { input.removeAttribute('form'); });
+                    originalParent.insertBefore(entry.node,originalNext && originalNext.parentNode === originalParent ? originalNext : null);
+                }
+                entry.wrapper.remove();
+            });
+            nativeEntries.clear(); nativeCache.remove();
+            if (featuredLink) { featuredLink.remove(); }
+            root.removeAttribute('data-mtw-poll-state');
+            document.removeEventListener('visibilitychange',visibilityChange);
+            root.removeEventListener('mouseenter',mouseEnter); root.removeEventListener('mouseleave',mouseLeave);
+            root.removeEventListener('focusin',focusIn); root.removeEventListener('focusout',focusOut);
+            if (reduced && reduced.removeEventListener) { reduced.removeEventListener('change',motionChange); }
+            frame.remove(); scanStatus.remove(); fallbackRetry.remove(); fallback.hidden = false;
+        }};
+    }
+    function scheduleRefresh() {
+        if (refreshTimer) { return; }
+        refreshTimer = window.setTimeout(function () {
+            refreshTimer = 0;
+            refresh();
+        }, 0);
+    }
+    function containsPollMarkup(node) {
+        return node && node.nodeType === 1 &&
+            (node.matches(STRUCTURE_SELECTOR) || !!node.querySelector(STRUCTURE_SELECTOR));
+    }
+    function observeContent() {
+        if (contentObserver || !window.MutationObserver || !document.body) { return; }
+        // Rail modules can be attached after their content hook has already fired.
+        // Watch structural additions/removals, not the carousel's own slide updates.
+        contentObserver = new window.MutationObserver(function (records) {
+            var changed = records.some(function (record) {
+                return Array.prototype.some.call(record.addedNodes, containsPollMarkup) ||
+                    Array.prototype.some.call(record.removedNodes, containsPollMarkup);
+            });
+            if (changed) { scheduleRefresh(); }
+        });
+        contentObserver.observe(document.body, {childList:true, subtree:true});
+    }
+    function refresh() {
+        roots.forEach(function (entry, root) {
+            if (!eligible() || !root.isConnected || root.querySelector('.mtw-poll-archive__mount') !== entry.host) { entry.dispose(); roots.delete(root); }
+        });
+        if (!eligible() || !window.fetch || !window.AbortController) { return; }
+        addStyles();
+        observeContent();
+        document.querySelectorAll(SELECTOR).forEach(function (root) {
+            if (roots.has(root)) { return; }
+            try { var instance = mount(root); if (instance) { roots.set(root,instance); } }
+            catch (error) {
+                root.setAttribute('data-mtw-poll-state','error');
+                var fallback = root.querySelector('.mtw-poll-archive__fallback');
+                if (fallback) { fallback.hidden = false; }
+                console.warn('[MTW Poll Archive]',error);
+            }
+        });
+    }
+    // Register first; defer work so an unrelated article helper cannot abort setup.
+    if (mw.hook) {
+        mw.hook('wikipage.content').add(scheduleRefresh);
+        mw.hook('AddRailModule.module').add(scheduleRefresh);
+    }
+    document.addEventListener('DOMContentLoaded',scheduleRefresh,{once:true});
+    window.addEventListener('load',scheduleRefresh,{once:true});
+    scheduleRefresh();
+}(window, document, window.mw));
 
 
 (function () {
@@ -3393,7 +4178,8 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         // Docs: https://dev.fandom.com/wiki/CollapsibleHeaders
         if (extra.collapsibleHeaders === true && isViewAction() &&
             mw.config.get('wgNamespaceNumber') === 0 && !mw.config.get('wgIsMainPage') &&
-            !document.querySelector('.mtw-lineage,.mtw-vg2,.mtw-vg2-archive,.gallery,.wikia-gallery-slideshow') &&
+            !document.querySelector('.mtw-lineage,.mtw-vg2,.mtw-vg2-archive,.gallery,.wikia-gallery-slideshow,#relationship-atlas.mtw-rx') &&
+            mw.config.get('wgPageName') !== 'Victor_Elderblood/Relationships' &&
             !/\/Gallery$/i.test(mw.config.get('wgPageName') || '') &&
             !document.body.classList.contains('ve-activated') &&
             !new URLSearchParams(location.search).has('diff') &&
@@ -3904,7 +4690,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
             if (h.closest('.portable-infobox,.toc,.navbox,.mtw-rt-panel,.mtw-no-reader-tools,[contenteditable="true"],.spoiler,.spoilerblur,.spoiler-blur')) { return null; }
             if (!visible(h)) {
                 var recovery = window.MTWPageToolsConfig || {};
-                var region = h.closest('details:not([open]),.mw-collapsible.mw-collapsed > .mw-collapsible-content,.mw-collapsible.mw-collapsed,.tabber .wds-tab__content,.tabberlive > .tabbertab,.tabber [role="tabpanel"],.tabber__section [role="tabpanel"],tr[data-mtw-rt-filtered="1"]');
+                var region = h.closest('details:not([open]),.mw-collapsible.mw-collapsed > .mw-collapsible-content,.mw-collapsible.mw-collapsed,.tabber .wds-tab__content,.tabberlive > .tabbertab,.tabber [role="tabpanel"],.tabber__section [role="tabpanel"],tr[data-mtw-rt-filtered="1"],#relationship-atlas.mtw-rx .mtw-rx-filtered');
                 if (recovery.anchorRecovery === false || !region || !root.contains(region)) { return null; }
                 // Do not offer headings explicitly hidden inside a recoverable region.
                 var hidden = h.closest('[hidden],[aria-hidden="true"]');
@@ -4190,7 +4976,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     window.__mtwExtraReaderLoaded = true;
     var config = window.MTWExtraReaderConfig || {};
     var key = 'mtw.reader.display.v1:' + String(mw.config.get('wgDBname') || location.host);
-    var excluded = '.portable-infobox,.infobox,.toc,.navbox,.gallery,.wikia-gallery,.wikia-gallery-slideshow,.mtw-lineage,table,pre,.references,.reflist,.mw-references-wrap,.mtw-rt-panel,.mtw-rt-filter,.mtw-rt-copybar,.mtw-rx-panel,.mtw-rx-display,.mtw-rx-note,.mtw-reference-finder,.mtw-original-tools,.mtw-no-reader-tools,.mtw-no-reader-display,.spoiler,.spoilerblur,.spoiler-blur,[contenteditable="true"]';
+    var excluded = '.portable-infobox,.infobox,.toc,.navbox,.gallery,.wikia-gallery,.wikia-gallery-slideshow,.wikia-slideshow,.mtw-poll-archive,.mtw-lineage,table,pre,.references,.reflist,.mw-references-wrap,.mtw-rt-panel,.mtw-rt-filter,.mtw-rt-copybar,.mtw-rdisplay-panel,.mtw-rdisplay-display,.mtw-rdisplay-note,.mtw-reference-finder,.mtw-original-tools,.mtw-no-reader-tools,.mtw-no-reader-display,.spoiler,.spoilerblur,.spoiler-blur,[contenteditable="true"]';
     var prefs = readPrefs(), currentRoot, metricFrame;
     function normalPrefs(value) {
         value = value || {};
@@ -4244,9 +5030,9 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     }
     function apply(root) {
         // Remove this tool's overrides before measuring inherited font sizes.
-        root.querySelectorAll('.mtw-rx-sized,.mtw-rx-relaxed').forEach(function (n) {
-            n.classList.remove('mtw-rx-sized', 'mtw-rx-relaxed');
-            n.style.removeProperty('--mtw-rx-size');
+        root.querySelectorAll('.mtw-rdisplay-sized,.mtw-rdisplay-relaxed').forEach(function (n) {
+            n.classList.remove('mtw-rdisplay-sized', 'mtw-rdisplay-relaxed');
+            n.style.removeProperty('--mtw-rdisplay-size');
             delete n.dataset.mtwRxBase;
         });
         if (prefs.size === 100 && !prefs.relaxed) { return; }
@@ -4258,35 +5044,35 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
             var size = sizes[index];
             if (isFinite(size) && size > 0) {
                 n.dataset.mtwRxBase = String(size);
-                n.style.setProperty('--mtw-rx-size', String(size * prefs.size / 100) + 'px');
-                n.classList.add('mtw-rx-sized');
+                n.style.setProperty('--mtw-rdisplay-size', String(size * prefs.size / 100) + 'px');
+                n.classList.add('mtw-rdisplay-sized');
             }
-            if (prefs.relaxed) { n.classList.add('mtw-rx-relaxed'); }
+            if (prefs.relaxed) { n.classList.add('mtw-rdisplay-relaxed'); }
         });
     }
     function installStyles() {
-        if (document.getElementById('mtw-rx-styles')) { return; }
-        var style = make('style'); style.id = 'mtw-rx-styles';
-        style.textContent = '.mtw-rx-panel{margin:0 0 18px;padding:0;border:1px solid #69404e;border-radius:8px;background:#1b1319;color:#eee7e9;clear:both;box-sizing:border-box;max-width:100%}.mtw-rx-panel>summary{padding:11px 14px;cursor:pointer;color:#e9c68b;font:700 14px/1.5 Arial,sans-serif}.mtw-rx-panel>.mtw-rx-body{padding:0 14px 12px}.mtw-rx-display{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid #69404e;margin-top:10px;padding-top:10px;font:14px/1.5 Arial,sans-serif}.mtw-rx-display label{display:flex;align-items:center;gap:6px}.mtw-rx-select,.mtw-rx-reset{font:inherit;min-height:44px;padding:6px 9px;background:#392333;color:#f9eaf3;border:1px solid #916378;border-radius:5px;max-width:100%}.mtw-rx-reset{cursor:pointer}.mtw-rx-display :focus-visible{outline:2px solid #d4a9ff;outline-offset:3px}.mtw-rx-note{font:12px/1.5 Arial,sans-serif;color:#d1bac6;margin:6px 0}.mtw-rx-note:empty{display:none}.mw-parser-output .mtw-rx-sized{font-size:var(--mtw-rx-size)!important}.mw-parser-output .mtw-rx-relaxed{line-height:1.9!important}:is(.ve-activated,.ve-active) :is(.mtw-rx-panel,.mtw-rx-display,.mtw-rx-note){display:none!important}@media print{.mtw-rx-panel,.mtw-rx-display,.mtw-rx-note{display:none!important}}';
+        if (document.getElementById('mtw-rdisplay-styles')) { return; }
+        var style = make('style'); style.id = 'mtw-rdisplay-styles';
+        style.textContent = '.mtw-rdisplay-panel{margin:0 0 18px;padding:0;border:1px solid #69404e;border-radius:8px;background:#1b1319;color:#eee7e9;clear:both;box-sizing:border-box;max-width:100%}.mtw-rdisplay-panel>summary{padding:11px 14px;cursor:pointer;color:#e9c68b;font:700 14px/1.5 Arial,sans-serif}.mtw-rdisplay-panel>.mtw-rdisplay-body{padding:0 14px 12px}.mtw-rdisplay-display{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid #69404e;margin-top:10px;padding-top:10px;font:14px/1.5 Arial,sans-serif}.mtw-rdisplay-display label{display:flex;align-items:center;gap:6px}.mtw-rdisplay-select,.mtw-rdisplay-reset{font:inherit;min-height:44px;padding:6px 9px;background:#392333;color:#f9eaf3;border:1px solid #916378;border-radius:5px;max-width:100%}.mtw-rdisplay-reset{cursor:pointer}.mtw-rdisplay-display :focus-visible{outline:2px solid #d4a9ff;outline-offset:3px}.mtw-rdisplay-note{font:12px/1.5 Arial,sans-serif;color:#d1bac6;margin:6px 0}.mtw-rdisplay-note:empty{display:none}.mw-parser-output .mtw-rdisplay-sized{font-size:var(--mtw-rdisplay-size)!important}.mw-parser-output .mtw-rdisplay-relaxed{line-height:1.9!important}:is(.ve-activated,.ve-active) :is(.mtw-rdisplay-panel,.mtw-rdisplay-display,.mtw-rdisplay-note){display:none!important}@media print{.mtw-rdisplay-panel,.mtw-rdisplay-display,.mtw-rdisplay-note{display:none!important}}';
         document.head.appendChild(style);
     }
     function updateMetric(root) {
-        var metric = root.querySelector('.mtw-rx-time');
+        var metric = root.querySelector('.mtw-rdisplay-time');
         if (!metric || !metric.closest('details[open]')) { return; }
         var count = wordCount(root);
         metric.textContent = count ? 'Approx. ' + Math.max(1, Math.ceil(count / 220)) + ' min read · visible article text' : '';
     }
     function scheduleMetric() {
-        if (metricFrame || !currentRoot || !currentRoot.querySelector('.mtw-rt-panel[open],.mtw-rx-panel[open]')) { return; }
+        if (metricFrame || !currentRoot || !currentRoot.querySelector('.mtw-rt-panel[open],.mtw-rdisplay-panel[open]')) { return; }
         metricFrame = requestAnimationFrame(function () {
             metricFrame = null;
             if (currentRoot && currentRoot.isConnected) { updateMetric(currentRoot); }
         });
     }
     function displayControls(root, container) {
-        var controls = make('div', 'mtw-rx-display mtw-no-preview');
+        var controls = make('div', 'mtw-rdisplay-display mtw-no-preview');
         var label = make('label', '', 'Text size');
-        var select = make('select', 'mtw-rx-select');
+        var select = make('select', 'mtw-rdisplay-select');
         [100, 110, 120, 130].forEach(function (size) {
             var option = make('option', '', size === 100 ? 'Original' : size + '%');
             option.value = String(size); select.appendChild(option);
@@ -4295,8 +5081,8 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         var spacingLabel = make('label', '', 'Relaxed spacing');
         var spacing = make('input'); spacing.type = 'checkbox'; spacing.checked = prefs.relaxed;
         spacingLabel.insertBefore(spacing, spacingLabel.firstChild); controls.appendChild(spacingLabel);
-        var reset = make('button', 'mtw-rx-reset', 'Reset'); reset.type = 'button'; controls.appendChild(reset);
-        var status = make('p', 'mtw-rx-note'); status.setAttribute('role', 'status');
+        var reset = make('button', 'mtw-rdisplay-reset', 'Reset'); reset.type = 'button'; controls.appendChild(reset);
+        var status = make('p', 'mtw-rdisplay-note'); status.setAttribute('role', 'status');
         controls.appendChild(status); container.appendChild(controls);
         function change() {
             if (!eligible()) { return; }
@@ -4312,24 +5098,24 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         var root = document.querySelector('.page-content .mw-parser-output') || document.querySelector('.mw-parser-output');
         if (!root || root.classList.contains('mtw-no-reader-tools') || root.querySelector('.mtw-no-reader-tools')) { return; }
         currentRoot = root;
-        var container = root.querySelector('.mtw-rt-panel .mtw-rt-body') || root.querySelector('.mtw-rx-panel .mtw-rx-body');
+        var container = root.querySelector('.mtw-rt-panel .mtw-rt-body') || root.querySelector('.mtw-rdisplay-panel .mtw-rdisplay-body');
         if (container && container.classList.contains('mtw-rt-body')) {
-            var previous = root.querySelector('.mtw-rx-panel');
+            var previous = root.querySelector('.mtw-rdisplay-panel');
             if (previous) { previous.remove(); }
         }
         if (!container) {
-            var panel = make('details', 'mtw-rx-panel mtw-no-preview');
+            var panel = make('details', 'mtw-rdisplay-panel mtw-no-preview');
             panel.appendChild(make('summary', '', 'Reader tools'));
-            container = make('div', 'mtw-rx-body'); panel.appendChild(container); root.insertBefore(panel, root.firstChild);
+            container = make('div', 'mtw-rdisplay-body'); panel.appendChild(container); root.insertBefore(panel, root.firstChild);
         }
         installStyles();
         if (config.readingTime !== false) {
-            var metric = container.querySelector('.mtw-rx-time');
-            if (!metric) { metric = make('p', 'mtw-rx-time mtw-rx-note'); container.insertBefore(metric, container.firstChild); }
+            var metric = container.querySelector('.mtw-rdisplay-time');
+            if (!metric) { metric = make('p', 'mtw-rdisplay-time mtw-rdisplay-note'); container.insertBefore(metric, container.firstChild); }
             scheduleMetric();
         }
         if (config.displayControls !== false) {
-            if (!container.querySelector('.mtw-rx-display')) { displayControls(root, container); }
+            if (!container.querySelector('.mtw-rdisplay-display')) { displayControls(root, container); }
             apply(root);
         }
         if (!root.dataset.mtwRxEvents) {
@@ -4349,7 +5135,7 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
     window.addEventListener('storage', function (event) {
         if ((event.key !== key && event.key !== null) || config.displayControls === false || !eligible() || !currentRoot || !currentRoot.isConnected) { return; }
         prefs = readPrefs();
-        var controls = currentRoot.querySelector('.mtw-rx-display');
+        var controls = currentRoot.querySelector('.mtw-rdisplay-display');
         if (controls) {
             controls.querySelector('select').value = String(prefs.size);
             controls.querySelector('input[type="checkbox"]').checked = prefs.relaxed;
@@ -4701,6 +5487,14 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
             root.matches('.mtw-no-reader-tools') || root.querySelector('.mtw-no-reader-tools')) { return; }
         target = archiveDestination(target);
         var changed = false, containers = [];
+        // [MTW-JS-026] Clear the atlas search before opening a hidden destination.
+        // The relationship module does not install a competing hashchange handler.
+        var relationshipAtlas = target.closest('#relationship-atlas.mtw-rx');
+        if (relationshipAtlas && relationshipAtlas.classList.contains('mtw-rx-enhanced')) {
+            var filtered = relationshipAtlas.classList.contains('mtw-rx-searching');
+            relationshipAtlas.dispatchEvent(new CustomEvent('mtw:relationships-reveal'));
+            changed = filtered;
+        }
         for (var p = target; p && p !== root; p = p.parentElement) { containers.push(p); }
         containers.reverse().forEach(function (parent) {
             if (parent.matches('details:not([open])')) { parent.open = true; changed = true; }
@@ -4984,3 +5778,447 @@ window.MTWExtraReaderConfig = window.MTWExtraReaderConfig || {
         }
     });
 }(window.mw, window.jQuery));
+
+/* ============================================================================
+ * [MTW-JS-026] VICTOR ELDERBLOOD — RELATIONSHIP ATLAS (MTW-114 v2)
+ * Existing native collapsibles own their state. MTW-JS-023 owns all URL anchors.
+ * Search and collapse-all are scoped to #relationship-atlas.mtw-rx.
+ * Disable with MTWPageToolsConfig.relationshipSearch = false.
+ * ============================================================================ */
+(function (window, document, mw) {
+    'use strict';
+    if (!mw || !mw.config || !mw.hook || window.__mtwRelationshipAtlasV2Loaded) { return; }
+    window.__mtwRelationshipAtlasV2Loaded = true;
+    var selector = '#relationship-atlas.mtw-rx';
+    var mounted = new WeakMap(), retryTimer = 0, pendingAtlas = null, tries = 0;
+
+    function eligible() {
+        var params = new URLSearchParams(location.search);
+        return mw.config.get('wgAction') === 'view' && document.body &&
+            !document.body.closest('.ve-activated,.ve-active') &&
+            !document.documentElement.matches('.ve-activated,.ve-active') &&
+            !params.has('diff') && !params.has('oldid') && !params.has('veaction') &&
+            (window.MTWPageToolsConfig || {}).relationshipSearch !== false;
+    }
+    function child(parent, className) {
+        return Array.prototype.find.call(parent.children, function (n) {
+            return n.classList.contains(className);
+        });
+    }
+    function ownToggle(fold) {
+        var head = child(fold, 'mtw-rx-head');
+        var direct = child(fold, 'mw-collapsible-toggle');
+        var toggle = direct || (head && Array.prototype.find.call(head.querySelectorAll('.mw-collapsible-toggle'), function (n) {
+            return n.closest('.mw-collapsible') === fold;
+        }));
+        return toggle || null;
+    }
+    function isOpen(fold) { return !fold.classList.contains('mw-collapsed'); }
+    function setOpen(fold, open) {
+        if (isOpen(fold) === open) { return; }
+        var widget = window.jQuery && window.jQuery(fold).data('mw-collapsible');
+        var method = open ? 'expand' : 'collapse';
+        if (widget && typeof widget[method] === 'function') {
+            widget[method]();
+            return;
+        }
+        var toggle = ownToggle(fold);
+        if (toggle) { (toggle.querySelector('a,button') || toggle).click(); }
+    }
+    function foldText(text) {
+        text = String(text || '').toLowerCase();
+        if (text.normalize) { text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+        return text.replace(/[\s_\-–—.,:;()'’]+/g, ' ').trim();
+    }
+    function cleanText(node) {
+        if (!node) { return ''; }
+        var copy = node.cloneNode(true);
+        copy.querySelectorAll('button,.mw-editsection,.mtw-section-link,.mtw-rt-bookmark,.mw-collapsible-toggle,sup.reference,script,style').forEach(function (n) { n.remove(); });
+        return copy.textContent.replace(/\s+/g, ' ').trim();
+    }
+    function headerText(fold) {
+        var head = child(fold, 'mtw-rx-head');
+        return cleanText(head && head.querySelector('.mtw-rx-card-copy'));
+    }
+    function element(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text) { node.textContent = text; }
+        return node;
+    }
+    function mount(atlas, index, folds) {
+        var entries = folds.filter(function (n) { return n.classList.contains('mtw-rx-entry'); });
+        var groups = folds.filter(function (n) { return n.classList.contains('mtw-rx-group'); });
+        var sections = folds.filter(function (n) { return n.classList.contains('mtw-rx-section'); });
+        var stale = index.querySelector('.mtw-rx-toolbar');
+        if (stale) { stale.remove(); }
+        atlas.classList.remove('mtw-rx-searching');
+        folds.forEach(function (fold) { fold.classList.remove('mtw-rx-filtered'); });
+        var toolbar = element('div', 'mtw-rx-toolbar mtw-no-preview');
+        toolbar.setAttribute('role', 'group');
+        toolbar.setAttribute('aria-label', 'Relationship archive controls');
+        var search = element('input', 'mtw-rx-search');
+        search.type = 'search'; search.maxLength = 180;
+        search.placeholder = 'Find a character, family or faction…';
+        search.setAttribute('aria-label', 'Search relationship names, bonds and groups');
+        var reset = element('button', 'mtw-rx-tool', 'Clear search');
+        var collapse = element('button', 'mtw-rx-tool', 'Collapse all');
+        reset.type = collapse.type = 'button';
+        var result = element('div', 'mtw-rx-results');
+        result.setAttribute('role', 'status');
+        [search, reset, collapse, result].forEach(function (node) { toolbar.appendChild(node); });
+        index.insertBefore(toolbar, index.querySelector('.mtw-rx-section-grid'));
+        var saved = null, frame = 0;
+        var defaultMessage = entries.length + ' profile entries · search by name, relationship or group';
+        result.textContent = defaultMessage;
+        var sectionKeys = new Map();
+        sections.forEach(function (section) { sectionKeys.set(section, foldText(headerText(section))); });
+        var groupKeys = new Map();
+        groups.forEach(function (group) { groupKeys.set(group, foldText(headerText(group))); });
+        var records = entries.map(function (entry) {
+            var group = entry.parentElement.closest('.mtw-rx-group');
+            var section = entry.parentElement.closest('.mtw-rx-section');
+            var name = entry.querySelector('.mtw-rx-profile-name');
+            var facts = Array.prototype.map.call(entry.querySelectorAll('.mtw-rx-facts,.mtw-rx-fact'), cleanText).join(' ');
+            return {entry: entry, group: group, section: section, key: foldText([
+                headerText(entry), cleanText(name), facts, groupKeys.get(group) || '', sectionKeys.get(section) || ''
+            ].join(' '))};
+        });
+        function cancelPending() { if (frame) { window.cancelAnimationFrame(frame); frame = 0; } }
+        function clearFilter(restore) {
+            folds.forEach(function (fold) { fold.classList.remove('mtw-rx-filtered'); });
+            atlas.classList.remove('mtw-rx-searching');
+            if (saved && restore) {
+                folds.slice().reverse().forEach(function (fold) { if (!saved.get(fold)) { setOpen(fold, false); } });
+                folds.forEach(function (fold) { if (saved.get(fold)) { setOpen(fold, true); } });
+            }
+            saved = null;
+            result.textContent = defaultMessage;
+        }
+        function applyFilter() {
+            if (!eligible() || !atlas.isConnected) { return; }
+            var query = foldText(search.value);
+            if (!query) { clearFilter(true); return; }
+            if (!saved) {
+                saved = new Map();
+                folds.forEach(function (fold) { saved.set(fold, isOpen(fold)); });
+            }
+            atlas.classList.add('mtw-rx-searching');
+            var words = query.split(' '), matchingGroups = new Set(), matchingSections = new Set();
+            var count = 0, topics = 0;
+            function matches(key) { return words.every(function (word) { return key.indexOf(word) !== -1; }); }
+            records.forEach(function (record) {
+                var match = matches(record.key);
+                record.entry.classList.toggle('mtw-rx-filtered', !match);
+                if (match) {
+                    count++;
+                    if (record.group) { matchingGroups.add(record.group); }
+                    if (record.section) { matchingSections.add(record.section); }
+                }
+            });
+            sections.forEach(function (section) {
+                var topic = !section.querySelector('.mtw-rx-entry') && matches(sectionKeys.get(section));
+                var match = matchingSections.has(section) || topic;
+                section.classList.toggle('mtw-rx-filtered', !match);
+                if (match) { setOpen(section, true); }
+                if (topic) { topics++; }
+            });
+            groups.forEach(function (group) {
+                var match = matchingGroups.has(group);
+                group.classList.toggle('mtw-rx-filtered', !match);
+                if (match) { setOpen(group, true); }
+            });
+            result.textContent = count || topics ? count + ' matching profile ' + (count === 1 ? 'entry' : 'entries') +
+                (topics ? ' · ' + topics + ' matching ' + (topics === 1 ? 'topic' : 'topics') : '') :
+                'No matching profiles. Try a shorter name or a different spelling.';
+        }
+        search.addEventListener('input', function () {
+            cancelPending();
+            frame = window.requestAnimationFrame(function () { frame = 0; applyFilter(); });
+        });
+        reset.addEventListener('click', function () {
+            cancelPending(); search.value = ''; clearFilter(true); search.focus();
+        });
+        collapse.addEventListener('click', function () {
+            cancelPending(); search.value = ''; clearFilter(false);
+            folds.slice().reverse().forEach(function (fold) { setOpen(fold, false); });
+            index.scrollIntoView({block: 'start', behavior: 'auto'});
+        });
+        function onHeaderClick(event) {
+            if (!eligible() || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+                !event.target.closest || event.target.closest('a,button,input,select,textarea,label,.mw-collapsible-toggle,.mw-editsection,[role="button"]')) { return; }
+            var head = event.target.closest('.mtw-rx-head');
+            if (!head || !atlas.contains(head)) { return; }
+            var fold = head.parentElement;
+            if (fold.classList.contains('mtw-rx-fold')) { setOpen(fold, !isOpen(fold)); }
+        }
+        function onReveal() {
+            // MTW-JS-023 calls this BEFORE it opens the destination's native folds.
+            // Do not restore the saved collapse states while recovering a reference.
+            cancelPending();
+            if (saved || search.value) { search.value = ''; clearFilter(false); }
+        }
+        atlas.addEventListener('click', onHeaderClick);
+        atlas.addEventListener('mtw:relationships-reveal', onReveal);
+        atlas.classList.add('mtw-rx-enhanced');
+        mounted.set(atlas, {toolbar: toolbar, folds: folds, dispose: function () {
+            cancelPending(); clearFilter(false);
+            atlas.classList.remove('mtw-rx-enhanced');
+            atlas.removeEventListener('click', onHeaderClick);
+            atlas.removeEventListener('mtw:relationships-reveal', onReveal);
+            toolbar.remove(); mounted.delete(atlas);
+        }});
+    }
+    function refresh() {
+        if (!eligible()) { return; }
+        var atlas = document.querySelector(selector);
+        if (!atlas) { return; }
+        var index = atlas.querySelector('.mtw-rx-index');
+        if (!index) { return; }
+        var folds = Array.from(atlas.querySelectorAll('.mtw-rx-fold'));
+        if (!folds.length) { return; }
+        var previous = mounted.get(atlas);
+        if (previous) {
+            if (atlas.contains(previous.toolbar) && folds.length === previous.folds.length && folds.every(function (fold, i) { return fold === previous.folds[i]; })) { return; }
+            previous.dispose();
+        }
+        // Avoid binding duplicate widgets. Native Fandom must initialize every fold.
+        if (!folds.every(function (fold) { return !!ownToggle(fold); })) {
+            if (pendingAtlas !== atlas) { pendingAtlas = atlas; tries = 0; }
+            if (!retryTimer && tries < 30) {
+                tries++;
+                retryTimer = window.setTimeout(function () { retryTimer = 0; refresh(); }, 150);
+            }
+            return;
+        }
+        if (retryTimer) { window.clearTimeout(retryTimer); retryTimer = 0; }
+        pendingAtlas = null; tries = 0;
+        mount(atlas, index, folds);
+    }
+    // Fandom content hooks can run repeatedly (including on a small popup fragment).
+    mw.hook('wikipage.content').add(refresh);
+    mw.hook('wikipage.collapsibleContent').add(refresh);
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', refresh, {once: true}); }
+    else { refresh(); }
+}(window, document, window.mw));
+
+/* ============================================================================
+ * [MTW-JS-028] Discord community — public presence directory
+ * Uses Discord's documented unauthenticated widget.json and invite-count APIs.
+ * No bot token, private channels, activity history, external proxy or wiki writes.
+ * Default: 90-second refresh while visible; six public member cards per page.
+ * Set window.MTWPageToolsConfig.discordPresence = false before loading to opt out.
+ * Companion: Template:Discord V2 and MTW-124 in Common.css.
+ * ============================================================================ */
+(function (mw) {
+    'use strict';
+    if (!mw || !mw.config || window.__mtwDiscordPresenceV2) { return; }
+    window.__mtwDiscordPresenceV2 = true;
+    var GUILD = '647271138925477898';
+    var PRIMARY = 'cwQdRraTMy';
+    var LEGACY = '4FETZAf';
+    var API = 'https://discord.com/api/v10/';
+    var INTERVAL = 90000, PAGE_SIZE = 6;
+    var current = null;
+    function canRead() {
+        var params = new URLSearchParams(location.search);
+        return (window.MTWPageToolsConfig || {}).discordPresence !== false &&
+            mw.config.get('wgAction') === 'view' && Number(mw.config.get('wgNamespaceNumber')) === 0 &&
+            document.body && !document.body.closest('.ve-activated,.ve-active') &&
+            !params.has('diff') && !params.has('veaction') && !params.has('oldid');
+    }
+    function make(tag, cls, text) {
+        var n = document.createElement(tag);
+        if (cls) { n.className = cls; }
+        if (text !== undefined) { n.textContent = text; }
+        return n;
+    }
+    function control(text, label) {
+        var b = make('button', 'mtwd-control', text);
+        b.type = 'button'; b.setAttribute('aria-label', label);
+        return b;
+    }
+    function count(n) { return typeof n === 'number' && isFinite(n) && n >= 0 && Math.floor(n) === n ? n : null; }
+    function formatted(n) { return n === null ? '—' : n.toLocaleString('en-US'); }
+    function safeInvite(raw) {
+        if (typeof raw !== 'string') { return null; }
+        try {
+            var u = new URL(raw);
+            if (u.protocol !== 'https:' || u.username || u.password || u.port) { return null; }
+            var m = u.hostname === 'discord.gg' ? /^\/([A-Za-z0-9-]{2,40})\/?$/.exec(u.pathname) :
+                u.hostname === 'discord.com' ? /^\/invite\/([A-Za-z0-9-]{2,40})\/?$/.exec(u.pathname) : null;
+            return m ? 'https://discord.gg/' + m[1] : null;
+        } catch (ignore) { return null; }
+    }
+    function safeAvatar(raw) {
+        if (typeof raw !== 'string') { return null; }
+        try {
+            var u = new URL(raw);
+            if (u.protocol !== 'https:' || u.username || u.password || u.port ||
+                ['cdn.discordapp.com','media.discordapp.net'].indexOf(u.hostname) === -1 ||
+                !/^\/(widget-avatars\/|embed\/avatars\/)/.test(u.pathname)) { return null; }
+            return u.href;
+        } catch (ignore) { return null; }
+    }
+    function getJSON(path, signal) {
+        return Promise.resolve().then(function () {
+            return window.fetch(API + path, {method:'GET', credentials:'omit', mode:'cors', redirect:'error', referrerPolicy:'no-referrer', signal:signal});
+        }).then(function (r) {
+            var retry = r.headers && Number(r.headers.get('Retry-After')) || 0;
+            if (!r.ok) { return {ok:false,status:r.status,retry:retry}; }
+            return r.json().then(function (data) { return {ok:true,data:data}; });
+        }).catch(function () { return {ok:false,status:0,retry:0}; });
+    }
+    function parseWidget(result) {
+        var d = result.ok && result.data;
+        if (!d || String(d.id) !== GUILD || count(d.presence_count) === null) { return null; }
+        var members = Array.isArray(d.members) ? d.members.slice(0,100).filter(function (m) {
+            return m && typeof m.username === 'string' && m.username.trim() && m.status !== 'offline' && m.status !== 'invisible';
+        }).map(function (m) {
+            return {name:m.username.trim().slice(0,100),presence:['online','idle','dnd'].indexOf(m.status) !== -1 ? m.status : 'unknown',avatar:safeAvatar(m.avatar_url)};
+        }) : [];
+        return {name:typeof d.name === 'string' ? d.name.slice(0,100) : '', online:count(d.presence_count), members:members, invite:safeInvite(d.instant_invite)};
+    }
+    function parseInvite(result, code) {
+        var d = result.ok && result.data;
+        if (!d || !d.guild || String(d.guild.id) !== GUILD) { return null; }
+        return {name:typeof d.guild.name === 'string' ? d.guild.name.slice(0,100) : '', online:count(d.approximate_presence_count), total:count(d.approximate_member_count), url:'https://discord.gg/' + code};
+    }
+    function install(root) {
+        var field = function (name) { return root.querySelector('[data-mtw-discord-' + name + ']'); };
+        var name = field('name'), online = field('online'), onlineLabel = field('online-label'), total = field('total');
+        var state = field('state'), indicator = field('indicator'), status = field('status'), roster = field('roster'), controls = field('controls');
+        var joinHost = field('join'), join = joinHost && joinHost.querySelector('a[href]');
+        if (!name || !online || !onlineLabel || !total || !state || !indicator || !status || !roster || !controls || !join) { return null; }
+        var originalJoin = join.getAttribute('href'), originalName = name.textContent;
+        var refreshButton = control('↻ Refresh','Refresh Discord presence');
+        var list = make('ul','mtwd-member-list'), note = make('div','mtwd-roster-note');
+        var pager = make('div','mtwd-pager'), prev = control('‹ Prev','Previous online members'), next = control('Next ›','Next online members');
+        var label = make('span','mtwd-page-label');
+        pager.append(prev,label,next); roster.replaceChildren(list,note,pager); controls.replaceChildren(refreshButton);
+        roster.hidden = true;
+        var snapshot = null, page = 0, busy = false, disposed = false, visible = !window.IntersectionObserver;
+        var timer = null, timeout = null, controller = null, observer = null, lastAttempt = 0, retryAt = 0;
+        function isVisible() { return !document.hidden && visible && root.isConnected && canRead(); }
+        function setStatus(mode, title, text) {
+            indicator.setAttribute('data-state',mode); state.textContent = title;
+            if (status.textContent !== text) { status.textContent = text; }
+        }
+        function setJoin(url, invalid) {
+            if (invalid && !url) { join.removeAttribute('href'); join.setAttribute('aria-disabled','true'); join.textContent = 'Invite unavailable'; return; }
+            join.setAttribute('href',url || originalJoin); join.removeAttribute('aria-disabled'); join.textContent = 'Join the Discord';
+        }
+        function renderMembers(members, widgetAvailable) {
+            var maxPage = Math.max(0,Math.ceil(members.length/PAGE_SIZE)-1);
+            page = Math.min(page,maxPage);
+            list.replaceChildren();
+            var labels = {online:'Online',idle:'Idle',dnd:'Do not disturb',unknown:'Presence not supplied'};
+            members.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).forEach(function (m) {
+                var li = make('li','mtwd-member'); li.setAttribute('data-presence',m.presence);
+                var avatar = make('span','mtwd-avatar',Array.from(m.name)[0] || '?'); avatar.setAttribute('aria-hidden','true');
+                if (m.avatar) {
+                    var img = make('img'); img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+                    img.addEventListener('error',function () { img.remove(); },{once:true}); img.src = m.avatar; avatar.appendChild(img);
+                }
+                var copy = make('div','mtwd-member-copy'); copy.append(make('div','mtwd-member-name',m.name),make('div','mtwd-member-state',labels[m.presence]));
+                li.append(avatar,copy); list.appendChild(li);
+            });
+            roster.hidden = !widgetAvailable && !members.length;
+            note.textContent = members.length ? 'Public widget sample: ' + members.length + ' visible members. Discord exposes at most 100; this is not the complete server roster.' : 'No member names were returned by the public widget.';
+            pager.hidden = members.length <= PAGE_SIZE;
+            prev.disabled = page === 0; next.disabled = page >= maxPage;
+            label.textContent = members.length ? (page*PAGE_SIZE+1) + '–' + Math.min((page+1)*PAGE_SIZE,members.length) + ' / ' + members.length : '';
+        }
+        function render(data) {
+            root.classList.add('mtwd-has-data'); name.textContent = data.name || originalName;
+            online.textContent = formatted(data.online); total.textContent = formatted(data.total);
+            onlineLabel.textContent = data.approx ? 'Online (approx.)' : 'Online';
+            renderMembers(data.members,data.widgetAvailable);
+            setJoin(data.invite,data.invalidInvite);
+        }
+        function schedule(delay) {
+            clearTimeout(timer); timer = null;
+            if (disposed || !isVisible()) { return; }
+            timer = setTimeout(function () { refresh(false); },Math.max(0,delay,retryAt-Date.now()));
+        }
+        function refresh(manual) {
+            if (disposed || busy || (!manual && !isVisible()) || !canRead()) { return; }
+            if (Date.now() < retryAt) { schedule(retryAt-Date.now()); return; }
+            busy = true; lastAttempt = Date.now(); refreshButton.disabled = true; refreshButton.textContent = 'Refreshing…';
+            if (!snapshot) { setStatus('loading','Connecting','Requesting public server presence from Discord…'); }
+            controller = new AbortController(); var active = controller;
+            timeout = setTimeout(function () { active.abort(); },12000);
+            var widgetRequest = getJSON('guilds/' + GUILD + '/widget.json',active.signal);
+            var inviteRequest = getJSON('invites/' + PRIMARY + '?with_counts=true',active.signal).then(function (r) {
+                var valid = parseInvite(r,PRIMARY);
+                // Only try the alternate supplied code after an explicit invalid/mismatched result.
+                if (!valid && (r.status === 404 || r.ok)) {
+                    return getJSON('invites/' + LEGACY + '?with_counts=true',active.signal).then(function (old) {
+                        return {data:parseInvite(old,LEGACY),invalid:true,rate:old.status === 429 ? old.retry || 120 : 0};
+                    });
+                }
+                return {data:valid,invalid:false,rate:r.status === 429 ? r.retry || 120 : 0};
+            });
+            Promise.all([widgetRequest,inviteRequest]).then(function (results) {
+                if (disposed || controller !== active) { return; }
+                var w = parseWidget(results[0]), i = results[1].data;
+                var rate = Math.max(results[0].status === 429 ? results[0].retry || 120 : 0,results[1].rate);
+                if (rate) { retryAt = Date.now() + Math.max(90,rate)*1000; }
+                if (w || i) {
+                    snapshot = {name:w && w.name || i && i.name || originalName,
+                        online:w ? w.online : i.online, total:i ? i.total : null,
+                        approx:!w, members:w ? w.members : [], widgetAvailable:!!w,
+                        invite:i && i.url || w && w.invite || null, invalidInvite:results[1].invalid,
+                        at:new Date()};
+                    render(snapshot);
+                    var time = snapshot.at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+                    setStatus(w ? 'fresh' : 'partial',w ? 'Updated' : 'Counts only',
+                        w ? 'Checked ' + time + ' · Refreshes every 90 seconds while visible.' : 'Checked ' + time + ' · Invite counts only. Enable the server widget or check browser access to display members.');
+                } else if (snapshot) {
+                    // Never present an old snapshot as current. Do not retain names after a failed widget refresh.
+                    snapshot.members = []; snapshot.widgetAvailable = false; render(snapshot);
+                    setStatus('stale','Not current','Last successful check: ' + snapshot.at.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) + '. Counts may be outdated; member list temporarily hidden.');
+                } else {
+                    root.classList.remove('mtwd-has-data'); online.textContent = total.textContent = '—'; roster.hidden = true;
+                    setJoin(null,results[1].invalid);
+                    var s = results[0].status;
+                    setStatus('unavailable','Unavailable',s === 403 || s === 404 ? 'The public widget is unavailable. Ask a server admin to enable it in Discord Server Settings. You can still use the join link if available.' : 'Discord data could not be loaded. Check the public widget link or retry; browser/network restrictions may prevent access.');
+                }
+            }).catch(function () {
+                if (!disposed) { roster.hidden = true; setStatus('unavailable','Unavailable','Discord data could not be displayed. Use the widget link or retry.'); }
+            }).then(function () {
+                if (disposed || controller !== active) { return; }
+                clearTimeout(timeout); timeout = null; controller = null; busy = false;
+                refreshButton.disabled = false; refreshButton.textContent = '↻ Refresh';
+                schedule(snapshot ? INTERVAL : 120000);
+            });
+        }
+        function resume() {
+            if (!isVisible()) { clearTimeout(timer); timer = null; return; }
+            if (!busy) { schedule(lastAttempt ? Math.max(0,INTERVAL-(Date.now()-lastAttempt)) : 0); }
+        }
+        function previous() { if (snapshot && page > 0) { page--; renderMembers(snapshot.members,snapshot.widgetAvailable); } }
+        function following() { if (snapshot && (page+1)*PAGE_SIZE < snapshot.members.length) { page++; renderMembers(snapshot.members,snapshot.widgetAvailable); } }
+        function manual() { refresh(true); }
+        prev.addEventListener('click',previous); next.addEventListener('click',following); refreshButton.addEventListener('click',manual);
+        document.addEventListener('visibilitychange',resume);
+        if (window.IntersectionObserver) { observer = new IntersectionObserver(function (entries) { visible = entries.some(function (e) { return e.isIntersecting; }); resume(); }); observer.observe(root); }
+        else { resume(); }
+        return {root:root,dispose:function () {
+            disposed = true; clearTimeout(timer); clearTimeout(timeout); if (controller) { controller.abort(); }
+            if (observer) { observer.disconnect(); } document.removeEventListener('visibilitychange',resume);
+            controls.replaceChildren(); roster.replaceChildren(); roster.hidden = false; root.classList.remove('mtwd-has-data');
+            name.textContent = originalName; online.textContent = total.textContent = '—'; onlineLabel.textContent = 'Online';
+            setJoin(originalJoin,false); setStatus('inactive','Not loaded','Online statistics and the public member list load when JavaScript is available.');
+        }};
+    }
+    function mount() {
+        var root = canRead() && document.querySelector('#mtw-discord-community.mtw-discord-v2[data-mtw-discord-guild="' + GUILD + '"]');
+        if (current && current.root === root && root.isConnected) { return; }
+        if (current) { current.dispose(); current = null; }
+        if (!root || !window.fetch || !window.AbortController) { return; }
+        try { current = install(root); } catch (e) { console.warn('[MTW Discord presence]',e); }
+    }
+    function start() { mount(); if (mw.hook) { mw.hook('wikipage.content').add(mount); } }
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded',start,{once:true}); } else { start(); }
+}(window.mw));

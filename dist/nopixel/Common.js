@@ -139,9 +139,11 @@ if (mw.config.get('wgUserGroups').indexOf('sysop') !== -1) {
 	var SKIP = ['Dixie Renee'];
 
 	function render($box, items) {
-		if (items.length < COUNT) return;
+		// Whole rows of four only, so a short result still shows something
+		var shown = Math.min(items.length, COUNT);
+		shown -= shown % 4;
 		$box.empty();
-		items.slice(0, COUNT).forEach(function (item) {
+		items.slice(0, shown).forEach(function (item) {
 			var href = mw.util.getUrl(item.title);
 			$('<div>').addClass('mp-portrait').append(
 				$('<a>').attr({ href: href, title: item.title }).append(
@@ -222,6 +224,79 @@ if (mw.config.get('wgUserGroups').indexOf('sysop') !== -1) {
 					render($box, items);
 				});
 			});
+		});
+	});
+})();
+
+/* Main page: Trending Groups (most viewed pages of each category) */
+(function () {
+	if (!mw.config.get('wgIsMainPage')) return;
+	var CACHE_KEY = 'np-mp-groups:';
+	var CACHE_HOURS = 3;
+	var COUNT = 4;
+	var SKIP = ['Grey Book'];
+
+	function render($box, items) {
+		$box.empty();
+		items.forEach(function (item) {
+			var href = mw.util.getUrl(item.title);
+			var label = item.title.replace(/ \([^)]*\)$/, '');
+			var $pic = item.thumb
+				? $('<a>').attr({ href: href, title: item.title }).append(
+					$('<img>').attr({ src: item.thumb, alt: item.title, loading: 'lazy', width: 90, height: 90 }))
+				: $('<div>').addClass('mp-card__nologo').append($('<a>').attr({ href: href, title: item.title }).text(label));
+			$('<div>').addClass('mp-card').append(
+				$pic,
+				$('<div>').addClass('mp-card__name').append($('<a>').attr({ href: href, title: item.title }).text(label))
+			).appendTo($box);
+		});
+	}
+
+	function load($box) {
+		var category = $box.attr('data-category');
+		try {
+			var cached = JSON.parse(localStorage.getItem(CACHE_KEY + category));
+			if (cached && Date.now() - cached.time < CACHE_HOURS * 3600000) return render($box, cached.items);
+		} catch (e) {}
+
+		/* Already sorted by popularity */
+		$.getJSON(mw.config.get('wgScriptPath') + '/api/v1/Articles/Top', {
+			namespaces: 0,
+			limit: 250,
+			category: category
+		}).then(function (res) {
+			var titles = res.items.map(function (page) { return page.title; }).filter(function (title) {
+				return title.indexOf('/') === -1 && SKIP.indexOf(title) === -1;
+			}).slice(0, 50);
+			return new mw.Api().get({
+				action: 'query',
+				titles: titles.join('|'),
+				prop: 'pageimages',
+				piprop: 'thumbnail',
+				pithumbsize: 200,
+				pilimit: 'max',
+				formatversion: 2
+			}).then(function (data) {
+				var thumbs = {};
+				data.query.pages.forEach(function (page) {
+					if (page.thumbnail) thumbs[page.title] = page.thumbnail.source;
+				});
+				var all = titles.map(function (title) { return { title: title, thumb: thumbs[title] }; });
+				/* Pages with a picture first; text cards only fill a gap */
+				var items = all.filter(function (item) { return item.thumb; })
+					.concat(all.filter(function (item) { return !item.thumb; }))
+					.slice(0, COUNT);
+				try {
+					localStorage.setItem(CACHE_KEY + category, JSON.stringify({ time: Date.now(), items: items }));
+				} catch (e) {}
+				render($box, items);
+			});
+		});
+	}
+
+	mw.loader.using(['mediawiki.api', 'mediawiki.util']).then(function () {
+		$(function () {
+			$('.mp-trend[data-category]').each(function () { load($(this)); });
 		});
 	});
 })();

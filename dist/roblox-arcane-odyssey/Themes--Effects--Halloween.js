@@ -20,9 +20,10 @@ $(function () {
         }
     };
     const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let settings = { enabled: true, frequency: 3, raven: true, pumpkin: true, bat: true, ghost: true, webs: true };
+    const controls = () => window.ThemeEffectsControls;
+    let settings = { enabled: true, frequency: 3, raven: true, pumpkin: true, bat: true, ghost: true, webs: true, fog: true };
     const WEB_TYPES = Object.keys(ASSETS.webs);
-    // Each job stores its spawn function and the minimum/maximum delay between spawns.
+    // Each job stores its spawn function and millisecond minimum/maximum delays.
     const JOBS = {
         raven: [spawnRaven, 1500, 6000], pumpkin: [spawnPumpkin, 30000, 50000],
         bat: [spawnBat, 1800, 5000], ghost: [spawnGhost, 18000, 36000], webs: [spawnRandomWeb, 2500, 6500]
@@ -30,8 +31,54 @@ $(function () {
     const timers = new Map();
     const pumpkinFrames = new Set();
     let effectsLayer = null;
+    // Return a random number within an inclusive range.
     const randomBetween = (min, max) => min + Math.random() * (max - min);
-    // Add an effect element to the shared layer, optionally assigning its image.
+    // Check whether two rectangles overlap.
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const clearTimer = (name) => { window.clearTimeout(timers.get(name)); timers.delete(name); };
+    // Start effects only while the theme is active and motion is allowed.
+    const syncEffects = () => document.body.classList.contains('theme-halloween') && settings.enabled && !REDUCED_MOTION.matches ? startEffects() : stopEffects();
+    // Remove an element after its animation ends.
+    const removeOnAnimationEnd = (element) => element && element.addEventListener('animationend', () => element.remove(), { once: true });
+
+    // Connect the controls and observe theme and motion changes.
+    function initialize() {
+        // Wait for the shared controls API when it loads after this script.
+        const connectControls = () => {
+            if (!window.ThemeEffectsControls) {
+                window.addEventListener('theme-effects-controls-ready', connectControls, { once: true });
+                return;
+            }
+            window.ThemeEffectsControls.create({
+                key: 'ao-wiki-halloween-effects',
+                title: 'Halloween',
+                themeClass: 'theme-halloween',
+                effects: [
+                    { id: 'halloweenGlow', label: 'Halloween glow', advanced: false, sharedKey: 'ao-wiki-halloween-glow', staticClass: 'hide-halloween-glow' },
+                    { id: 'raven', label: 'Ravens', delayRange: (_, frequency) => controls().frequencyRange([1500, 6000], frequency) },
+                    { id: 'pumpkin', label: 'Pumpkins', delayRange: (_, frequency) => controls().frequencyRange([30000, 50000], frequency) },
+                    { id: 'bat', label: 'Bats', delayRange: (_, frequency) => controls().frequencyRange([1800, 5000], frequency) },
+                    { id: 'ghost', label: 'Ghosts', delayRange: (_, frequency) => controls().frequencyRange([18000, 36000], frequency) },
+                    { id: 'webs', label: 'Webs', delayRange: (_, frequency) => controls().frequencyRange([2500, 6500], frequency) },
+                    { id: 'fog', label: 'Fog', advanced: false }
+                ],
+                onChange: updateSettings
+            });
+            new MutationObserver(syncEffects).observe(document.body, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            REDUCED_MOTION.addEventListener('change', syncEffects);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && effectsLayer && settings.raven) {
+                    spawnRaven();
+                }
+            });
+        };
+        connectControls();
+    }
+
+    // Create and append an effect element to the shared layer.
     function addElement(className, image) {
         if (!effectsLayer) return null;
         const element = document.createElement('div');
@@ -40,8 +87,8 @@ $(function () {
         effectsLayer.appendChild(element);
         return element;
     }
-    const removeOnAnimationEnd = (element) => element && element.addEventListener('animationend', () => element.remove(), { once: true });
-    // Configure a flying effect ; CSS handles its animation after these values are set.
+
+    // Configure a flyer and let CSS animate it across the viewport.
     function createFlyer(type, top, duration, direction, size) {
         const flyer = addElement(`halloween-flyer halloween-${type}`);
         if (!flyer) return;
@@ -57,16 +104,21 @@ $(function () {
         } else flyer.style.backgroundImage = `url("${ASSETS[type]}")`;
         removeOnAnimationEnd(flyer);
     }
+
+    // Spawn a raven with randomized size, path, and flight duration.
     function spawnRaven() {
         const width = randomBetween(105, 185);
         createFlyer('raven', randomBetween(5, 78), randomBetween(5, 9),
             Math.random() < 0.5 ? 'leftToRight' : 'rightToLeft', { width, height: width * 0.625 });
     }
+
+    // Spawn a bat with randomized height and flight duration.
     function spawnBat() {
         createFlyer('bat', randomBetween(4, 84), randomBetween(0.8, 1.8),
             Math.random() < 0.5 ? 'leftToRight' : 'rightToLeft');
     }
-    // Move the pumpkin with requestAnimationFrame, bounce it three times, then let it leave the screen.
+
+    // Launch a pumpkin that bounces until it leaves the viewport.
     function spawnPumpkin() {
         const pumpkin = addElement('halloween-flyer halloween-pumpkin', ASSETS.pumpkin);
         if (!pumpkin) return;
@@ -81,6 +133,7 @@ $(function () {
         let previousTime = 0;
         let frameId;
         let exiting = false;
+        // Advance the pumpkin using elapsed time and bounce it at viewport edges.
         const move = (time) => {
             pumpkinFrames.delete(frameId);
             if (!effectsLayer || !effectsLayer.contains(pumpkin)) return;
@@ -110,6 +163,8 @@ $(function () {
         frameId = requestAnimationFrame(move);
         pumpkinFrames.add(frameId);
     }
+
+    // Place a ghost at a random position and remove it after its animation.
     function spawnGhost() {
         const ghost = addElement('halloween-ghost', ASSETS.ghost);
         if (!ghost) return;
@@ -117,8 +172,8 @@ $(function () {
         ghost.style.top = `${randomBetween(5, 55)}%`;
         removeOnAnimationEnd(ghost);
     }
-    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    // Place corner webs at the matching edge and try non-overlapping positions for the center web.
+
+    // Place a corner web at its edge or position the center web without overlap.
     function spawnWeb(type) {
         const web = addElement(`halloween-web halloween-web--${type}`, ASSETS.webs[type]);
         if (!web) return;
@@ -134,22 +189,25 @@ $(function () {
                 web.style.left = `${randomBetween(innerWidth * 0.2, Math.max(innerWidth * 0.2, innerWidth * 0.8 - width))}px`;
                 web.style.top = `${randomBetween(innerHeight * 0.2, Math.max(innerHeight * 0.2, innerHeight * 0.8 - height))}px`;
                 const rect = web.getBoundingClientRect();
-                if (![...effectsLayer.querySelectorAll('.halloween-web')].some((other) =>
+                if (!controls().hasExactDelay(settings, 'webs') &&
+                    Array.prototype.slice.call(effectsLayer.querySelectorAll('.halloween-web')).some((other) =>
                     other !== web && overlaps(rect, other.getBoundingClientRect()))) {
-                    placed = true;
-                    break;
+                    continue;
                 }
+                placed = true;
+                break;
             }
             if (!placed) return web.remove();
         }
         removeOnAnimationEnd(web);
     }
+
+    // Choose and spawn one of the available web types.
     function spawnRandomWeb() {
         spawnWeb(WEB_TYPES[Math.floor(Math.random() * WEB_TYPES.length)]);
     }
-    const scaleDelay = () => [2.2, 1.6, 1, 0.75, 0.55][settings.frequency - 1];
-    const clearTimer = (name) => { window.clearTimeout(timers.get(name)); timers.delete(name); };
-    // Run one effect after a random, frequency-adjusted delay, then schedule it again.
+
+    // Schedule the next spawn after a frequency-adjusted random delay.
     function schedule(name) {
         clearTimer(name);
         const [callback, min, max] = JOBS[name];
@@ -158,14 +216,17 @@ $(function () {
             timers.delete(name);
             if (!document.hidden) callback();
             schedule(name);
-        }, randomBetween(min, max) * scaleDelay()));
-    }
-    function syncFog() {
-        const fog = effectsLayer ? effectsLayer.querySelector('.halloween-fog') : null;
-        if (settings.webs && !fog) addElement('halloween-fog');
-        else if (!settings.webs && fog) fog.remove();
+        }, controls().effectDelay(settings, name, [min, max])));
     }
 
+    // Add or remove fog according to the fog setting.
+    function syncFog() {
+        const fog = effectsLayer ? effectsLayer.querySelector('.halloween-fog') : null;
+        if (settings.fog && !fog) addElement('halloween-fog');
+        else if (!settings.fog && fog) fog.remove();
+    }
+
+    // Remove an effect's elements and cancel its animation frames.
     function clearEffect(name) {
         if (effectsLayer) {
             effectsLayer.querySelectorAll(`.halloween-${name === 'webs' ? 'web' : name}`).forEach((element) => element.remove());
@@ -175,7 +236,8 @@ $(function () {
             pumpkinFrames.clear();
         }
     }
-    // Stop every timer and animation frame before removing the shared effect layer.
+
+    // Stop timers and frames, then remove the shared effects layer.
     function stopEffects() {
         timers.forEach((timer) => clearTimeout(timer));
         timers.clear();
@@ -184,6 +246,8 @@ $(function () {
         if (effectsLayer) effectsLayer.remove();
         effectsLayer = null;
     }
+
+    // Create the shared layer and start enabled effects.
     function startEffects() {
         if (effectsLayer || !settings.enabled || REDUCED_MOTION.matches) return;
         effectsLayer = document.createElement('div');
@@ -193,9 +257,8 @@ $(function () {
         if (settings.pumpkin) spawnPumpkin();
         Object.keys(JOBS).forEach((name) => schedule(name));
     }
-    // Only show animations while the Halloween theme is active and motion is allowed.
-    const syncEffects = () => document.body.classList.contains('theme-halloween') && settings.enabled && !REDUCED_MOTION.matches ? startEffects() : stopEffects();
-    // Apply changes from the settings panel without restarting unrelated effects.
+    
+    // Apply settings changes without restarting unrelated effects.
     function updateSettings(next, changed) {
         settings = next;
         if (changed === 'initial' || changed === 'enabled') return syncEffects();
@@ -203,7 +266,20 @@ $(function () {
             Object.keys(JOBS).forEach((name) => schedule(name));
             return;
         }
-        if (changed === 'webs') syncFog();
+        if (changed.startsWith('advanced:')) {
+            const name = changed.slice('advanced:'.length);
+            if (settings[name]) schedule(name);
+            return;
+        }
+        if (changed.startsWith('delay:')) {
+            const name = changed.slice('delay:'.length);
+            if (settings[name]) schedule(name);
+            return;
+        }
+        if (changed === 'fog') {
+            syncFog();
+            return;
+        }
         if (settings[changed]) {
             if (changed !== 'webs' && JOBS[changed]) JOBS[changed][0]();
             schedule(changed);
@@ -211,39 +287,6 @@ $(function () {
             clearTimer(changed);
             clearEffect(changed);
         }
-    }
-    // Wait for the shared controls script, regardless of which script loads first.
-    function initialize() {
-        const connectControls = () => {
-            if (!window.ThemeEffectsControls) {
-                window.addEventListener('theme-effects-controls-ready', connectControls, { once: true });
-                return;
-            }
-            window.ThemeEffectsControls.create({
-                key: 'ao-wiki-halloween-effects',
-                title: 'Halloween',
-                themeClass: 'theme-halloween',
-                effects: [
-                    { id: 'raven', label: 'Ravens' },
-                    { id: 'pumpkin', label: 'Pumpkins' },
-                    { id: 'bat', label: 'Bats' },
-                    { id: 'ghost', label: 'Ghosts' },
-                    { id: 'webs', label: 'Webs and fog' }
-                ],
-                onChange: updateSettings
-            });
-            new MutationObserver(syncEffects).observe(document.body, {
-                attributes: true,
-                attributeFilter: ['class']
-            });
-            REDUCED_MOTION.addEventListener('change', syncEffects);
-            document.addEventListener('visibilitychange', () => {
-                if (!document.hidden && effectsLayer && settings.raven) {
-                    spawnRaven();
-                }
-            });
-        };
-        connectControls();
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', initialize, { once: true });

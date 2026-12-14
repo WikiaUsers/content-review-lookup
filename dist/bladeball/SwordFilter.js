@@ -6,7 +6,7 @@
 	];
 
 	var types = [
-		"All Types", "Backsword", "Bow", "Dual Wield", "Firearm",
+		"All Types", "Backsword", "Bow", "Dual Wield", "Fan", "Firearm",
 		"Greatsword", "Parasol", "Pet", "Scythe", "Staff"
 	];
 

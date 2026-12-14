@@ -5,3 +5,4 @@ importArticles({
         'u:dev:MediaWiki:LinkPreview/code.js',
     ]
 });
+window.pPreview = $.extend(true, window.pPreview, {RegExp: (window.pPreview || {}).RegExp || {} });
